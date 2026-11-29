@@ -1,0 +1,232 @@
+{
+  "id": "braille-dictionary",
+  "fetchedAt": "2026-11-29T17:25:15.194Z",
+  "system": {
+    "code": "UEB1",
+    "name": "Unified English Braille, uncontracted (grade 1)",
+    "rules": [
+      "Letters transcribed one cell per character from the en field.",
+      "Capital letters prefixed with the capital sign (dot 6).",
+      "Digits prefixed with the numeric sign (dots 3-4-5-6), then letters a-j for 1-9,0; the sign applies until a non-digit.",
+      "Punctuation: apostrophe dot 4, comma dot 2, period dots 2-5-6, hyphen dots 3-6.",
+      "Chinese characters are not transcribed; braille carries the English term (see audit.chinesePolicy)."
+    ]
+  },
+  "audit": {
+    "generator": "scripts/build_braille_dictionary.mjs",
+    "test": "scripts/braille-dictionary.test.mjs re-derives this file and compares every field except fetchedAt",
+    "chinesePolicy": "Chinese braille (粵語點字/Current Mandarin braille) is syllable-based and not derivable character-by-character, so zh is provided for visual reference only and braille transcribes en.",
+    "sources": [
+      "public/data/cuhk.json (OpenStreetMap, ODbL)",
+      "Campus Atlas app vocabulary"
+    ],
+    "unnamedBuildings": 3,
+    "entryCount": 23
+  },
+  "entries": [
+    {
+      "id": "place/new-asia-college",
+      "category": "place",
+      "en": "New Asia College",
+      "zh": "新亞書院",
+      "braille": "⠠⠝⠑⠺ ⠠⠁⠎⠊⠁ ⠠⠉⠕⠇⠇⠑⠛⠑",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "facility/student-hostel",
+      "category": "facility",
+      "en": "Student hostel",
+      "zh": "宿舍",
+      "braille": "⠠⠎⠞⠥⠙⠑⠝⠞ ⠓⠕⠎⠞⠑⠇",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "facility/library",
+      "category": "facility",
+      "en": "Library",
+      "zh": "圖書館",
+      "braille": "⠠⠇⠊⠃⠗⠁⠗⠽",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "facility/building",
+      "category": "facility",
+      "en": "Building",
+      "zh": "建築",
+      "braille": "⠠⠃⠥⠊⠇⠙⠊⠝⠛",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "device/lift",
+      "category": "device",
+      "en": "Lift",
+      "zh": "升降機",
+      "braille": "⠠⠇⠊⠋⠞",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "device/escalator",
+      "category": "device",
+      "en": "Escalator",
+      "zh": "扶手電梯",
+      "braille": "⠠⠑⠎⠉⠁⠇⠁⠞⠕⠗",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "device/moving-walkway",
+      "category": "device",
+      "en": "Moving walkway",
+      "zh": "自動行人道",
+      "braille": "⠠⠍⠕⠧⠊⠝⠛ ⠺⠁⠇⠅⠺⠁⠽",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "device/accessible-toilet",
+      "category": "device",
+      "en": "Accessible toilet",
+      "zh": "暢通無阻洗手間",
+      "braille": "⠠⠁⠉⠉⠑⠎⠎⠊⠃⠇⠑ ⠞⠕⠊⠇⠑⠞",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "device/accessible-entrance",
+      "category": "device",
+      "en": "Accessible entrance",
+      "zh": "無障礙入口",
+      "braille": "⠠⠁⠉⠉⠑⠎⠎⠊⠃⠇⠑ ⠑⠝⠞⠗⠁⠝⠉⠑",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "device/tactile-crossing",
+      "category": "device",
+      "en": "Tactile crossing",
+      "zh": "觸覺過路處",
+      "braille": "⠠⠞⠁⠉⠞⠊⠇⠑ ⠉⠗⠕⠎⠎⠊⠝⠛",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "device/bus-stop",
+      "category": "device",
+      "en": "Bus stop",
+      "zh": "巴士站",
+      "braille": "⠠⠃⠥⠎ ⠎⠞⠕⠏",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "term/north",
+      "category": "term",
+      "en": "North",
+      "zh": "北",
+      "braille": "⠠⠝⠕⠗⠞⠓",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "term/metres",
+      "category": "term",
+      "en": "Metres",
+      "zh": "米",
+      "braille": "⠠⠍⠑⠞⠗⠑⠎",
+      "source": "Campus Atlas app vocabulary"
+    },
+    {
+      "id": "building/chien-mu-library",
+      "category": "building",
+      "en": "Ch'ien Mu Library",
+      "zh": "錢穆圖書館",
+      "braille": "⠠⠉⠓⠈⠊⠑⠝ ⠠⠍⠥ ⠠⠇⠊⠃⠗⠁⠗⠽",
+      "facility": "Library",
+      "osmId": "way/134408696",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/cheng-ming-building",
+      "category": "building",
+      "en": "Cheng Ming Building",
+      "zh": "誠明館",
+      "braille": "⠠⠉⠓⠑⠝⠛ ⠠⠍⠊⠝⠛ ⠠⠃⠥⠊⠇⠙⠊⠝⠛",
+      "facility": "Building",
+      "osmId": "way/134408689",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/chih-hsing-hall",
+      "category": "building",
+      "en": "Chih Hsing Hall",
+      "zh": "知行樓",
+      "braille": "⠠⠉⠓⠊⠓ ⠠⠓⠎⠊⠝⠛ ⠠⠓⠁⠇⠇",
+      "facility": "Student hostel",
+      "osmId": "way/134408687",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/daisy-li-hall",
+      "category": "building",
+      "en": "Daisy Li Hall",
+      "zh": "紫霞樓",
+      "braille": "⠠⠙⠁⠊⠎⠽ ⠠⠇⠊ ⠠⠓⠁⠇⠇",
+      "facility": "Student hostel",
+      "osmId": "way/134409111",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/friendship-lodge",
+      "category": "building",
+      "en": "Friendship Lodge",
+      "zh": "會友樓",
+      "braille": "⠠⠋⠗⠊⠑⠝⠙⠎⠓⠊⠏ ⠠⠇⠕⠙⠛⠑",
+      "facility": "Student hostel",
+      "osmId": "way/134408693",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/grace-tien-hall",
+      "category": "building",
+      "en": "Grace Tien Hall",
+      "zh": "志文樓",
+      "braille": "⠠⠛⠗⠁⠉⠑ ⠠⠞⠊⠑⠝ ⠠⠓⠁⠇⠇",
+      "facility": "Student hostel",
+      "osmId": "way/134409115",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/humanities-building",
+      "category": "building",
+      "en": "Humanities Building",
+      "zh": "人文館",
+      "braille": "⠠⠓⠥⠍⠁⠝⠊⠞⠊⠑⠎ ⠠⠃⠥⠊⠇⠙⠊⠝⠛",
+      "facility": "Building",
+      "osmId": "way/134408690",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/mei-yun-tang",
+      "category": "building",
+      "en": "Mei Yun Tang",
+      "zh": "梅雲堂",
+      "braille": "⠠⠍⠑⠊ ⠠⠽⠥⠝ ⠠⠞⠁⠝⠛",
+      "facility": "Student hostel",
+      "osmId": "way/1243363293",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/staff-student-centre-leung-hung-kee-building",
+      "category": "building",
+      "en": "Staff Student Centre - Leung Hung Kee Building",
+      "zh": "樂群館 - 梁雄姬樓",
+      "braille": "⠠⠎⠞⠁⠋⠋ ⠠⠎⠞⠥⠙⠑⠝⠞ ⠠⠉⠑⠝⠞⠗⠑ ⠤ ⠠⠇⠑⠥⠝⠛ ⠠⠓⠥⠝⠛ ⠠⠅⠑⠑ ⠠⠃⠥⠊⠇⠙⠊⠝⠛",
+      "facility": "Building",
+      "osmId": "way/134408688",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    },
+    {
+      "id": "building/xuesi-hall",
+      "category": "building",
+      "en": "Xuesi Hall",
+      "zh": "學思樓",
+      "braille": "⠠⠭⠥⠑⠎⠊ ⠠⠓⠁⠇⠇",
+      "facility": "Student hostel",
+      "osmId": "way/174133712",
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+    }
+  ]
+}
