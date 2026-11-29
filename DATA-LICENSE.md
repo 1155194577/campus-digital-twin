@@ -25,3 +25,7 @@ The aerial ground images (`public/data/*-aerial.webp`) are cropped and resampled
 - [University Station](https://www.openstreetmap.org/node/5098496689) is an OpenStreetMap point and uses the same ODbL attribution.
 - Exit points are from the [iB1000 Digital Topographic Map, RailwayEntrance layer](https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637223748322_25497), transformed from Hong Kong 1980 Grid to WGS 84. Source: CSDI Portal, Lands Department, Government of the Hong Kong SAR. © Government of the Hong Kong SAR and the relevant organisations. These points are separate from the OSM snapshots and available under [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC).
 - Building codes refer to the [official CUHK campus map](https://www.cuhk.edu.hk/english/campus/cuhk-campus-map.html). Exit letters can be checked against the [MTR station map](https://www.mtr.com.hk/archive/en/services/maps/uni.pdf).
+
+## MTR station indoor map
+
+The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) comes from the Lands Department [3D Indoor MTR Station Map](https://portal.csdi.gov.hk/csdi-webpage/apidoc/3d-indoor-mtr-station-map) on the CSDI Portal, retrieved with `scripts/scrape_mtr_indoor.py`. Map from Lands Department. © Government of the Hong Kong SAR and the relevant organisations. The source and snapshot are subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC). It is a static snapshot of station levels, units, openings, amenities and occupants, not live data.
