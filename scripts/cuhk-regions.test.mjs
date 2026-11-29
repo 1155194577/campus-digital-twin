@@ -26,8 +26,8 @@ test("college geography distinguishes similarly named buildings and central faci
 });
 
 test("unnamed buildings are assigned by footprint location only within college areas", () => {
-  const unnamed = byId("way/696387721");
+  const unnamed = byId("way/696387740");
   assert.equal(unnamed.name, "");
-  assert.equal(cuhkBuildingRegion(unnamed), "lee-woo-sing");
+  assert.equal(cuhkBuildingRegion(unnamed), "chung-chi");
   assert.equal(cuhkBuildingRegion(byId("way/519120430")), "non-college"); // University Station
 });

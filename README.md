@@ -42,6 +42,8 @@ No API keys, database, backend service or pre-commit hooks are required.
 
 The compact snapshots in `public/data` were retrieved from the OpenStreetMap map API. They are a geographic snapshot, **not live sensor data**. Attribution: **© OpenStreetMap contributors**, available under the [Open Database License (ODbL)](https://www.openstreetmap.org/copyright). These derived geographic databases remain subject to ODbL; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
+Buildings without a mapped OSM name in `public/data/cuhk.json` carry names from the Lands Department "Building" open-data dataset, matched by footprint with `scripts/supplement_cuhk_names.py`; see [DATA-LICENSE.md](DATA-LICENSE.md).
+
 | Snapshot | WGS84 bounds (west, south, east, north) |
 | --- | --- |
 | HKSTP | 114.205, 22.421, 114.216, 22.431 |
