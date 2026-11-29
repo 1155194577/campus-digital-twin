@@ -4,7 +4,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
-import { ArrowDownToLine, ArrowUpRight, Box, Building2, Check, ChevronDown, ChevronRight, Crosshair, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, Waves, X } from "lucide-react";
+import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, Check, ChevronDown, ChevronRight, Crosshair, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, Waves, X } from "lucide-react";
+import { accessibilityKinds, buildingWheelchair, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
+import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
 import { cuhkCampusMap, isTransitPlace, placeAliases, projectPlace, railwayEntranceSource, searchPlaces, universityExits, universityStation, universityStationMap } from "@/lib/campus-places";
 import type { CampusPlace } from "@/lib/campus-places";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
@@ -34,6 +36,7 @@ const layerOptions = [{key:"building",name:"Buildings",icon:Building2,color:"#b7
 const photoCovered = new Set<string>(["park","water"]);
 const transitPlaces = [universityStation,...universityExits];
 const regionKeys = Object.keys(cuhkRegions) as CuhkRegion[];
+const accessibilityKindKeys = Object.keys(accessibilityKinds) as AccessibilityKind[];
 
 function normalizeBuildingName(name: string) {
   return name.normalize("NFKC").toLowerCase().replace(/['‘’ʼ.]/g,"").replace(/[\p{P}\s]+/gu," ").trim();
@@ -65,6 +68,9 @@ export default function CampusApp() {
   const [aerialData,setAerialData]=useState<{campus:Campus; image:HTMLImageElement}>();
   const [comparePrint,setComparePrint]=useState(false);
   useEffect(()=>{ if(!hasPrintReference(campusId)) setComparePrint(false); },[campusId]);
+  const [accessibility,setAccessibility]=useState<AccessibilitySnapshot|null>(null);
+  const [deviceKinds,setDeviceKinds]=useState<ReadonlySet<AccessibilityKind>>(new Set(accessibilityKindKeys));
+  const [deviceId,setDeviceId]=useState<string|null>(null);
   const [action,setAction]=useState<ViewerAction|null>(null);
   const [tab,setTab]=useState<"explore"|"models">("explore");
   const [modelFiles,setModelFiles]=useState<File[]>([]);
@@ -107,8 +113,14 @@ export default function CampusApp() {
   useEffect(()=>{
     if (!locationReady) return;
     const controller=new AbortController();
-    setCampus(null);setLoading(true);setSceneReady(false);setError("");setQuery("");setModelFiles([]);setAction(null);
+    setCampus(null);setLoading(true);setSceneReady(false);setError("");setQuery("");setModelFiles([]);setAction(null);setDeviceId(null);setAccessibility(null);
     (campusId===combinedCampusId?Promise.all(combinedSourceIds.map(id=>loadCampus(id,controller.signal))).then(combineCampuses):loadCampus(campusId,controller.signal)).then(data=>{setCampus(data);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
+    return ()=>controller.abort();
+  },[campusId, locationReady]);
+  useEffect(()=>{
+    if (!locationReady || campusId !== "cuhk") return;
+    const controller=new AbortController();
+    loadAccessibility(campusId,controller.signal).then(data=>setAccessibility(data)).catch(()=>{});
     return ()=>controller.abort();
   },[campusId, locationReady]);
   const activeCampus = campus?.id === campusId ? campus : null;
@@ -167,6 +179,15 @@ export default function CampusApp() {
     const feature = (isCuhk?transitPlaces.find(f=>f.id===endpoint.featureId):null)??activeCampus?.features.find(f => f.id === endpoint.featureId);
     return feature?.name || feature?.localName || (feature?.kind === "building" ? "Mapped building" : "Map point");
   };
+  const accessibilityDevices=useMemo(()=>accessibility?.devices??[],[accessibility]);
+  const visibleDevices=useMemo(()=>accessibilityDevices.filter(device=>deviceKinds.has(device.kind)),[accessibilityDevices,deviceKinds]);
+  const deviceCounts=useMemo(()=>{
+    const counts: Partial<Record<AccessibilityKind, number>> = {};
+    for (const device of accessibilityDevices) counts[device.kind]=(counts[device.kind]??0)+1;
+    return counts;
+  },[accessibilityDevices]);
+  const selectedDevice=useMemo(()=>deviceId?accessibilityDevices.find(device=>device.id===deviceId)??null:null,[accessibilityDevices,deviceId]);
+  const selectedDeviceBuilding=selectedDevice&&activeCampus?deviceBuilding(selectedDevice,activeCampus):null;
   const buildings=useMemo(()=>campus?.features.filter(f=>f.kind==="building")??[],[campus]);
   const named=useMemo(()=>buildings.filter(f=>f.name).sort((a,b)=>a.name.localeCompare(b.name)),[buildings]);
   const footprintsByName=useMemo(()=>{
@@ -206,12 +227,26 @@ export default function CampusApp() {
   const select=useCallback((feature:CampusPlace|null)=>{
     detailsTrigger.current=null;
     focusDetailsOnOpen.current=false;
+    setDeviceId(null);
     const transit = feature && isTransitPlace(feature);
     if (transit) setComparePrint(false);
     if (planning && tab === "explore" && (!comparePrint || transit) && feature) putEndpoint(feature.id);
     else setSelectedId(feature?.id??null);
     setMobileDirectory(false);
   },[comparePrint,planning,putEndpoint,tab]);
+  const selectDevice=useCallback((device:AccessibilityDevice|null)=>{
+    setSelectedId(null);
+    setDeviceId(device?.id??null);
+    setMobileDirectory(false);
+  },[]);
+  const toggleDeviceKind=useCallback((kind:AccessibilityKind)=>{
+    setDeviceKinds(previous=>{
+      const next=new Set(previous);
+      if (next.has(kind)) next.delete(kind);
+      else next.add(kind);
+      return next;
+    });
+  },[]);
   const clearRoute=()=>{setStartKey(null);setDestinationKey(null);setChoosing("start");};
   const togglePlanner=()=>{
     setTactileOpen(false);
@@ -362,11 +397,17 @@ export default function CampusApp() {
               <i aria-hidden="true" style={{background:cuhkRegions[region].color}}/>{cuhkRegions[region].name}
             </button>)}
           </div>}
+          {showRegions&&accessibilityDevices.length>0&&!planning&&<div className="accessibility-controls" role="group" aria-label="Accessibility devices">
+            <strong><Accessibility size={12}/>Accessibility</strong>
+            {accessibilityKindKeys.map(kind=><button type="button" key={kind} aria-pressed={deviceKinds.has(kind)} onClick={()=>toggleDeviceKind(kind)}>
+              <i aria-hidden="true" style={{background:accessibilityKinds[kind].color}}/>{accessibilityKinds[kind].label} {deviceCounts[kind]?<small>{deviceCounts[kind]}</small>:null}
+            </button>)}
+          </div>}
           <div className={`viewer ${dragging?"dragging":""} ${planning&&start&&destination&&tab==="explore"?"route-shown":""}`} ref={viewer} onDragOver={e=>{if(!e.dataTransfer.types.includes("Files"))return;e.preventDefault();setDragging(true);}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setDragging(false);}} onDrop={e=>{e.preventDefault();setDragging(false);chooseModels(e.dataTransfer.files);}}>
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
                 <div className="map-title"><span className="map-kicker">{modelFiles.length?"LOCAL MODEL":"CAMPUS DIGITAL TWIN"}</span><h2 id="map-title">{modelName??current.name}</h2><p className="map-subtitle">{modelFiles.length?"Your geometry. A different perspective.":campus?.subtitle}</p><p className="touch-hint">{view==="top"?"Drag to pan · Pinch to zoom · Double-tap to zoom in":modelFiles.length?"Drag to orbit · Pinch to zoom · Two fingers to pan":"Drag to pan · Pinch to zoom · Two fingers to rotate"}</p></div>
@@ -389,12 +430,22 @@ export default function CampusApp() {
                 {selected.kind==="exit"&&<a className="osm-link" href={railwayEntranceSource} target="_blank" rel="noreferrer">Exit data: Lands Department via CSDI<ArrowUpRight size={12}/></a>}
               </>:<>
                 {showRegions&&selected.kind==="building"&&<p className="building-region-label">{cuhkRegions[cuhkBuildingRegion(selected)].name}</p>}
+                {selected.kind==="building"&&buildingWheelchair(accessibility?.buildings,selected.id)&&<p className="height-note">{wheelchairLabels[buildingWheelchair(accessibility?.buildings,selected.id) as keyof typeof wheelchairLabels]??`Wheelchair: ${buildingWheelchair(accessibility?.buildings,selected.id)}`}</p>}
                 <div className="feature-facts"><div><span>Height {selected.heightEstimated?"(estimated)":"(mapped)"}</span><strong>{selected.height.toFixed(1)}<small> m</small></strong></div><div><span>Footprint</span><strong>{selected.area?.toLocaleString()}<small> m²</small></strong></div></div>
                 <p className="height-note">{selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
                 <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus building</button>
                 {isCuhk&&!showTimetable&&<button className="osm-link" type="button" onClick={()=>{setTimetableOpen(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#cuhk-timetable input")?.focus());}}>View building courses<ChevronRight size={12}/></button>}
                 <a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
               </>}
+            </article>}
+            {selectedDevice&&!planning&&!modelFiles.length&&<article className="feature-card accessibility-card">
+              <div className="feature-card-top"><span><Accessibility size={15}/>ACCESSIBILITY · {accessibilityKinds[selectedDevice.kind].label.toUpperCase()}</span><button className="icon-button" aria-label="Close accessibility details" onClick={()=>setDeviceId(null)}><X size={16}/></button></div>
+              <h3>{deviceLabel(selectedDevice)}</h3>
+              {selectedDevice.localName&&selectedDevice.localName!==selectedDevice.name&&<p className="local-name">{selectedDevice.localName}</p>}
+              {selectedDeviceBuilding&&<p className="building-region-label">In {selectedDeviceBuilding.name||"Mapped building"}</p>}
+              {deviceFacts(selectedDevice).length>0&&<div className="feature-facts">{deviceFacts(selectedDevice).map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>}
+              <p className="height-note">Mapped by OpenStreetMap contributors; verify on site before relying on it for access planning.</p>
+              <a className="osm-link" href={`https://www.openstreetmap.org/${selectedDevice.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
             </article>}
             </div>
           </div>

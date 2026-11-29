@@ -1,0 +1,110 @@
+import type { Campus, Feature, Point } from "./types";
+
+export type AccessibilityKind = "lift" | "escalator" | "walkway" | "toilet" | "entrance" | "tactile";
+
+export type AccessibilityDevice = {
+  id: string;
+  kind: AccessibilityKind;
+  name: string;
+  localName?: string;
+  lat: number;
+  lon: number;
+  tags: Record<string, string>;
+};
+
+export type AccessibilitySnapshot = {
+  id: string;
+  fetchedAt: string;
+  source: string;
+  bbox: [number, number, number, number];
+  attribution: string;
+  devices: AccessibilityDevice[];
+  buildings?: Record<string, string>;
+};
+
+export const accessibilityKinds: Record<AccessibilityKind, { label: string; color: string }> = {
+  lift: { label: "Lift", color: "#1c66b8" },
+  escalator: { label: "Escalator", color: "#b25f0a" },
+  walkway: { label: "Moving walkway", color: "#0f766e" },
+  toilet: { label: "Accessible toilet", color: "#6d28d9" },
+  entrance: { label: "Accessible entrance", color: "#2e7d32" },
+  tactile: { label: "Tactile crossing", color: "#8a6d3b" },
+};
+
+export const wheelchairLabels: Record<string, string> = {
+  yes: "Wheelchair accessible",
+  designated: "Wheelchair designated",
+  limited: "Limited wheelchair access",
+  no: "Not wheelchair accessible",
+};
+
+export async function loadAccessibility(campusId: string, signal: AbortSignal): Promise<AccessibilitySnapshot | null> {
+  try {
+    const response = await fetch(`/data/${campusId}-accessibility.json`, { signal });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch (error) {
+    if ((error as Error).name === "AbortError") throw error;
+    return null;
+  }
+}
+
+export function deviceLabel(device: Pick<AccessibilityDevice, "kind" | "name" | "tags">) {
+  if (device.name) return device.name;
+  const label = accessibilityKinds[device.kind].label;
+  if (device.kind === "escalator") return device.tags.incline === "down" ? "Escalator down" : "Escalator up";
+  if (device.kind === "tactile") return device.tags.kerb ? "Tactile kerb" : label;
+  return label;
+}
+
+export function deviceFacts(device: AccessibilityDevice) {
+  const facts: [string, string][] = [];
+  if (device.tags.level) facts.push(["Levels", device.tags.level.replaceAll(";", ", ")]);
+  if (device.tags.incline) facts.push(["Direction", device.tags.incline]);
+  if (device.tags.wheelchair) facts.push(["Wheelchair", wheelchairLabels[device.tags.wheelchair] ?? device.tags.wheelchair]);
+  if (device.tags.kerb) facts.push(["Kerb", device.tags.kerb]);
+  if (device.tags.tactile_paving) facts.push(["Tactile paving", device.tags.tactile_paving]);
+  return facts;
+}
+
+export function projectDevice(device: Pick<AccessibilityDevice, "lat" | "lon">, [lat, lon]: Point): Point {
+  return [(device.lon - lon) * 111320 * Math.cos(lat * Math.PI / 180), (lat - device.lat) * 111320];
+}
+
+export function deviceBuilding(device: Pick<AccessibilityDevice, "lat" | "lon">, campus: Campus): Feature | null {
+  const [x, z] = projectDevice(device, campus.center);
+  let best: Feature | null = null;
+  let bestArea = Infinity;
+  for (const feature of campus.features) {
+    if (feature.kind !== "building" || feature.points.length < 3) continue;
+    if (!pointInPolygon(x, z, feature.points)) continue;
+    const area = polygonArea(feature.points);
+    if (area < bestArea) {
+      best = feature;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
+function pointInPolygon(x: number, z: number, points: Point[]) {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [x1, z1] = points[i], [x2, z2] = points[j];
+    if ((z1 > z) !== (z2 > z) && x < x1 + (x2 - x1) * (z - z1) / (z2 - z1)) inside = !inside;
+  }
+  return inside;
+}
+
+function polygonArea(points: Point[]) {
+  let total = 0;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    total += points[j][0] * points[i][1] - points[i][0] * points[j][1];
+  }
+  return Math.abs(total / 2);
+}
+
+export function buildingWheelchair(buildings: AccessibilitySnapshot["buildings"], featureId: string) {
+  if (!buildings) return undefined;
+  return buildings[featureId] ?? buildings[featureId.split("/").slice(0, 2).join("/")];
+}

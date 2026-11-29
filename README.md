@@ -49,6 +49,8 @@ The compact snapshots in `public/data` were retrieved from the OpenStreetMap map
 
 The bounds include surrounding buildings. The snapshot has no terrain or slope model. Building heights use mapped height values, or levels × 3.5 m, or a 14 m default; inferred values are labeled. Complex stitched multipolygon outer rings and polygon holes are not reconstructed. The walking planner uses OSM ways that are plausibly walkable and shares a graph junction only where the ways share an OSM node. It does not verify endpoint connections, crossings, current access, or accessibility. This is not a survey-grade, structural or navigation system.
 
+Accessibility devices mapped around CUHK (lifts, escalators, accessible toilets and entrances, tactile crossings and kerbs) are shown on the map from `public/data/cuhk-accessibility.json`, extracted from the same OSM snapshot by `scripts/scrape_cuhk_accessibility.py`. Like everything else here they are mapper-contributed data, not surveyed accessibility information; verify on site before relying on them.
+
 Unit tests (Node.js 22.18+): `node --test scripts/*.test.mjs`.
 
 To refresh snapshots, download the XML extracts, then run:
