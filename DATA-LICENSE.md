@@ -25,3 +25,9 @@ The aerial ground images (`public/data/*-aerial.webp`) are cropped and resampled
 - [University Station](https://www.openstreetmap.org/node/5098496689) is an OpenStreetMap point and uses the same ODbL attribution.
 - Exit points are from the [iB1000 Digital Topographic Map, RailwayEntrance layer](https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637223748322_25497), transformed from Hong Kong 1980 Grid to WGS 84. Source: CSDI Portal, Lands Department, Government of the Hong Kong SAR. © Government of the Hong Kong SAR and the relevant organisations. These points are separate from the OSM snapshots and available under [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC).
 - Building codes refer to the [official CUHK campus map](https://www.cuhk.edu.hk/english/campus/cuhk-campus-map.html). Exit letters can be checked against the [MTR station map](https://www.mtr.com.hk/archive/en/services/maps/uni.pdf).
+
+## CUHK indoor floor plans
+
+`public/data/cuhk-indoor.json` is a static snapshot of the indoor floor plans published by the [CUHK Library](https://www.lib.cuhk.edu.hk/en/floorplan/), retrieved with `scripts/scrape_cuhk_indoor.py` from the Mapxus-powered floor-plan viewer. It covers the ten CUHK indoor venues available there (University Library, Lee Quo Wei Law Library, Elisabeth Luce Moore Library, Ch'ien Mu Library, Wu Chung Library, Architecture Library, Li Ping Medical Library, Learning Commons, Yasumoto International Academic Park and Pommerenke Student Centre) with per-floor slabs, rooms and fixtures, gates, and labelled places.
+
+Indoor geometry, labels and points of interest are **© Mapxus and The Chinese University of Hong Kong**. The snapshot is included for display within this project only; it is not openly licensed like the OpenStreetMap data above. Consult Mapxus and CUHK before any other use or redistribution.
