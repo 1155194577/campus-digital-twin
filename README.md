@@ -37,6 +37,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - Local STL and self-contained GLB viewing, with a 50 MB file limit.
 - GeoJSON export and responsive building directory.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
+- Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices and bus stops when those snapshots exist.
 
 ## Data provenance and limitations
 
