@@ -82,6 +82,14 @@ test("buildRequestSummary omits empty optional fields", () => {
   assert.ok(!summary.includes("Notes"));
 });
 
+test("Traditional Chinese calendar files localize the title and details without moving the time slot", () => {
+  const localizedRequest = { ...request, topic: "Campus Atlas 導覽" };
+  const ics = buildIcs(localizedRequest, new Date("2025-02-20T04:00:00Z"), "zh").replaceAll("\r\n ", "");
+  assert.ok(ics.includes("DTSTART:20250301T021500Z"));
+  assert.ok(ics.includes("SUMMARY:meshPotato 示範：Campus Atlas 導覽"));
+  assert.ok(ics.includes("DESCRIPTION:示範預約申請：2025-03-01 10:15（香港時間）。\\n主題：Campus Atlas 導覽\\n姓名：Tai Man Wong\\n機構：Acme Ltd\\n電郵：tai.man@example.com\\n備註："));
+});
+
 test("icsEscape escapes backslashes, separators and newlines", () => {
   assert.equal(icsEscape("a\\b;c,d\ne"), "a\\\\b\\;c\\,d\\ne");
   assert.equal(icsEscape("a\rb\r\nc"), "a\\nb\\nc");

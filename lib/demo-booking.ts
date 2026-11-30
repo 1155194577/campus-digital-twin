@@ -1,3 +1,5 @@
+import type { LandingLanguage } from "./landing-language";
+
 export type DemoRequest = {
   name: string;
   email: string;
@@ -50,20 +52,34 @@ export function demoUid(now = new Date()): string {
   return `${now.getTime()}-${Math.random().toString(36).slice(2, 10)}@meshpotato`;
 }
 
-export function buildRequestSummary(request: DemoRequest): string {
+const calendarCopy = {
+  en: {
+    title: "meshPotato demo: ",
+    slot: (date: string, time: string) => `Demo request for ${date} at ${time} (Hong Kong time).`,
+    fields: { topic: "Topic: ", name: "Name: ", organization: "Organisation: ", email: "Email: ", notes: "Notes: " },
+  },
+  zh: {
+    title: "meshPotato 示範：",
+    slot: (date: string, time: string) => `示範預約申請：${date} ${time}（香港時間）。`,
+    fields: { topic: "主題：", name: "姓名：", organization: "機構：", email: "電郵：", notes: "備註：" },
+  },
+};
+
+export function buildRequestSummary(request: DemoRequest, language: LandingLanguage = "en"): string {
+  const { slot, fields } = calendarCopy[language];
   return [
-    `Demo request for ${request.date} at ${request.time} (Hong Kong time).`,
-    `Topic: ${request.topic}`,
-    `Name: ${request.name}`,
-    request.organization ? `Organisation: ${request.organization}` : "",
-    `Email: ${request.email}`,
-    request.notes ? `Notes: ${request.notes}` : "",
+    slot(request.date, request.time),
+    fields.topic + request.topic,
+    fields.name + request.name,
+    request.organization ? fields.organization + request.organization : "",
+    fields.email + request.email,
+    request.notes ? fields.notes + request.notes : "",
   ]
     .filter(Boolean)
     .join("\n");
 }
 
-export function buildIcs(request: DemoRequest, now = new Date()): string {
+export function buildIcs(request: DemoRequest, now = new Date(), language: LandingLanguage = "en"): string {
   const start = hongKongSlot(request.date, request.time);
   const end = new Date(start.getTime() + meetingLengthMinutes * 60_000);
   const lines = [
@@ -76,8 +92,8 @@ export function buildIcs(request: DemoRequest, now = new Date()): string {
     `DTSTAMP:${icsUtcNow(now)}`,
     `DTSTART:${icsUtcNow(start)}`,
     `DTEND:${icsUtcNow(end)}`,
-    `SUMMARY:${icsEscape(`meshPotato demo: ${request.topic}`)}`,
-    `DESCRIPTION:${icsEscape(buildRequestSummary(request))}`,
+    `SUMMARY:${icsEscape(calendarCopy[language].title + request.topic)}`,
+    `DESCRIPTION:${icsEscape(buildRequestSummary(request, language))}`,
     "STATUS:TENTATIVE",
     "END:VEVENT",
     "END:VCALENDAR",

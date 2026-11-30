@@ -3,25 +3,22 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CalendarPlus, Phone, X } from "lucide-react";
 import { buildIcs, hongKongDate, isUpcomingSlot, timeSlots, type DemoRequest } from "@/lib/demo-booking";
+import type { LandingLanguage } from "@/lib/landing-language";
+import type en from "@/app/i18n/en.json";
 import styles from "@/app/showcase.module.css";
 
-const topics = [
-  "3D design & fabrication",
-  "Engineering R&D",
-  "Geospatial systems / digital twins",
-  "Campus Atlas walkthrough",
-  "Tactile maps",
-  "Something else",
-];
+type DemoCopy = typeof en.demo;
+type DemoTopic = keyof DemoCopy["topics"];
+type BookingRequest = DemoRequest & { topic: DemoTopic };
 
-const emptyRequest: DemoRequest = { name: "", email: "", organization: "", topic: topics[0], date: "", time: "", notes: "" };
+const emptyRequest: BookingRequest = { name: "", email: "", organization: "", topic: "fabrication", date: "", time: "", notes: "" };
 
-export default function BookDemoButton({ variant = "text" }: { variant?: "primary" | "text" }) {
+export default function BookDemoButton({ variant = "text", copy, language }: { variant?: "primary" | "text"; copy: DemoCopy; language: LandingLanguage }) {
   const [today, setToday] = useState("");
   const open = today !== "";
-  const [request, setRequest] = useState<DemoRequest>(emptyRequest);
-  const [submitted, setSubmitted] = useState<DemoRequest & { calendar: string } | null>(null);
-  const [error, setError] = useState("");
+  const [request, setRequest] = useState<BookingRequest>(emptyRequest);
+  const [submitted, setSubmitted] = useState<BookingRequest & { calendar: string } | null>(null);
+  const [error, setError] = useState<keyof DemoCopy["errors"] | null>(null);
   const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -50,31 +47,31 @@ export default function BookDemoButton({ variant = "text" }: { variant?: "primar
   function close() {
     setToday("");
     setSubmitted(null);
-    setError("");
+    setError(null);
   }
 
-  function update<K extends keyof DemoRequest>(key: K, value: DemoRequest[K]) {
+  function update<K extends keyof BookingRequest>(key: K, value: BookingRequest[K]) {
     setRequest(current => ({ ...current, [key]: value }));
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!request.name.trim() || !request.email.trim() || !request.date || !request.time) {
-      setError("Please fill in your name, email, preferred date and time.");
+      setError("required");
       return;
     }
     if (emailRef.current?.validity.typeMismatch || !/^\S+@\S+\.\S+$/.test(request.email.trim())) {
-      setError("Please enter a valid email address.");
+      setError("invalidEmail");
       return;
     }
     const now = new Date();
     if (!isUpcomingSlot(request.date, request.time, now)) {
       setToday(hongKongDate(now));
-      setError("Please select a future date and time in Hong Kong.");
+      setError("futureSlot");
       return;
     }
-    setError("");
-    setSubmitted({ ...request, calendar: buildIcs(request, now) });
+    setError(null);
+    setSubmitted({ ...request, calendar: buildIcs({ ...request, topic: copy.topics[request.topic] }, now, language) });
   }
 
   function downloadIcs() {
@@ -91,7 +88,7 @@ export default function BookDemoButton({ variant = "text" }: { variant?: "primar
   function reset() {
     setSubmitted(null);
     setRequest(emptyRequest);
-    setError("");
+    setError(null);
   }
 
   return (
@@ -103,7 +100,7 @@ export default function BookDemoButton({ variant = "text" }: { variant?: "primar
         aria-haspopup="dialog"
         onClick={() => setToday(hongKongDate())}
       >
-        Book a demo <CalendarPlus size={16} aria-hidden="true" />
+        {copy.book} <CalendarPlus size={16} aria-hidden="true" />
       </button>
       {open && (
         <dialog
@@ -120,73 +117,73 @@ export default function BookDemoButton({ variant = "text" }: { variant?: "primar
             if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) close();
           }}
         >
-          <button type="button" className={styles.demoClose} onClick={close} aria-label="Close dialog">
+          <button type="button" className={styles.demoClose} onClick={close} aria-label={copy.close}>
             <X size={18} aria-hidden="true" />
           </button>
           {submitted ? (
             <div>
-              <p className={styles.kicker}>Request ready</p>
-              <h3 id={titleId} ref={confirmationRef} tabIndex={-1}>Almost booked</h3>
+              <p className={styles.kicker}>{copy.confirmation.kicker}</p>
+              <h3 id={titleId} ref={confirmationRef} tabIndex={-1}>{copy.confirmation.title}</h3>
               <ul className={styles.demoSummary}>
-                <li>{submitted.date} · {submitted.time} (Hong Kong time)</li>
-                <li>{submitted.topic}</li>
+                <li>{submitted.date} · {submitted.time} ({copy.confirmation.timeZone})</li>
+                <li>{copy.topics[submitted.topic]}</li>
                 <li>{submitted.name}{submitted.organization ? ` · ${submitted.organization}` : ""}</li>
                 <li>{submitted.email}</li>
                 {submitted.notes && <li>{submitted.notes}</li>}
               </ul>
-              <p className={styles.demoIntro}>Add the slot to your calendar, then reach out so we can confirm the meeting.</p>
+              <p className={styles.demoIntro}>{copy.confirmation.intro}</p>
               <div className={styles.demoActions}>
                 <button type="button" className={styles.primaryLink} onClick={downloadIcs}>
-                  Add to calendar (.ics) <CalendarPlus size={16} aria-hidden="true" />
+                  {copy.confirmation.calendar} <CalendarPlus size={16} aria-hidden="true" />
                 </button>
                 <a className={styles.textLink} href="tel:+85295165785"><Phone size={16} aria-hidden="true" /> +852 9516 5785</a>
               </div>
-              <button type="button" className={styles.demoReset} onClick={reset}>Book another slot</button>
+              <button type="button" className={styles.demoReset} onClick={reset}>{copy.confirmation.reset}</button>
             </div>
           ) : (
             <form className={styles.demoForm} onSubmit={submit} noValidate>
-              <p className={styles.kicker}>Book a demo</p>
-              <h3 id={titleId}>Schedule a meeting</h3>
-              <p className={styles.demoIntro}>Tell us what you would like to see and pick a slot in Hong Kong time (HKT).</p>
+              <p className={styles.kicker}>{copy.book}</p>
+              <h3 id={titleId}>{copy.title}</h3>
+              <p className={styles.demoIntro}>{copy.intro}</p>
               <div className={styles.demoGrid}>
                 <label>
-                  Name
+                  {copy.name}
                   <input ref={firstFieldRef} type="text" value={request.name} onChange={event => update("name", event.target.value)} required autoComplete="name" />
                 </label>
                 <label>
-                  Email
+                  {copy.email}
                   <input ref={emailRef} type="email" value={request.email} onChange={event => update("email", event.target.value)} required autoComplete="email" />
                 </label>
                 <label>
-                  Organisation (optional)
+                  {copy.organization}
                   <input type="text" value={request.organization} onChange={event => update("organization", event.target.value)} autoComplete="organization" />
                 </label>
                 <label>
-                  Topic
-                  <select value={request.topic} onChange={event => update("topic", event.target.value)}>
-                    {topics.map(topic => <option key={topic}>{topic}</option>)}
+                  {copy.topic}
+                  <select value={request.topic} onChange={event => update("topic", event.target.value as DemoTopic)}>
+                    {Object.entries(copy.topics).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </label>
                 <label>
-                  Preferred date
+                  {copy.date}
                   <input type="date" min={today} value={request.date} onChange={event => update("date", event.target.value)} required />
                 </label>
                 <label>
-                  Preferred time (HKT)
+                  {copy.time}
                   <select value={request.time} onChange={event => update("time", event.target.value)} required>
-                    <option value="">Select a time</option>
+                    <option value="">{copy.selectTime}</option>
                     {timeSlots.map(slot => <option key={slot}>{slot}</option>)}
                   </select>
                 </label>
               </div>
               <label>
-                Notes (optional)
+                {copy.notes}
                 <textarea rows={3} value={request.notes} onChange={event => update("notes", event.target.value)} />
               </label>
-              {error && <p className={styles.demoError} role="alert">{error}</p>}
+              {error && <p className={styles.demoError} role="alert">{copy.errors[error]}</p>}
               <div className={styles.demoActions}>
                 <button type="submit" className={styles.primaryLink}>
-                  Request demo <CalendarPlus size={16} aria-hidden="true" />
+                  {copy.request} <CalendarPlus size={16} aria-hidden="true" />
                 </button>
               </div>
             </form>
