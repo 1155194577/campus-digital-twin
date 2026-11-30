@@ -71,11 +71,20 @@ test("the longest matched place name beats a shorter college or station alias", 
   for (const [prompt, label] of [
     ["逸夫科學大樓", "Run Run Shaw Science Building"],
     ["University Station Cycling Entry/Exit Hub", "University Station Cycling Entry/Exit Hub"],
+    ["MTR University Station Cycling Entry/Exit Hub", "University Station Cycling Entry/Exit Hub"],
     ["大學站單車匯合中心", "University Station Cycling Entry/Exit Hub"],
   ]) {
     const request = resolveRequest(prompt, cuhk);
     assert.equal(request?.label, label, prompt);
     assert.equal(request.summary, "building and its immediate surroundings", prompt);
+  }
+});
+
+test("full MTR station aliases select the station area, not the station building", () => {
+  const station = resolveRequest("University Station", cuhk);
+  assert.equal(station.summary, "area within 250 m of the station");
+  for (const prompt of ["MTR University Station", "港鐵大學站"]) {
+    assert.deepEqual(resolveRequest(prompt, cuhk), station, prompt);
   }
 });
 

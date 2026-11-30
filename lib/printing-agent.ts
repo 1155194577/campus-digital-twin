@@ -78,7 +78,7 @@ export function resolveRequest(text: string, campus: Campus): PrintRequest | nul
     best = { label: cuhkRegions[region].name, summary: "college region", bounds };
     bestLength = length;
   }
-  const stationLength = matchLength(prompt, ["university station", "大學站", "大學附近"]);
+  const stationLength = matchLength(prompt, ["University Station", "MTR University Station", "大學站", "港鐵大學站", "大學附近"]);
   if (station && stationLength > bestLength) {
     const [x, z] = projectPlace(station, campus.center);
     best = {
