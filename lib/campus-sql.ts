@@ -1,0 +1,145 @@
+import { cuhkBuildingRegion } from "./cuhk-regions.ts";
+import { deviceBuilding } from "./campus-accessibility.ts";
+import type { AccessibilityDevice } from "./campus-accessibility";
+import type { BusStop } from "./campus-bus";
+import type { FoodPlace } from "./campus-food";
+import type { Campus } from "./types";
+import type { Database, SqlValue } from "sql.js";
+
+export type SqlQueryResult = {
+  columns: string[];
+  rows: SqlValue[][];
+  rowCount: number;
+  truncated: boolean;
+  ms: number;
+};
+
+export const SQL_ROW_LIMIT = 500;
+
+export const exampleQueries: { label: string; sql: string }[] = [
+  { label: "Tallest mapped buildings", sql: "SELECT name, local_name, height_m, category, region\nFROM buildings\nWHERE name != ''\nORDER BY height_m DESC\nLIMIT 15" },
+  { label: "Canteens and cafés", sql: "SELECT name, local_name, kind, building\nFROM food_places\nORDER BY kind, name" },
+  { label: "New Asia College canteens", sql: "SELECT name, local_name, kind, building\nFROM food_places\nWHERE name LIKE '%New Asia%'\n   OR building LIKE '%New Asia%'" },
+  { label: "Accessible entrances per building", sql: "SELECT building, COUNT(*) AS entrances\nFROM accessibility_devices\nWHERE kind = 'entrance'\nGROUP BY building\nHAVING building IS NOT NULL\nORDER BY entrances DESC, building" },
+  { label: "Sheltered bus stops with tactile paving", sql: "SELECT name, local_name, routes\nFROM bus_stops\nWHERE shelter = 'yes' AND tactile_paving = 'yes'" },
+  { label: "Unnamed footprints by college region", sql: "SELECT COALESCE(NULLIF(region, ''), 'outside college areas') AS region,\n       COUNT(*) AS unnamed_buildings\nFROM buildings\nWHERE name = ''\nGROUP BY 1\nORDER BY unnamed_buildings DESC" },
+  { label: "Student hostels", sql: "SELECT name, local_name, area_m2, height_m\nFROM buildings\nWHERE category = 'dormitory'\nORDER BY area_m2 DESC" },
+  { label: "Largest footprints", sql: "SELECT name, local_name, category, area_m2\nFROM buildings\nWHERE name != ''\nORDER BY area_m2 DESC\nLIMIT 15" },
+];
+
+function regionOf(campus: Campus, feature: Campus["features"][number]): string {
+  return campus.id === "cuhk" ? cuhkBuildingRegion(feature) : "";
+}
+
+function insertRows(db: Database, sql: string, rows: SqlValue[][]) {
+  const statement = db.prepare(sql);
+  try {
+    for (const row of rows) {
+      statement.run(row);
+      statement.reset();
+    }
+  } finally {
+    statement.free();
+  }
+}
+
+export async function createCampusDb(input: {
+  campus: Campus;
+  food?: FoodPlace[] | null;
+  stops?: BusStop[] | null;
+  devices?: AccessibilityDevice[] | null;
+}): Promise<Database> {
+  const initSqlJs = (await import("sql.js")).default;
+  const SQL = await initSqlJs(typeof document === "undefined" ? {} : { locateFile: () => "/sql-wasm.wasm" });
+  const db = new SQL.Database();
+  const { campus } = input;
+  db.run(`
+    CREATE TABLE campus (id TEXT, name TEXT, fetched_at TEXT, buildings INTEGER, attribution TEXT);
+    CREATE TABLE buildings (
+      id TEXT PRIMARY KEY, name TEXT, local_name TEXT, category TEXT, region TEXT,
+      lat REAL, lon REAL, height_m REAL, height_estimated INTEGER, levels INTEGER, area_m2 REAL
+    );
+    CREATE TABLE food_places (
+      id TEXT PRIMARY KEY, name TEXT, local_name TEXT, kind TEXT, cuisine TEXT,
+      opening_hours TEXT, takeaway TEXT, wheelchair TEXT, building TEXT, lat REAL, lon REAL
+    );
+    CREATE TABLE bus_stops (
+      id TEXT PRIMARY KEY, name TEXT, local_name TEXT, kind TEXT, routes TEXT,
+      wheelchair TEXT, shelter TEXT, tactile_paving TEXT, lat REAL, lon REAL
+    );
+    CREATE TABLE accessibility_devices (
+      id TEXT PRIMARY KEY, kind TEXT, name TEXT, local_name TEXT, building TEXT, lat REAL, lon REAL
+    );
+  `);
+  const buildings = campus.features.filter(feature => feature.kind === "building");
+  insertRows(db, "INSERT INTO campus VALUES (?, ?, ?, ?, ?)", [[
+    campus.id, campus.name, campus.fetchedAt, buildings.length,
+    "© OpenStreetMap contributors (ODbL), https://www.openstreetmap.org/copyright",
+  ]]);
+  insertRows(db, "INSERT INTO buildings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    buildings.map(feature => [
+      feature.id, feature.name || "", feature.localName || "", feature.category || "", regionOf(campus, feature),
+      feature.lat, feature.lon, feature.height, feature.heightEstimated ? 1 : 0,
+      feature.levels ? Number(feature.levels) : null, feature.area ?? null,
+    ]));
+  if (input.food?.length) {
+    insertRows(db, "INSERT INTO food_places VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      input.food.map(place => [
+        place.id, place.name || "", place.localName || "", place.kind,
+        place.tags.cuisine || null, place.tags.opening_hours || null,
+        place.tags.takeaway || null, place.tags.wheelchair || null,
+        deviceBuilding(place, campus)?.name || null, place.lat, place.lon,
+      ]));
+  }
+  if (input.stops?.length) {
+    insertRows(db, "INSERT INTO bus_stops VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      input.stops.map(stop => [
+        stop.id, stop.name || "", stop.localName || "", stop.kind,
+        stop.routes?.join(", ") || null, stop.tags.wheelchair || null,
+        stop.tags.shelter || null, stop.tags.tactile_paving || null, stop.lat, stop.lon,
+      ]));
+  }
+  if (input.devices?.length) {
+    insertRows(db, "INSERT INTO accessibility_devices VALUES (?, ?, ?, ?, ?, ?, ?)",
+      input.devices.map(device => [
+        device.id, device.kind, device.name || "", device.localName || "",
+        deviceBuilding(device, campus)?.name || null, device.lat, device.lon,
+      ]));
+  }
+  return db;
+}
+
+export function runSelect(db: Database, sql: string, rowLimit = SQL_ROW_LIMIT): SqlQueryResult {
+  const cleaned = sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").trim();
+  if (!cleaned) throw new Error("Enter a SQL query.");
+  if (/;/.test(cleaned.replace(/;\s*$/, ""))) throw new Error("Only a single statement is allowed.");
+  if (!/^(select|with)\b/i.test(cleaned)) throw new Error("Read-only portal: queries must start with SELECT or WITH.");
+  const started = performance.now();
+  const ms = () => performance.now() - started;
+  const results = db.exec(cleaned);
+  if (!results.length) {
+    const statement = db.prepare(cleaned);
+    try {
+      return { columns: statement.getColumnNames(), rows: [], rowCount: 0, truncated: false, ms: ms() };
+    } finally {
+      statement.free();
+    }
+  }
+  const [result] = results;
+  return {
+    columns: result.columns,
+    rows: result.values.slice(0, rowLimit),
+    rowCount: result.values.length,
+    truncated: result.values.length > rowLimit,
+    ms: ms(),
+  };
+}
+
+export function resultToCsv(result: SqlQueryResult): string {
+  const escape = (value: SqlValue) => {
+    if (value === null || value === undefined) return "";
+    const text = value instanceof Uint8Array ? "" : String(value);
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return [result.columns, ...result.rows].map(row => row.map(escape).join(",")).join("\n");
+}
