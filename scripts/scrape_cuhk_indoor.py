@@ -246,7 +246,7 @@ def _field_value(chunk):
             import struct
             return struct.unpack("<d", value)[0]
         if tag == 4:
-            return value
+            return value - (1 << 64) if value >= (1 << 63) else value
         if tag == 5:
             return value
         if tag == 6:
@@ -316,6 +316,15 @@ LAYER_KIND = {
 }
 
 
+def _tile_ring_area(ring):
+    area = 0
+    for i in range(len(ring) - 1):
+        x0, y0 = ring[i]
+        x1, y1 = ring[i + 1]
+        area += x0 * y1 - x1 * y0
+    return area
+
+
 def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom):
     x = y = 0
     rings = []
@@ -328,10 +337,16 @@ def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom):
         i += 1
         if op == 7:
             if ring:
-                ring.append(ring[0])
+                if ring[-1] != ring[0]:
+                    ring.append(ring[0])
                 rings.append(ring)
                 ring = []
             continue
+        if op == 1 and ring:
+            if geometry_type == 3 and ring[-1] != ring[0]:
+                ring.append(ring[0])
+            rings.append(ring)
+            ring = []
         for _ in range(count):
             if i + 1 >= len(commands):
                 break
@@ -342,7 +357,8 @@ def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom):
             y += dy
             ring.append((x, y))
     if ring:
-        ring.append(ring[0])
+        if geometry_type == 3 and ring[-1] != ring[0]:
+            ring.append(ring[0])
         rings.append(ring)
 
     n = 2 ** zoom
@@ -356,17 +372,29 @@ def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom):
         return [round(lon, 7), round(lat, 7)]
 
     if geometry_type == 1:
-        return {"type": "Point", "coordinates": to_lonlat(rings[0][0])} if rings else None
+        points = [to_lonlat(p) for part in rings for p in part]
+        if not points:
+            return None
+        return {"type": "MultiPoint", "coordinates": points} if len(points) > 1 else {"type": "Point", "coordinates": points[0]}
     if geometry_type == 2:
-        lines = [ [to_lonlat(p) for p in ring] for ring in rings ]
+        lines = [[to_lonlat(p) for p in part] for part in rings if len(part) >= 2]
         if not lines:
             return None
         return {"type": "MultiLineString", "coordinates": lines} if len(lines) > 1 else {"type": "LineString", "coordinates": lines[0]}
     if geometry_type == 3:
-        rings_out = [[to_lonlat(p) for p in ring] for ring in rings]
-        if not rings_out:
+        valid_rings = [r for r in rings if len(r) >= 4]
+        if not valid_rings:
             return None
-        return {"type": "Polygon", "coordinates": rings_out}
+        exterior_positive = _tile_ring_area(valid_rings[0]) >= 0
+        polygons = []
+        for r in valid_rings:
+            coords = [to_lonlat(p) for p in r]
+            is_exterior = (_tile_ring_area(r) >= 0) == exterior_positive
+            if is_exterior or not polygons:
+                polygons.append([coords])
+            else:
+                polygons[-1].append(coords)
+        return {"type": "MultiPolygon", "coordinates": polygons} if len(polygons) > 1 else {"type": "Polygon", "coordinates": polygons[0]}
     return None
 
 
@@ -424,7 +452,8 @@ def main(argv):
     output = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parent.parent / "public/data/cuhk-indoor.json"
     print("1/4 Reading CUHK Library floor-plan pages ...")
     page_buildings, credentials = scrape_viewer_pages()
-    print(f"   {len(page_buildings)} buildings referenced on {len(page_buildings)} pages")
+    page_count = sum(len(v["pages"]) for v in page_buildings.values())
+    print(f"   {len(page_buildings)} buildings referenced on {page_count} pages")
 
     print("2/4 Authenticating with Mapxus ...")
     api = Mapxus(authenticate(credentials))
@@ -433,7 +462,6 @@ def main(argv):
     venues = discover_venues(api)
     print(f"   {len(venues)} venues")
 
-    snapshot_buildings = {}
     snapshot_venues = []
     features_out = []
     for venue_id, venue in sorted(venues.items()):
@@ -482,8 +510,6 @@ def main(argv):
             features_out.extend(feats)
             print(f"   {building_entry['name']}: {len(feats)} features ({len(placements)} tiles)")
         snapshot_venues.append(venue_entry)
-        for building_entry in venue_entry["buildings"]:
-            snapshot_buildings[building_entry["id"]] = building_entry
 
     snapshot = {
         "fetchedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
