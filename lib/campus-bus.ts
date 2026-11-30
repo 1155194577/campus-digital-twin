@@ -8,6 +8,7 @@ export type BusStop = {
   lat: number;
   lon: number;
   routes?: string[];
+  official?: string;
   tags: Record<string, string>;
 };
 
@@ -40,6 +41,7 @@ export function stopLabel(stop: Pick<BusStop, "kind" | "name">) {
 export function stopFacts(stop: BusStop) {
   const facts: [string, string][] = [];
   if (stop.routes?.length) facts.push(["Routes", stop.routes.join(", ")]);
+  if (stop.official) facts.push(["Campus shuttle", "CUHK Transport Unit shuttle stop"]);
   if (stop.tags.operator) facts.push(["Operator", stop.tags.operator]);
   if (stop.tags.network) facts.push(["Network", stop.tags.network]);
   if (stop.tags["ref:hkbus"]) facts.push(["HKBus stop", stop.tags["ref:hkbus"]]);

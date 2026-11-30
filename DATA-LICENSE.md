@@ -30,6 +30,10 @@ The aerial ground images (`public/data/*-aerial.webp`) are cropped and resampled
 
 The CUHK and HKSTP bus stop and interchange snapshots (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) are extracted from the same OpenStreetMap areas as the campus snapshots with `scripts/scrape_bus_stops.py`, so they carry the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
 
+### CUHK campus shuttle routes
+
+The CUHK snapshot additionally merges the campus shuttle network of the CUHK Transport Unit as compiled by [AnsonCheng03/CUBus](https://github.com/AnsonCheng03/CUBus) (`src/initDatas/Route.json`, `gps.json`, `translation.json`). CUBus publishes no license; only factual station locations and route numbers are used, merged into OSM stops via `scripts/supplement_cuhk_bus.py`. Direction-variant route IDs (a trailing `#` in the source) are folded into their base route. Stop names and coordinates remain untouched OSM data; official provenance is recorded per stop as `official` and at snapshot level as `officialSource`/`officialCheckedAt`.
+
 ## MTR station indoor map
 
 The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) comes from the Lands Department [3D Indoor MTR Station Map](https://portal.csdi.gov.hk/csdi-webpage/apidoc/3d-indoor-mtr-station-map) on the CSDI Portal, retrieved with `scripts/scrape_mtr_indoor.py`. Map from Lands Department. © Government of the Hong Kong SAR and the relevant organisations. The source and snapshot are subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC). It is a static snapshot of station levels, units, openings, amenities and occupants, not live data.
