@@ -64,6 +64,8 @@ Buildings without a mapped name are shown with an honest category label ("Villag
 
 The braille dictionary (`public/data/braille-dictionary.json`) is a standalone resource for New Asia College building names and shared campus terms; the app does not load it. It maps English labels to Traditional Chinese and uncontracted UEB braille. Run `node scripts/build_braille_dictionary.mjs` to regenerate it; `scripts/braille-dictionary.test.mjs` compares the entries, rule descriptions and audit metadata against the generated values. Braille transcribes the English label, not the Traditional Chinese name, which is provided for visual reference. Building names come from the OpenStreetMap snapshot under the ODbL attribution above.
 
+When CUHK labels change, refresh the bundled print webfont with FontTools: download [Noto Sans TC 2.004](https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/Variable/TTF/Subset/NotoSansTC-VF.ttf) and run `python scripts/prepare_na_print_font.py NotoSansTC-VF.ttf`. The subset retains existing glyphs and adds the characters used by the CUHK building names and print sheet, so the PDF does not depend on installed Chinese fonts for those labels.
+
 Unit tests (Node.js 22.18+): `node --test scripts/*.test.mjs`.
 
 To refresh snapshots, download the XML extracts, then run:

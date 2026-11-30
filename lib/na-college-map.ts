@@ -5,6 +5,8 @@ export type NaFacility = "hostel" | "library" | "building";
 
 export type NaMapBuilding = {
   feature: Feature;
+  name: string;
+  englishName: string;
   facility: NaFacility;
   index: number;
   centroid: Point;
@@ -48,13 +50,16 @@ function centroidOf(points: Point[]): Point {
 }
 
 export function naCollegeArea(campus: Campus): NaMapArea | null {
-  const buildings = campus.features
-    .filter(feature => feature.kind === "building" && cuhkBuildingRegion(feature) === "new-asia" &&
-      ((feature.name || "").trim() || (feature.localName || "").trim()))
-    .map(feature => ({ feature, facility: facilityOf(feature), index: 0, centroid: centroidOf(feature.points) }))
+  const buildings: NaMapBuilding[] = campus.features
+    .flatMap(feature => {
+      if (feature.kind !== "building" || cuhkBuildingRegion(feature) !== "new-asia") return [];
+      const englishName = feature.name?.trim() || "";
+      const name = feature.localName?.trim() || englishName;
+      return name ? [{ feature, name, englishName, facility: facilityOf(feature), index: 0, centroid: centroidOf(feature.points) }] : [];
+    })
     .sort((a, b) => {
-      if (!a.feature.name !== !b.feature.name) return a.feature.name ? -1 : 1;
-      return (a.feature.name || a.feature.id).localeCompare(b.feature.name || b.feature.id);
+      if (!a.englishName !== !b.englishName) return a.englishName ? -1 : 1;
+      return (a.englishName || a.name).localeCompare(b.englishName || b.name);
     });
   buildings.forEach((building, position) => { building.index = position + 1; });
   if (!buildings.length) return null;
@@ -94,8 +99,7 @@ export function placeNaBuildingLabels(area: NaMapArea, width: number, height: nu
   const boxes: { x: number; y: number; halfWidth: number }[] = [];
   const offsets: Point[] = [[0, 0], [0, -13], [0, 13], [-15, 0], [15, 0], [-15, -13], [15, -13], [-15, 13], [15, 13]];
   return area.buildings.map((building, i) => {
-    const { feature, index } = building;
-    const name = feature.localName || feature.name;
+    const { index, name } = building;
     const anchor = anchors[i];
     const halfWidth = Math.max((String(index).length + 1) * 2, name.length * 1.9) + 1;
     const candidates = offsets.map(([dx, dy]) => ({ x: anchor[0] + dx, y: anchor[1] + dy, halfWidth }));
@@ -105,6 +109,6 @@ export function placeNaBuildingLabels(area: NaMapArea, width: number, height: nu
       anchors.every(([ax, ay], j) => i === j || Math.abs(ax - x) > halfWidth || Math.abs(ay - y) > 5)
     )) ?? candidates[0];
     boxes.push(label);
-    return { ...building, name, anchor, x: label.x, y: label.y };
+    return { ...building, anchor, x: label.x, y: label.y };
   });
 }

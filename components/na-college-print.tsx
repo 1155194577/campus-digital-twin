@@ -156,16 +156,14 @@ export default function NaCollegePrint({ campus, onClose }: {
         <section className="na-legend">
           <h2>樓宇 Buildings</h2>
           <ol className="na-legend-buildings">
-            {area.buildings.map(({ feature, index, facility }) => {
-              const english = feature.name || "Unnamed building";
-              return <li key={feature.id}>
+            {area.buildings.map(({ feature, index, facility, name, englishName }) =>
+              <li key={feature.id}>
                 <span className="na-legend-index">{index}<small className="na-braille-inline na-braille">{toBraille(String(index))}</small></span>
-                <span className="na-legend-local" lang="zh-Hant">{feature.localName || feature.name || "未命名建築"}</span>
-                <span className="na-legend-name">{english}</span>
+                <span className="na-legend-local" lang="zh-Hant">{name}</span>
+                <span className="na-legend-name">{englishName}</span>
                 <span className="na-legend-facility" lang="zh-Hant">{facilityLabels[facility]}</span>
-                <span className="na-legend-braille na-braille">{toBraille(english)}</span>
-              </li>;
-            })}
+                <span className="na-legend-braille na-braille">{toBraille(englishName)}</span>
+              </li>)}
           </ol>
           {(usedDeviceKinds.length > 0 || areaStops.length > 0) && <div className="na-legend-markers">
             {areaStops.length > 0 && <span><i className="na-marker-dot" style={{ background: "#1d4f8f", borderRadius: 1 }}/>B 巴士站 Bus stop <b className="na-braille">{toBraille("Bus stop")}</b></span>}
