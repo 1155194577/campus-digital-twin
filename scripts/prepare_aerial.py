@@ -1,7 +1,10 @@
 """Resample the LandsD True Digital Orthophoto into Campus Atlas ground textures.
 
 Usage: python scripts/prepare_aerial.py /path/to/tdop7nec20250009.tif /path/to/tdop7sea20250009.tif
-Download sheets T7-NE-C and T7-SE-A (GeoTIFF, HK1980 Grid) from the CSDI Portal TDOP dataset.
+Download sheets T7-NE-C and T7-SE-A for CUHK, T11-NW-A and T11-NW-B for Cheung Sha Wan
+(GeoTIFF, HK1980 Grid) from the CSDI Portal TDOP dataset; sheet footprints are listed by
+the TDOP2025_GRID_INDEX layer and sheets can be fetched from
+https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=<sheet>&productFormat=TIFF
 Requires numpy, pyproj, rasterio and Pillow. See DATA-LICENSE.md for the source and terms.
 """
 import math
@@ -75,5 +78,8 @@ def campus_aerial(paths, campus_id):
 
 
 if __name__ == "__main__":
-    for ident in ("hkstp", "cuhk", "combined"):
-        campus_aerial(sys.argv[1:], ident)
+    for ident in ("hkstp", "cuhk", "combined", "csw"):
+        try:
+            campus_aerial(sys.argv[1:], ident)
+        except ValueError as error:
+            print(f"Skipping {ident}: {error}")

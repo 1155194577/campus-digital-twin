@@ -2,6 +2,8 @@
 
 Usage: python scripts/prepare_terrain.py /path/to/Whole_HK_DTM_5m.zip
 Requires numpy and pyproj. See DATA-LICENSE.md for the source and terms.
+All campuses (HKSTP, CUHK, Cheung Sha Wan, combined) use the same 5 m DTM;
+each frame comes from the matching public/data/<id>.json snapshot.
 """
 import json
 import math
@@ -77,5 +79,5 @@ def campus_grid(raster_path, campus_id):
 
 
 if __name__ == "__main__":
-    for ident in ("hkstp", "cuhk", "combined"):
+    for ident in ("hkstp", "cuhk", "combined", "csw"):
         campus_grid(sys.argv[1], ident)

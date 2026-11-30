@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { projectPlace, searchPlaces, universityExits, universityStation } from "../lib/campus-places.ts";
+import { cswStations, cswExits, projectPlace, searchPlaces, universityExits, universityStation } from "../lib/campus-places.ts";
 import { buildWalkingGraph, featureEndpoint, findWalkingRoute, formatEndpoint, parseEndpoint } from "../lib/walking-route.ts";
 
 const road = (id, points, walkNodes, category = "footway", extra = {}) =>
@@ -115,11 +115,27 @@ test("uses the searched CUHK station and all exits as shareable route endpoints"
       assert.equal(actual?.featureId, place.id);
       assert.ok(Math.hypot(...actual.point.map((value, i) => value - expected.point[i])) < 1e-9);
     }
-    assert.equal(parseEndpoint({ ...campus, id: "hkstp", features: [] }, place.id, transit), null);
+    assert.equal(parseEndpoint({ ...campus, id: "hkstp", features: [] }, place.id, [cswStations[0]]), null);
   }
 
   const start = parseEndpoint(campus, universityExits[0].id, transit);
   const library = parseEndpoint(campus, "way/134410449", transit);
   const result = findWalkingRoute(buildWalkingGraph(campus), campus.walkDetails, start.point, library.point);
   assert.ok(result?.length > 0);
+});
+
+test("reprojects Cheung Sha Wan stations and exits as shareable route endpoints", () => {
+  const csw = JSON.parse(readFileSync(new URL("../public/data/csw.json", import.meta.url), "utf8"));
+  const transit = [...cswStations, ...cswExits];
+  for (const place of [...cswStations, ...cswExits]) {
+    const expected = { featureId: place.id, point: projectPlace(place, csw.center) };
+    for (const key of ["start", "destination"]) {
+      const params = new URLSearchParams({ campus: csw.id, [key]: formatEndpoint(csw, expected) });
+      const actual = parseEndpoint(csw, new URLSearchParams(params.toString()).get(key), transit);
+      assert.equal(actual?.featureId, place.id);
+      assert.ok(Math.hypot(...actual.point.map((value, i) => value - expected.point[i])) < 1e-9);
+    }
+  }
+  assert.equal(searchPlaces(transit, "csw", "Mei Foo")[0]?.name, "Mei Foo Station");
+  assert.equal(searchPlaces(transit, "csw", "Exit A1")[0]?.exit, "A1");
 });

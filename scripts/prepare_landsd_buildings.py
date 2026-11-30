@@ -1,13 +1,23 @@
 """Pack LandsD Individualised glTF buildings for all Campus Atlas views.
 
-Requires Pillow and pyproj. Uses byte ranges to read only BUILDING/<id> from
-the original map-sheet archives, not their terrain or vegetation. See DATA-LICENSE.md.
+Usage: python scripts/prepare_landsd_buildings.py [combined|csw|all]   (default: all)
+
+Sheets (1:1000 map sheets of the LandsD 3D Visualisation Map, Individualised
+models, https://download.map.gov.hk/api/3d-zip/GLTF/<sheet>.zip): 7-NE-* for the
+HKSTP/CUHK combined view and 11-NW-7A..13B for Cheung Sha Wan. Requires Pillow
+and pyproj. Uses byte ranges to read only BUILDING/<id> from the original
+map-sheet archives, not their terrain or vegetation. Kowloon tower clusters are
+much heavier than the campus buildings, so Cheung Sha Wan keeps clusters whose
+decompressed geometry is at most 200 KB and downsamples their photo textures
+harder (128 px, or 256 px for the lightest clusters); clusters above the cap
+fall back to the OpenStreetMap blocks with aerial rooftops. See DATA-LICENSE.md.
 """
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -27,6 +37,14 @@ PROJECT = Transformer.from_crs(2326, 4326, always_xy=True).transform
 WIDTH, DEPTH, LAT, LON = campus_frame("combined")
 X_SCALE = METRES_PER_DEGREE * math.cos(math.radians(LAT))
 LANDMARK_IDS = {"way/134408692", "way/135193162"}
+SHEETS = {
+    "combined": [f"7-NE-{name}" for name in "12C 12D 16B 16D 17A 17B 17C 17D 21B 21D 22A 22B 22C 22D".split()],
+    "csw": [f"11-NW-{name}" for name in "7A 7B 7C 7D 8A 8B 8C 8D 12A 12B 13A 13B".split()],
+}
+CSW_TILES = ("csw-a", "csw-b", "csw-c", "csw-d")
+CSW_TILE_BUDGET = 650_000_000
+CSW_GEOMETRY_CAP = 200_000
+CACHE = Path(os.environ.get("LANDSD_CACHE", "")) if os.environ.get("LANDSD_CACHE") else None
 
 
 def range_bytes(url, interval):
@@ -67,7 +85,7 @@ def campus_buildings(ident):
 
 def footprints():
     seen = set()
-    for ident in ("hkstp", "cuhk"):
+    for ident in ("hkstp", "cuhk", "csw"):
         (lat, lon), buildings = campus_buildings(ident)
         dx, dz = (lon - LON) * X_SCALE, (LAT - lat) * METRES_PER_DEGREE
         scale = X_SCALE / (METRES_PER_DEGREE * math.cos(math.radians(lat)))
@@ -102,29 +120,46 @@ def candidates(archives):
                     break
 
 
+def cluster_geometry(entries):
+    return sum(entry.file_size for entry in entries if entry.filename.endswith(".bin"))
+
+
+def csw_texture(cluster):
+    return (256, 74) if cluster <= 60_000 else (128, 60)
+
+
 def extract_building(candidate, data, start):
-    _, name, entries, feature, area = candidate
+    url, name, entries, feature, area, limits = candidate
+    cached = CACHE / name if CACHE else None
     files = {}
-    for entry in entries:
-        index = entry.header_offset - start
-        header = struct.unpack_from("<IHHHHHIIIHH", data, index)
-        if header[0] != 0x04034B50:
-            raise ValueError(f"ZIP local header not found for {entry.filename}")
-        offset = index + 30 + header[-2] + header[-1]
-        compressed = data[offset:offset + entry.compress_size]
-        if entry.compress_type == 8:
-            compressed = zlib.decompress(compressed, -15)
-        elif entry.compress_type != 0:
-            raise ValueError(f"Unsupported ZIP compression for {entry.filename}")
-        files[entry.filename.rsplit("/", 1)[1]] = compressed
+    if cached and cached.is_dir():
+        for path in cached.iterdir():
+            files[path.name] = path.read_bytes()
+    else:
+        for entry in entries:
+            index = entry.header_offset - start
+            header = struct.unpack_from("<IHHHHHIIIHH", data, index)
+            if header[0] != 0x04034B50:
+                raise ValueError(f"ZIP local header not found for {entry.filename}")
+            offset = index + 30 + header[-2] + header[-1]
+            compressed = data[offset:offset + entry.compress_size]
+            if entry.compress_type == 8:
+                compressed = zlib.decompress(compressed, -15)
+            elif entry.compress_type != 0:
+                raise ValueError(f"Unsupported ZIP compression for {entry.filename}")
+            files[entry.filename.rsplit("/", 1)[1]] = compressed
+        if cached:
+            cached.mkdir(parents=True, exist_ok=True)
+            for filename, payload in files.items():
+                (cached / filename).write_bytes(payload)
     gltf = json.loads(files[f"{name}.gltf"])
-    return feature, area, gltf, files
+    return feature, area, gltf, files, limits
 
 
 def batches(matches):
     by_archive = defaultdict(list)
     for candidate in matches:
-        url, _, entries, _, _ = candidate
+        url, _, entries, _, _, _ = candidate
         start = min(entry.header_offset for entry in entries)
         last = max(entries, key=lambda entry: entry.header_offset)
         end = last.header_offset + last.compress_size + len(last.filename.encode()) + 256
@@ -145,6 +180,8 @@ def batches(matches):
 
 def extract_batch(batch):
     url, start, end, candidates = batch
+    if CACHE and all((CACHE / candidate[1]).is_dir() for candidate in candidates):
+        return [extract_building(candidate, b"", 0) for candidate in candidates]
     data = range_bytes(url, f"{start}-{end}")
     return [extract_building(candidate, data, start) for candidate in candidates]
 
@@ -163,7 +200,7 @@ def pack(path, buildings):
         binary.extend(b"\0" * (-len(binary) % 4))
         return start
 
-    for feature, area, gltf, files in buildings:
+    for feature, area, gltf, files, (thumb, quality) in buildings:
         offsets = {key: len(value) for key, value in output.items() if isinstance(value, list)}
         buffer_start = append(files[gltf["buffers"][0]["uri"]])
         for view in gltf["bufferViews"]:
@@ -171,9 +208,9 @@ def pack(path, buildings):
         for image in gltf.get("images", []):
             source = files.get(image.pop("uri"))
             with Image.open(BytesIO(source)) if source else Image.new("RGB", (1, 1), "#c4c4c4") as original:
-                original.thumbnail((512, 512) if area > 700 or feature in LANDMARK_IDS else (256, 256))
+                original.thumbnail((512, 512) if feature in LANDMARK_IDS else (thumb, thumb))
                 data = BytesIO()
-                original.convert("RGB").save(data, "JPEG", quality=74, optimize=True)
+                original.convert("RGB").save(data, "JPEG", quality=quality, optimize=True)
             payload = data.getvalue()
             image["bufferView"] = len(gltf["bufferViews"])
             image["mimeType"] = "image/jpeg"
@@ -220,34 +257,58 @@ def pack(path, buildings):
         file.write(binary)
 
 
-if __name__ == "__main__":
-    sheets = [f"7-NE-{name}" for name in "12C 12D 16B 16D 17A 17B 17C 17D 21B 21D 22A 22B 22C 22D".split()]
+def build_view(view):
     _, hkstp = campus_buildings("hkstp")
     hkstp_ids = {feature["id"] for feature in hkstp}
+    _, cuhk = campus_buildings("cuhk")
+    cuhk_ids = {feature["id"] for feature in cuhk}
     selected = defaultdict(list)
     bytes_used = defaultdict(int)
     with ThreadPoolExecutor(8) as pool:
-        matches = list(candidates(pool.map(building_index, sheets)))
-        print(f"Found {len(matches)} candidate buildings", flush=True)
+        matches = list(candidates(pool.map(building_index, SHEETS[view])))
+        print(f"{view}: found {len(matches)} candidate buildings", flush=True)
         for candidate in sorted(matches, key=lambda match: (match[3] not in LANDMARK_IDS, -match[-1])):
-            _, name, entries, feature, _ = candidate
-            _, z = campus_point(800000 + int(name[1:6]), 800000 + int(name[6:11]))
-            tile = "hkstp" if feature in hkstp_ids else "cuhk-south" if z > 0 else "cuhk-north"
-            size = sum(entry.compress_size for entry in entries)
-            if feature not in LANDMARK_IDS and (bytes_used[tile] + size > 6_500_000 or size > 900_000):
-                continue
-            selected[tile].append(candidate)
+            url, name, entries, feature, area = candidate
+            cluster = cluster_geometry(entries)
+            if view == "csw":
+                if feature in hkstp_ids or feature in cuhk_ids or cluster > CSW_GEOMETRY_CAP:
+                    continue
+                tile = min(CSW_TILES, key=lambda name: bytes_used[name])
+                size = sum(entry.compress_size for entry in entries)
+                if bytes_used[tile] + size > CSW_TILE_BUDGET:
+                    continue
+                limits = csw_texture(cluster)
+            else:
+                _, z = campus_point(800000 + int(name[1:6]), 800000 + int(name[6:11]))
+                if feature in hkstp_ids:
+                    tile = "hkstp"
+                elif feature in cuhk_ids:
+                    tile = "cuhk-south" if z > 0 else "cuhk-north"
+                else:
+                    continue
+                size = sum(entry.compress_size for entry in entries)
+                if feature not in LANDMARK_IDS and (bytes_used[tile] + size > 6_500_000 or size > 900_000):
+                    continue
+                limits = (512, 74) if area > 700 or feature in LANDMARK_IDS else (256, 74)
+            selected[tile].append((*candidate, limits))
             bytes_used[tile] += size
         print("Selected buildings:", {tile: len(entries) for tile, entries in selected.items()}, flush=True)
-    with TemporaryDirectory() as temp, ThreadPoolExecutor(16) as pool:
+    with TemporaryDirectory() as temp:
         cli = ["npx", "--yes", "@gltf-transform/cli@4.3.0"]
-        tasks = {tile: list(pool.submit(extract_batch, batch) for batch in batches(entries)) for tile, entries in selected.items()}
-        for tile in sorted(tasks):
-            buildings = [model for task in tasks[tile] for model in task.result()]
+        for tile in sorted(selected):
+            with ThreadPoolExecutor(6) as pool:
+                buildings = [model for task in pool.map(extract_batch, list(batches(selected[tile]))) for model in task]
             target = DATA / f"landsd-buildings-{tile}.glb"
             raw = Path(temp) / "raw.glb"
             welded = Path(temp) / "welded.glb"
             pack(raw, buildings)
             subprocess.run([*cli, "weld", raw, welded], check=True)
             subprocess.run([*cli, "meshopt", welded, target], check=True)
-            print(f"{target.name}: {len(buildings)} buildings, {target.stat().st_size:,} bytes")
+            print(f"{target.name}: {len(buildings)} buildings, {target.stat().st_size:,} bytes", flush=True)
+
+
+if __name__ == "__main__":
+    import sys
+    views = sys.argv[1:] or ["combined", "csw"]
+    for view in views:
+        build_view(view)

@@ -11,8 +11,8 @@ import { loadBusStops, stopFacts, stopLabel } from "@/lib/campus-bus";
 import type { BusStop } from "@/lib/campus-bus";
 import { foodFacts, foodKind, foodLabel, loadFood } from "@/lib/campus-food";
 import type { FoodPlace } from "@/lib/campus-food";
-import { cuhkCampusMap, isTransitPlace, placeAliases, projectPlace, railwayEntranceSource, searchPlaces, universityExits, universityStation, universityStationMap } from "@/lib/campus-places";
-import type { CampusPlace } from "@/lib/campus-places";
+import { cuhkCampusMap, isTransitPlace, placeAliases, projectPlace, railwayEntranceSource, searchPlaces, transitPlacesFor } from "@/lib/campus-places";
+import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
 import { featureLabel } from "@/lib/feature-label";
@@ -39,11 +39,10 @@ const CampusScene = dynamic(async () => {
 const formatSize = (value: number) => value.toLocaleString("en-GB", value < 100 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 0 });
 const initialCampusId = "hkstp";
 const campuses = [{id:"hkstp",short:"HKSTP",label:"HKSTP campus",name:"Hong Kong Science Park",tag:"Science & innovation"},{id:"cuhk",short:"CUHK",label:"CUHK campus",name:"The Chinese University of Hong Kong",tag:"Education & research"},{id:"csw",short:"CSW",label:"Cheung Sha Wan campus",name:"Cheung Sha Wan",tag:"Urban Kowloon"},{id:combinedCampusId,short:"HKSTP + CUHK",label:"HKSTP + CUHK combined",name:"Hong Kong Science Park and CUHK",tag:"Joined view"}];
-const groundDataCampusIds = new Set(["hkstp","cuhk",combinedCampusId]);
+const groundDataCampusIds = new Set(["hkstp","cuhk","csw",combinedCampusId]);
 const loadCampus = (id:string, signal:AbortSignal):Promise<Campus> => fetch(`/data/${id}.json`,{signal}).then(r=>{if(!r.ok)throw new Error("Campus data could not be loaded. Please try again.");return r.json();});
 const layerOptions = [{key:"building",name:"Buildings",icon:Building2,color:"#b7c7cd"},{key:"road",name:"Roads & pathways",icon:Map,color:"#c2c9c3"},{key:"park",name:"Green spaces",icon:Leaf,color:"#92b79d"},{key:"water",name:"Water bodies",icon:Waves,color:"#8abcc6"}] as const;
 const photoCovered = new Set<string>(["park","water"]);
-const transitPlaces = [universityStation,...universityExits];
 const regionKeys = Object.keys(cuhkRegions) as CuhkRegion[];
 const accessibilityKindKeys = Object.keys(accessibilityKinds) as AccessibilityKind[];
 const charlesKaoStatueSource = "https://www.cpr.cuhk.edu.hk/en/press/the-chinese-university-unveils-statue-of-professor-sir-charles-kao/";
@@ -192,10 +191,15 @@ export default function CampusApp() {
     setAerialEnabled(aerial);
   };
   const isCuhk=activeCampus?.id==="cuhk";
-  const showTransit=isCuhk&&!planning;
+  const transitPlaces=useMemo(()=>transitPlacesFor(campusId),[campusId]);
+  const hasTransit=transitPlaces.length>0;
+  const showTransit=hasTransit&&!planning;
   const selected=(showTransit?transitPlaces.find(f=>f.id===selectedId):null)??activeCampus?.features.find(f=>f.id===selectedId)??null;
-  const start=useMemo(()=>activeCampus?parseEndpoint(activeCampus,startKey,transitPlaces):null,[activeCampus,startKey]);
-  const destination=useMemo(()=>activeCampus?parseEndpoint(activeCampus,destinationKey,transitPlaces):null,[activeCampus,destinationKey]);
+  const selectedStation=selected&&isTransitPlace(selected)?transitPlaces.find(place=>place.kind==="station"&&(selected.kind==="station"?place.id===selected.id:selected.name.startsWith(place.name))):null;
+  const selectedStationExits=selectedStation?transitPlaces.filter((place): place is Extract<TransitPlace,{kind:"exit"}>=>place.kind==="exit"&&place.name.startsWith(selectedStation.name)):[];
+  const selectedStationMap=selectedStation&&selectedStation.kind==="station"?selectedStation.map:null;
+  const start=useMemo(()=>activeCampus?parseEndpoint(activeCampus,startKey,transitPlaces):null,[activeCampus,startKey,transitPlaces]);
+  const destination=useMemo(()=>activeCampus?parseEndpoint(activeCampus,destinationKey,transitPlaces):null,[activeCampus,destinationKey,transitPlaces]);
   const graph=useMemo(()=>activeCampus?buildWalkingGraph(activeCampus):null,[activeCampus]);
   const route=useMemo(()=>graph&&start&&destination?findWalkingRoute(graph,activeCampus?.walkDetails,start.point,destination.point):null,[graph,activeCampus,start,destination]);
   const area=activeCampus&&tactileArea(activeCampus.center,planning
@@ -203,7 +207,7 @@ export default function CampusApp() {
     : selected?(isTransitPlace(selected)?[projectPlace(selected,activeCampus.center)]:selected.points):[]);
   const endpointLabel=(endpoint:typeof start)=>{
     if (!endpoint) return null;
-    const feature = (isCuhk?transitPlaces.find(f=>f.id===endpoint.featureId):null)??activeCampus?.features.find(f => f.id === endpoint.featureId);
+    const feature = transitPlaces.find(f=>f.id===endpoint.featureId)??activeCampus?.features.find(f => f.id === endpoint.featureId);
     return featureLabel(feature);
   };
   const accessibilityDevices=useMemo(()=>accessibility?.devices??[],[accessibility]);
@@ -228,12 +232,12 @@ export default function CampusApp() {
     }
     return groups;
   },[named]);
-  const places=useMemo(()=>isCuhk?[...transitPlaces,...named]:named,[isCuhk,named]);
+  const places=useMemo(()=>hasTransit?[...transitPlaces,...named]:named,[hasTransit,transitPlaces,named]);
   const filtered=useMemo(()=>{
-    if(isCuhk)return searchPlaces(planning||query.trim()?places:places.filter(p=>p.kind!=="exit"),campusId,query);
+    if(hasTransit)return searchPlaces(planning||query.trim()?places:places.filter(p=>p.kind!=="exit"),campusId,query);
     const search=normalizeBuildingName(query);
     return named.filter(f=>normalizeBuildingName(`${f.name} ${f.localName??""}`).includes(search));
-  },[isCuhk,places,campusId,named,planning,query]);
+  },[hasTransit,places,campusId,named,planning,query]);
   const ready=useCallback(()=>setSceneReady(true),[]);
   const showError=useCallback((message:string)=>{setError(message);setSceneReady(true);},[]);
   const clearFailedModel=useCallback(()=>setModelFiles([]),[]);
@@ -372,7 +376,7 @@ export default function CampusApp() {
     setHighlightedRegion(current=>current===region?null:region);
     setLayers(previous=>({...previous,building:true}));
   };
-  const searchLabel=isCuhk?"Find a place or code":"Find a building";
+  const searchLabel=hasTransit?"Find a place or code":"Find a building";
   return <div className="app-shell">
     <a className="skip-to-map" href="#map-view">Skip to map controls</a>
     <aside className="rail" aria-label="Main navigation">
@@ -399,19 +403,19 @@ export default function CampusApp() {
             <div className="layer-heading"><h2>Map layers</h2><SlidersHorizontal size={15}/></div>
             <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>toggleBusStops(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}{food&&food.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#b45309"}}><UtensilsCrossed size={17}/></span><span>Canteens</span><input type="checkbox" checked={showFood} onChange={e=>toggleFood(e.target.checked)}/><span className="custom-check">{showFood&&<Check size={12}/>}</span></label>}</div>
             <div className="directory-rule"/>
-            <div className="layer-heading"><h2>{isCuhk?"Places directory":"Building directory"}</h2><span className="count">{places.length}</span></div>
+            <div className="layer-heading"><h2>{hasTransit?"Places directory":"Building directory"}</h2><span className="count">{places.length}</span></div>
             <div className="search-field"><Search size={15}/><input ref={search} value={query} onChange={e=>setQuery(e.target.value)} placeholder={`${searchLabel}…`} aria-label={searchLabel}/>{query&&<button onClick={()=>{setQuery("");search.current?.focus();}} aria-label="Clear search"><X size={13}/></button>}</div>
-            <div className="visually-hidden" role="status">{loading?"Loading campus":`${filtered.length} ${isCuhk?"places":"buildings"} found`}</div>
+            <div className="visually-hidden" role="status">{loading?"Loading campus":`${filtered.length} ${hasTransit?"places":"buildings"} found`}</div>
             <div className="building-list">{loading?<div className="list-message">Loading campus…</div>:filtered.length?filtered.map(f=>{
               const transit=isTransitPlace(f);
               const footprints=transit?[]:footprintsByName.get(f.name)??[];
               const sameArea=transit?[]:footprints.filter(other=>other.area===f.area);
               const footprintLabel=!transit&&footprints.length>1&&(f.area!=null&&sameArea.length===1?`${f.area.toLocaleString()} m²`:`Footprint ${footprints.indexOf(f)+1}`);
               const aliases=isCuhk&&!transit?placeAliases(campusId,f):[];
-              const label=transit?(f.kind==="station"?"MTR · East Rail line":"MTR exit"):(f.category==="yes"?"Campus building":f.category.replaceAll("_"," "));
+              const label=transit?(f.kind==="station"?`MTR · ${f.line??"East Rail line"}`:"MTR exit"):(f.category==="yes"?"Campus building":f.category.replaceAll("_"," "));
               return <button className={`building-row ${selected?.id===f.id?"selected":""}`} key={f.id} aria-expanded={planning?undefined:selected?.id===f.id} onClick={e=>{if(!transit)setLayers(l=>({...l,building:true}));select(f);if(!planning&&e.detail===0){detailsTrigger.current=e.currentTarget;if(selected?.id===f.id)detailsHeading.current?.focus();else focusDetailsOnOpen.current=true;}}}><span className="building-icon">{transit?<TrainFront size={16}/>:<Building2 size={16}/>}</span><span><strong>{f.name}</strong><small>{aliases.length?aliases.join(" · "):label}{footprintLabel&&<span style={{textTransform:"none"}}> · {footprintLabel}</span>}</small></span><ChevronRight size={13}/></button>;
-            }):<div className="list-message">{isCuhk?"No places found. Try a name, code, or station exit.":"No buildings found. Try another name."}</div>}</div>
-            {showTransit&&<a className="campus-map-source" href={cuhkCampusMap} target="_blank" rel="noreferrer">Official CUHK campus map<ArrowUpRight size={12}/></a>}
+            }):<div className="list-message">{hasTransit?"No places found. Try a name, code, or station exit.":"No buildings found. Try another name."}</div>}</div>
+            {isCuhk&&showTransit&&<a className="campus-map-source" href={cuhkCampusMap} target="_blank" rel="noreferrer">Official CUHK campus map<ArrowUpRight size={12}/></a>}
           </>:<div className="model-panel"><div className="model-art"><FileBox size={40} strokeWidth={1.2}/></div><h2>Your models, a closer look.</h2><p>Open a scanned object or printable model to orbit, zoom and inspect it in 3D.</p><button className="primary-button" onClick={()=>upload.current?.click()}><Upload size={15}/>Open 3D model</button><small>STL or self-contained GLB · up to 50 MB · or drop files on the viewer</small><small>Select several STL parts (e.g. map-ways + map-rest) to view them together.</small>{modelFiles.map(file=><div className="loaded-model" key={file.name+file.lastModified}><FileBox size={17}/><span>{file.name}<small>{(file.size/1024/1024).toFixed(2)} MB · Local file</small></span><button className="icon-button" onClick={()=>removeModel(file)} aria-label={`Remove ${file.name}`}><X size={15}/></button></div>)}{modelFiles.length>0&&<div className="axis-setting"><div className="axis-heading"><span>Up axis</span><div className="view-switch" role="group" aria-label="Model up axis"><button className={upAxis==="z"?"selected":""} aria-pressed={upAxis==="z"} onClick={()=>setUpAxis("z")}>Z up</button><button className={upAxis==="y"?"selected":""} aria-pressed={upAxis==="y"} onClick={()=>setUpAxis("y")}>Y up</button></div></div><p>STL opens Z-up, as slicers expect; GLB opens Y-up, per glTF. Switch if the model lies on its side.</p></div>}<div className="privacy-note"><Check size={14}/>Your model stays on this device.</div></div>}
           <button className="secondary-button mobile-export" onClick={exportData} disabled={!campus||loading}><ArrowDownToLine size={15}/>Export map data</button>
           <div className="directory-footer"><span className="small-dot"/>Built on open geographic data<button onClick={showInfo} aria-label="Read map attribution"><ArrowUpRight size={13}/></button></div>
@@ -475,15 +479,15 @@ export default function CampusApp() {
                 <a className="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
               </div>
               {selected&&!planning&&!modelFiles.length&&<article className={isTransitPlace(selected)?"feature-card transit-card":"feature-card"}>
-              <div className="feature-card-top"><span>{isTransitPlace(selected)?<><TrainFront size={15}/>MTR · EAST RAIL LINE</>:<><Building2 size={15}/>BUILDING DETAILS</>}</span><button className="icon-button" aria-label={isTransitPlace(selected)?"Close place details":"Close building details"} onClick={closeDetails}><X size={16}/></button></div>
+              <div className="feature-card-top"><span>{isTransitPlace(selected)?<><TrainFront size={15}/>MTR · {((selectedStation&&selectedStation.kind==="station"?selectedStation.line:null)??"East Rail line").toUpperCase()}</>:<><Building2 size={15}/>BUILDING DETAILS</>}</span><button className="icon-button" aria-label={isTransitPlace(selected)?"Close place details":"Close building details"} onClick={closeDetails}><X size={16}/></button></div>
               <h3 ref={detailsHeading} tabIndex={-1}>{featureLabel(selected)}</h3>
               {selected.localName&&selected.localName!==selected.name&&<p className="local-name">{selected.localName}</p>}
               {isTransitPlace(selected)?<>
-                <div className="station-exits" aria-label="University Station exits">
-                  {universityExits.map(exit=><button key={exit.id} className="secondary-button" aria-pressed={exit.id===selected.id} onClick={()=>setSelectedId(exit.id)}>Exit {exit.exit}</button>)}
-                </div>
+                {selectedStationExits.length>0&&<div className="station-exits" aria-label="Station exits">
+                  {selectedStationExits.map(exit=><button key={exit.id} className="secondary-button" aria-pressed={exit.id===selected.id} onClick={()=>setSelectedId(exit.id)}>Exit {exit.exit}</button>)}
+                </div>}
                 <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus {selected.kind}</button>
-                <a className="osm-link" href={universityStationMap} target="_blank" rel="noreferrer">MTR station map<ArrowUpRight size={12}/></a>
+                {selectedStationMap&&<a className="osm-link" href={selectedStationMap} target="_blank" rel="noreferrer">MTR station map<ArrowUpRight size={12}/></a>}
                 {selected.kind==="exit"&&<a className="osm-link" href={railwayEntranceSource} target="_blank" rel="noreferrer">Exit data: Lands Department via CSDI<ArrowUpRight size={12}/></a>}
               </>:<>
                 {showRegions&&selected.kind==="building"&&<p className="building-region-label">{cuhkRegions[cuhkBuildingRegion(selected)].name}</p>}

@@ -41,7 +41,7 @@ export function parseEndpoint(campus: Campus, value: string | null, transitPlace
   const [centerLat, centerLon] = campus.center;
   const toLocal = (latitude: number, longitude: number): Point =>
     [(longitude - centerLon) * longitudeScale(centerLat), (centerLat - latitude) * metersPerDegree];
-  const transit = campus.id === "cuhk" ? transitPlaces.find(place => place.id === value) : undefined;
+  const transit = transitPlaces.find(place => place.id === value);
   if (transit) {
     return {
       featureId: transit.id,
