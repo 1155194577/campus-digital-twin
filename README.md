@@ -37,12 +37,15 @@ No API keys, database, backend service or pre-commit hooks are required.
 - Local STL and self-contained GLB viewing, with a 50 MB file limit.
 - GeoJSON export and responsive building directory.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
+- Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices and bus stops when those snapshots exist.
 
 ## Data provenance and limitations
 
 The compact snapshots in `public/data` were retrieved from the OpenStreetMap map API. They are a geographic snapshot, **not live sensor data**. Attribution: **© OpenStreetMap contributors**, available under the [Open Database License (ODbL)](https://www.openstreetmap.org/copyright). These derived geographic databases remain subject to ODbL; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
 Buildings without a mapped OSM name in `public/data/cuhk.json` carry names from the Lands Department "Building" open-data dataset, matched by footprint with `scripts/supplement_cuhk_names.py`; see [DATA-LICENSE.md](DATA-LICENSE.md).
+
+`public/data/cuhk-indoor.json` is a snapshot of the CUHK Library indoor floor plans (per-floor rooms, gates and places for ten CUHK indoor venues), scraped by `scripts/scrape_cuhk_indoor.py` from the Mapxus-powered library viewer. Indoor geometry and labels are © Mapxus / The Chinese University of Hong Kong; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
 | Snapshot | WGS84 bounds (west, south, east, north) |
 | --- | --- |
@@ -51,7 +54,11 @@ Buildings without a mapped OSM name in `public/data/cuhk.json` carry names from 
 
 The bounds include surrounding buildings. The snapshot has no terrain or slope model. Building heights use mapped height values, or levels × 3.5 m, or a 14 m default; inferred values are labeled. Complex stitched multipolygon outer rings and polygon holes are not reconstructed. The walking planner uses OSM ways that are plausibly walkable and shares a graph junction only where the ways share an OSM node. It does not verify endpoint connections, crossings, current access, or accessibility. This is not a survey-grade, structural or navigation system.
 
-HKSTP bus stops and interchanges (`public/data/hkstp-bus.json`) come from the same OpenStreetMap snapshot area, extracted by `scripts/scrape_bus_stops.py` with the ODbL attribution above. They include mapped routes, operators and stop facilities, not live arrival data.
+The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) is a static snapshot from the Lands Department 3D Indoor MTR Station Map, retrieved by `scripts/scrape_mtr_indoor.py`. Map from Lands Department, © Government of the Hong Kong SAR, subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC); see [DATA-LICENSE.md](DATA-LICENSE.md).
+
+CUHK and HKSTP bus stops and interchanges (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) come from the same OpenStreetMap snapshot areas, extracted by `scripts/scrape_bus_stops.py` with the ODbL attribution above. They include mapped routes, operators and stop facilities, not live arrival data.
+
+The braille dictionary (`public/data/braille-dictionary.json`) is a standalone resource for New Asia College building names and shared campus terms; the app does not load it. It maps English labels to Traditional Chinese and uncontracted UEB braille. Run `node scripts/build_braille_dictionary.mjs` to regenerate it; `scripts/braille-dictionary.test.mjs` compares the entries, rule descriptions and audit metadata against the generated values. Braille transcribes the English label, not the Traditional Chinese name, which is provided for visual reference. Building names come from the OpenStreetMap snapshot under the ODbL attribution above.
 
 Unit tests (Node.js 22.18+): `node --test scripts/*.test.mjs`.
 

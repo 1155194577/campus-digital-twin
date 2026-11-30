@@ -29,4 +29,14 @@ The aerial ground images (`public/data/*-aerial.webp`) are cropped and resampled
 
 ## Bus stops
 
-The HKSTP bus stop and interchange snapshot (`public/data/hkstp-bus.json`) is extracted from the same OpenStreetMap area as the campus snapshot with `scripts/scrape_bus_stops.py`, so it carries the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
+The CUHK and HKSTP bus stop and interchange snapshots (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) are extracted from the same OpenStreetMap areas as the campus snapshots with `scripts/scrape_bus_stops.py`, so they carry the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
+
+## MTR station indoor map
+
+The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) comes from the Lands Department [3D Indoor MTR Station Map](https://portal.csdi.gov.hk/csdi-webpage/apidoc/3d-indoor-mtr-station-map) on the CSDI Portal, retrieved with `scripts/scrape_mtr_indoor.py`. Map from Lands Department. © Government of the Hong Kong SAR and the relevant organisations. The source and snapshot are subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC). It is a static snapshot of station levels, units, openings, amenities and occupants, not live data.
+
+## CUHK indoor floor plans
+
+`public/data/cuhk-indoor.json` is a static snapshot of the indoor floor plans published by the [CUHK Library](https://www.lib.cuhk.edu.hk/en/floorplan/), retrieved with `scripts/scrape_cuhk_indoor.py` from the Mapxus-powered floor-plan viewer. It covers the ten CUHK indoor venues available there (University Library — including Lee Quo Wei Law Library — Graduate Law Centre Legal Resources Centre, Elisabeth Luce Moore Library, Ch'ien Mu Library, Wu Chung Library, Architecture Library, Li Ping Medical Library, The Learning Commons, Yasumoto International Academic Park and Pommerenke Student Centre) with per-floor slabs, rooms and fixtures, gates, and labelled places.
+
+Indoor geometry, labels and points of interest are **© Mapxus and The Chinese University of Hong Kong**. The snapshot is included for display within this project only; it is not openly licensed like the OpenStreetMap data above. Consult Mapxus and CUHK before any other use or redistribution.

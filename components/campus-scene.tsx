@@ -4,9 +4,11 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { TrainFront } from "lucide-react";
+import { BusFront, TrainFront } from "lucide-react";
 import { isTransitPlace, projectPlace, universityStation } from "@/lib/campus-places";
 import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
+import { projectStop, stopLabel } from "@/lib/campus-bus";
+import type { BusStop } from "@/lib/campus-bus";
 import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { campusFramePlanes, projectCampusFramePlane } from "@/lib/campus-frame";
@@ -27,6 +29,7 @@ type SceneState = {
   topSelectionTarget?: THREE.Vector3;
   topTerrainLevels?: (x: number, z: number) => ReturnType<typeof terrainTopLevels>;
   updateTransitMarker?: () => void;
+  updateStopMarkers?: () => void;
   heightAt: (x: number, z: number) => number;
   groundMaterial: THREE.MeshStandardMaterial;
 };
@@ -163,6 +166,10 @@ function placeFrame(s: SceneState, place: CampusPlace, campus: Campus) {
   const box = new THREE.Box3().setFromObject(mesh);
   return { center: box.getCenter(new THREE.Vector3()), radius: Math.max(25, box.getSize(new THREE.Vector3()).length() / 2) };
 }
+function stopFrame(s: SceneState, stop: BusStop, campus: Campus) {
+  const [x, z] = projectStop(stop, campus.center);
+  return { center: new THREE.Vector3(x, s.heightAt(x, z), z), radius: 45 };
+}
 function disposeObject(object: THREE.Object3D) {
   object.traverse(child => {
     if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.Sprite) {
@@ -228,8 +235,9 @@ function fitModel(s: SceneState, upAxis: UpAxis): ModelInfo | null {
   return { parts: pivot.children.length, triangles: Math.round(triangles), size: [size.x, size.z, size.y].map(v => v < maxSize * 1e-9 ? 0 : v) as ModelInfo["size"] };
 }
 
-export default function CampusScene({ campus, terrain, groundImage, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
+export default function CampusScene({ campus, terrain, groundImage, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, stops, selectedStop, onSelectStop, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
   campus: Campus; layers: Layers; selected: CampusPlace | null; showTransit: boolean; onSelect: (f: CampusPlace | null) => void;
+  stops?: BusStop[]; selectedStop?: BusStop | null; onSelectStop?: (stop: BusStop) => void;
   terrain?: CampusTerrain;
   groundImage?: HTMLImageElement;
   scheduledBuildings?: ReadonlySet<string>;
@@ -240,6 +248,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
 }) {
   const container = useRef<HTMLDivElement>(null);
   const transitMarker = useRef<HTMLButtonElement>(null);
+  const stopButtons = useRef(new globalThis.Map<string, HTMLButtonElement>());
   const state = useRef<SceneState | null>(null);
   const lastAction = useRef<ViewerAction | null>(null);
   const callbacks = useRef({ onSelect, onMapPoint, onError, onModelError, onReady, onModelInfo, onHeadingChange });
@@ -497,6 +506,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
         renderer.render(scene,camera);
         updateNorthHeading();
         sceneState.updateTransitMarker?.();
+        sceneState.updateStopMarkers?.();
         if (!ready) { ready = true; callbacks.current.onReady(); }
         dirty = false;
       }
@@ -623,6 +633,29 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     return () => { s.updateTransitMarker = undefined; };
   }, [campus, marker, terrain]);
   useEffect(() => {
+    const s = state.current;
+    if (!s || !stops?.length) return;
+    const projected = stops.map(stop => {
+      const [x, z] = projectStop(stop, campus.center);
+      return { id: stop.id, x, y: s.heightAt(x, z) + 2, z };
+    });
+    const screen = new THREE.Vector3();
+    s.updateStopMarkers = () => {
+      for (const { id, x, y, z } of projected) {
+        const node = stopButtons.current.get(id);
+        if (!node) continue;
+        screen.set(x, y, z).project(s.camera);
+        const visible = screen.z >= -1 && screen.z <= 1 && Math.abs(screen.x) < .96 && Math.abs(screen.y) < .94;
+        node.hidden = !visible;
+        if (!visible) continue;
+        node.style.left = `${((screen.x + 1) * 50).toFixed(2)}%`;
+        node.style.top = `${((1 - screen.y) * 50).toFixed(2)}%`;
+      }
+    };
+    s.invalidate();
+    return () => { s.updateStopMarkers = undefined; };
+  }, [campus, stops, terrain]);
+  useEffect(() => {
     const s = state.current; if(!s)return;
     for(const mesh of s.buildings) {
       const isSelected = mesh.userData.feature.id === selected?.id;
@@ -727,9 +760,9 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       const offset=base.position.clone().sub(base.target).multiplyScalar(action.type==="zoomIn"?.6:1.6).clampLength(s.controls.minDistance,s.maxDistance);
       flyTo(s,{target:base.target,position:base.target.clone().add(offset)},300);
     }
-    const place=action.type==="focus"&&selected?placeFrame(s,selected,campus):null;
+    const place=action.type==="focus"?(selectedStop?stopFrame(s,selectedStop,campus):selected?placeFrame(s,selected,campus):null):null;
     if(place) frame(s,place.center,place.radius,"fit");
-  },[action,selected,campus]);
+  },[action,selected,selectedStop,campus]);
   useEffect(()=>{
     const s=state.current; if(!s)return;
     let cancelled=false;
@@ -775,5 +808,6 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
   return <>
     <div className="scene-canvas" ref={container}/>
     {marker&&<button key={marker.id} ref={transitMarker} hidden className="map-place-marker" aria-pressed={selected?.id===marker.id} onClick={()=>onSelect(marker)}><TrainFront size={12}/>{marker.kind==="exit"?`Exit ${marker.exit}`:marker.name}</button>}
+    {stops?.map(stop=><button key={stop.id} ref={node=>{if(node)stopButtons.current.set(stop.id,node);else stopButtons.current.delete(stop.id);}} hidden className="bus-stop-marker" style={stop.kind==="station"?{background:"#1d4f8f"}:undefined} aria-pressed={selectedStop?.id===stop.id} title={stopLabel(stop)} aria-label={stopLabel(stop)} onClick={()=>onSelectStop?.(stop)}><BusFront size={11}/></button>)}
   </>;
 }
