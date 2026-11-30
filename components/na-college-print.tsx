@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { toBraille } from "@/lib/braille";
-import { inNaArea, loadNaMarkers, localFromLatLon, naCollegeArea, placeNaBuildingLabels, projectToArea, type NaMapMarker } from "@/lib/na-college-map";
+import { inNaArea, loadNaMarkers, localFromLatLon, naCollegeArea, naLandmarks, placeNaBuildingLabels, projectToArea, type NaMapMarker } from "@/lib/na-college-map";
 import type { Campus, Point } from "@/lib/types";
 
 const MAP_WIDTH = 273;
@@ -20,11 +20,14 @@ const deviceMeta: Record<string, { letter: string; color: string; label: string;
 
 const facilityLabels: Record<string, string> = { hostel: "宿舍", library: "圖書館", building: "建築" };
 
+const foodMeta = { letter: "C", color: "#b45309", label: "Canteen", local: "飯堂" };
+const landmarkMeta = { letter: "P", color: "#0f766e", label: "Pavilion of Harmony", local: "合一亭" };
+
 export default function NaCollegePrint({ campus, onClose }: {
   campus: Campus; onClose: () => void;
 }) {
   const area = useMemo(() => naCollegeArea(campus), [campus]);
-  const [markers, setMarkers] = useState<[NaMapMarker[], NaMapMarker[]]>();
+  const [markers, setMarkers] = useState<[NaMapMarker[], NaMapMarker[], NaMapMarker[]]>();
   const closeButton = useRef<HTMLButtonElement>(null);
   const didPrint = useRef(false);
   useEffect(() => {
@@ -45,6 +48,7 @@ export default function NaCollegePrint({ campus, onClose }: {
     void Promise.all([
       loadNaMarkers("/data/cuhk-accessibility.json", "devices", controller.signal),
       loadNaMarkers("/data/cuhk-bus.json", "stops", controller.signal),
+      loadNaMarkers("/data/cuhk-food.json", "places", controller.signal),
     ]).then(data => {
       window.clearTimeout(timer);
       if (active) setMarkers(data);
@@ -75,7 +79,7 @@ export default function NaCollegePrint({ campus, onClose }: {
     };
   }, [markers, onClose]);
 
-  const [devices, stops] = markers ?? [[], []];
+  const [devices, stops, foodPlaces] = markers ?? [[], [], []];
   if (!area) return <div className="na-print-overlay" role="dialog" aria-label="New Asia College printable map">
     <button ref={closeButton} className="icon-button na-print-close" aria-label="Close printable map" onClick={onClose}><X size={18}/></button>
     <p className="na-print-sheet">No New Asia College buildings are available in this campus snapshot.</p>
@@ -97,6 +101,8 @@ export default function NaCollegePrint({ campus, onClose }: {
     feature.kind === "building" && feature.category !== "plaza" && feature.points.some(([x, z]) => inNaArea(area, x, z)));
   const areaDevices = devices.filter(device => contains(device.lat, device.lon));
   const areaStops = stops.filter(stop => contains(stop.lat, stop.lon));
+  const areaFood = foodPlaces.filter(place => contains(place.lat, place.lon));
+  const areaLandmarks = naLandmarks.filter(landmark => contains(landmark.lat, landmark.lon));
   const usedDeviceKinds = [...new Set(areaDevices.flatMap(({ kind }) => kind && Object.hasOwn(deviceMeta, kind) ? [kind] : []))];
   const labels = placeNaBuildingLabels(area, MAP_WIDTH, MAP_HEIGHT);
   const scale = Math.min(MAP_WIDTH / area.width, MAP_HEIGHT / area.depth);
@@ -129,6 +135,20 @@ export default function NaCollegePrint({ campus, onClose }: {
             <text className="na-building-name" x={x} y={y - 1} textAnchor="middle" lang="zh-Hant">{name}</text>
             <text className="na-building-braille na-braille" x={x} y={y + 6.5} textAnchor="middle">{toBraille(String(index))}</text>
           </g>)}
+          {areaFood.map(place => {
+            const [px, py] = projectLatLon(place.lat, place.lon);
+            return <g key={place.id}>
+              <circle cx={px} cy={py} r={1.9} fill={foodMeta.color}/>
+              <text className="na-marker-letter" x={px} y={py + 0.9} textAnchor="middle">{foodMeta.letter}</text>
+            </g>;
+          })}
+          {areaLandmarks.map(landmark => {
+            const [px, py] = projectLatLon(landmark.lat, landmark.lon);
+            return <g key={landmark.id}>
+              <rect x={px - 1.9} y={py - 1.9} width={3.8} height={3.8} transform={`rotate(45 ${px} ${py})`} fill={landmarkMeta.color}/>
+              <text className="na-marker-letter" x={px} y={py + 0.9} textAnchor="middle">{landmarkMeta.letter}</text>
+            </g>;
+          })}
           {areaStops.map(stop => {
             const [px, py] = projectLatLon(stop.lat, stop.lon);
             return <g key={stop.id}>
@@ -165,9 +185,19 @@ export default function NaCollegePrint({ campus, onClose }: {
                 <span className="na-legend-braille na-braille">{toBraille(englishName)}</span>
               </li>)}
           </ol>
-          {(usedDeviceKinds.length > 0 || areaStops.length > 0) && <div className="na-legend-markers">
+          {(usedDeviceKinds.length > 0 || areaStops.length > 0 || areaFood.length > 0 || areaLandmarks.length > 0) && <div className="na-legend-markers">
             {areaStops.length > 0 && <span><i className="na-marker-dot" style={{ background: "#1d4f8f", borderRadius: 1 }}/>B 巴士站 Bus stop <b className="na-braille">{toBraille("Bus stop")}</b></span>}
+            {areaFood.length > 0 && <span><i className="na-marker-dot" style={{ background: foodMeta.color }}/>{foodMeta.letter} {foodMeta.local} {foodMeta.label} <b className="na-braille">{toBraille(foodMeta.label)}</b></span>}
+            {areaLandmarks.length > 0 && <span><i className="na-marker-dot" style={{ background: landmarkMeta.color, borderRadius: 1, transform: "rotate(45deg)" }}/>{landmarkMeta.letter} {landmarkMeta.local} {landmarkMeta.label} <b className="na-braille">{toBraille(landmarkMeta.label)}</b></span>}
             {usedDeviceKinds.map(kind => <span key={kind}><i className="na-marker-dot" style={{ background: deviceMeta[kind].color }}/>{deviceMeta[kind].letter} {deviceMeta[kind].local} {deviceMeta[kind].label} <b className="na-braille">{toBraille(deviceMeta[kind].label)}</b></span>)}
+          </div>}
+          {areaLandmarks.length > 0 && <div className="na-landmark-notes">
+            {areaLandmarks.map(landmark => <div key={landmark.id}>
+              <strong lang="zh-Hant">天人合一 · {landmark.localName} {landmark.name}</strong>
+              <p lang="zh-Hant">{landmark.noteLocal}</p>
+              <p>{landmark.note}</p>
+            </div>)}
+            <small>{`View described from photos: Wikimedia Commons, “Pavilion of Harmony 201607.jpg” (CC BY 4.0, Wpcpey) and “天人合一 Infinity edge pool” (CC BY-SA 4.0, Zhim woods Tian).`}</small>
           </div>}
           <footer className="na-print-footer">
             <span>Map data © OpenStreetMap contributors (ODbL). Not a survey-grade or navigation product; printed paths are not accessibility-verified. Slopes are not shown.</span>

@@ -23,7 +23,27 @@ export const NA_PADDING_M = 30;
 
 export type NaMapMarker = { id: string; kind?: string; lat: number; lon: number };
 
-export async function loadNaMarkers(url: string, key: "devices" | "stops", signal: AbortSignal): Promise<NaMapMarker[]> {
+export type NaLandmark = {
+  id: string;
+  name: string;
+  localName: string;
+  lat: number;
+  lon: number;
+  note: string;
+  noteLocal: string;
+};
+
+export const naLandmarks: NaLandmark[] = [{
+  id: "way/230177223",
+  name: "Pavilion of Harmony",
+  localName: "合一亭",
+  lat: 22.4215927,
+  lon: 114.2099112,
+  note: "Lookout between the Xuesi and Chih Hsing hostels. A glass pavilion stands beside a crescent-shaped pool with a tree at its centre; the still water merges with Tolo Harbour below, and the green ridge of Pat Sin Leng runs along the horizon across the water. On clear days the skyline of Shenzhen is visible in the haze.",
+  noteLocal: "學思樓與知行樓之間的觀景點。玻璃亭旁是一彎新月形水池，池中植樹；靜水與吐露港連成一線，對岸八仙嶺山脊沿水平線伸展，天晴時更可遠眺深圳一帶的摩天樓。",
+}];
+
+export async function loadNaMarkers(url: string, key: "devices" | "stops" | "places", signal: AbortSignal): Promise<NaMapMarker[]> {
   try {
     const response = await fetch(url, { signal });
     if (!response.ok) return [];
