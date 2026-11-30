@@ -5,9 +5,14 @@ const coverageResolution = 48;
 const plinthResolution = 96;
 export const minimumBuildingCoverage = .75;
 
+const landsdTiling: Record<string, readonly string[]> = {
+  hkstp: ["hkstp"],
+  cuhk: ["hkstp", "cuhk-north", "cuhk-south"],
+  combined: ["hkstp", "cuhk-north", "cuhk-south"],
+};
+
 export function landsdBuildingFiles(campusId: string) {
-  const tiles = campusId === "hkstp" ? ["hkstp"] : ["hkstp", "cuhk-north", "cuhk-south"];
-  return tiles.map(tile => `/data/landsd-buildings-${tile}.glb`);
+  return (landsdTiling[campusId] ?? []).map(tile => `/data/landsd-buildings-${tile}.glb`);
 }
 
 export function landsdBuildingBounds(model: Object3D) {

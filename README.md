@@ -29,7 +29,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 ## Features
 
 - Real OpenStreetMap building footprints, roads, green spaces and water.
-- HKSTP and CUHK campus switching, plus a combined HKSTP + CUHK view that joins both snapshots on one ground, with bilingual building-name search and inspection.
+- HKSTP, CUHK and Cheung Sha Wan campus switching, plus a combined HKSTP + CUHK view that joins both snapshots on one ground, with bilingual building-name search and inspection.
 - CUHK course timetable by date, Hong Kong time, and building or venue, with mapped buildings highlighted.
 - A shareable walking-plan estimate using selected features or map points. The mapped path can include steps or crossings, and is not accessibility-verified.
 - Map-style navigation: drag to pan, right-drag or two fingers to rotate, zoom toward the cursor, double-click or double-tap to zoom in, and animated focus, reset and top-down transitions.
@@ -83,8 +83,11 @@ To refresh snapshots, download the XML extracts, then run:
 ```sh
 curl -fL 'https://api.openstreetmap.org/api/0.6/map?bbox=114.205,22.421,114.216,22.431' -o hkstp.osm
 curl -fL 'https://api.openstreetmap.org/api/0.6/map?bbox=114.198,22.410,114.21515,22.42845' -o cuhk.osm
-python3 scripts/prepare_campuses.py hkstp.osm cuhk.osm
+curl -fL 'https://api.openstreetmap.org/api/0.6/map?bbox=114.136,22.331,114.158,22.344' -o csw.osm
+python3 scripts/prepare_campuses.py hkstp.osm cuhk.osm csw.osm
 ```
+
+The Cheung Sha Wan snapshot (`public/data/csw.json`, bbox 114.136, 22.331, 114.158, 22.344) covers Cheung Sha Wan station through Un Chau Estate, Cheung Sha Wan Plaza and Lai Chi Kok with the same OSM pipeline as the other campuses. Unlike HKSTP and CUHK it ships without terrain elevation, aerial ground imagery, Lands Department photo-textured building meshes, bus-stop and accessibility snapshots and the indoor plan viewer, and it is not part of the combined view; those layers degrade gracefully (flat grey ground, standard footprints) and can be added later from the same open sources. Lei Cheng Uk Estate sits on the snapshot's eastern edge and is mapped in OpenStreetMap as a residential landuse relation without building tags, so it is not rendered as a building footprint.
 
 Local 3D files are processed in the browser and never uploaded. Models are normalized to fit the viewer; display scale is not a physical measurement. GLBs must embed their resources; external-resource loading is blocked. The existing [map-generation](https://github.com/1155194577/py-touch-mapper-hk) and [3D-print](https://github.com/1155194577/3d-print) projects are linked for context, not connected as services.
 

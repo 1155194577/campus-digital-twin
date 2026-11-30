@@ -19,9 +19,10 @@ def main():
     with TTFont(output) as previous:
         codepoints = set(previous.getBestCmap())
 
-    campus = json.loads((root / "public/data/cuhk.json").read_text(encoding="utf-8"))
-    names = (feature.get(key) or "" for feature in campus["features"] if feature["kind"] == "building"
-             for key in ("name", "localName"))
+    campuses = [json.loads((root / f"public/data/{campus_id}.json").read_text(encoding="utf-8"))
+                for campus_id in ("hkstp", "cuhk", "csw")]
+    names = (feature.get(key) or "" for campus in campuses for feature in campus["features"]
+             if feature["kind"] == "building" for key in ("name", "localName"))
     print_ui = (root / "components/na-college-print.tsx").read_text(encoding="utf-8")
     landing_zh = json.loads((root / "app/i18n/zh.json").read_text(encoding="utf-8"))
     landing_en = json.loads((root / "app/i18n/en.json").read_text(encoding="utf-8"))
