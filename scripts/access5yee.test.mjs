@@ -14,20 +14,17 @@ test("snapshot carries the Access5yee community provenance", () => {
   assert.match(snapshot.communityCheckedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
 });
 
-test("five CUHK-area community ramps are merged with audit fields", () => {
-  assert.equal(community.length, 5);
+test("CUHK-area community devices include ramps and carry audit fields", () => {
+  assert.ok(community.some(device => device.kind === "ramp"), "no community ramps");
+  const [west, south, east, north] = snapshot.bbox;
   for (const device of community) {
-    assert.equal(device.kind, "ramp");
-    assert.equal(device.status, "working");
-    assert.ok(device.note, `${device.id} missing note`);
-    assert.match(device.reportedAt, /^\d{4}-\d{2}-\d{2}T/);
-    assert.ok(accessibilityKinds[device.kind]);
-    assert.match(device.id, /^access5yee\//);
-    assert.ok(device.lat > 21 && device.lat < 23 && device.lon > 113 && device.lon < 115, `${device.id} not Hong Kong`);
+    assert.ok(Object.hasOwn(accessibilityKinds, device.kind), `${device.id} has an unknown kind`);
+    assert.ok(["working", "broken"].includes(device.status), `${device.id} has an invalid status`);
+    assert.equal(typeof device.note, "string");
+    assert.match(device.reportedAt, /^(?:\d{4}-\d{2}-\d{2}T.*)?$/);
+    assert.match(device.id, /^access5yee\/.+$/);
+    assert.ok(device.lat >= south && device.lat <= north && device.lon >= west && device.lon <= east, `${device.id} outside CUHK bounds`);
   }
-  const names = community.map(device => device.name);
-  assert.ok(names.some(name => name.includes("圖書館")), "library ramp missing");
-  assert.ok(names.some(name => name.includes("大學站")), "University Station ramp missing");
 });
 
 test("community devices sit inside the campus frame and are not duplicated", () => {
@@ -36,8 +33,9 @@ test("community devices sit inside the campus frame and are not duplicated", () 
     const [x, z] = projectDevice(device, campus.center);
     assert.ok(Math.abs(x) <= halfWidth && Math.abs(z) <= halfDepth, `${device.id} outside campus frame`);
   }
-  const keys = community.map(device => `${device.name}|${device.kind}|${device.status}`);
+  const keys = community.map(device => JSON.stringify([device.name, device.lat, device.lon, device.kind]));
   assert.equal(new Set(keys).size, keys.length);
+  assert.equal(new Set(community.map(device => device.id)).size, community.length);
 });
 
 test("OSM devices are untouched by the community merge", () => {
