@@ -4,10 +4,12 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
-import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Check, ChevronDown, ChevronRight, Crosshair, Database, DoorOpen, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
+import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Cctv, Check, ChevronDown, ChevronRight, Crosshair, Database, DoorOpen, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
 import { accessibilityKinds, buildingWheelchair, deviceAttribution, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
 import { loadBusStops, stopFacts, stopLabel } from "@/lib/campus-bus";
+import { CCTV_REFRESH_MS, cameraFacts, cameraImageUrl, cameraLabel, loadCctvCameras } from "@/lib/campus-cctv";
+import type { TrafficCamera } from "@/lib/campus-cctv";
 import type { BusStop } from "@/lib/campus-bus";
 import { foodFacts, foodKind, foodLabel, loadFood } from "@/lib/campus-food";
 import type { FoodPlace } from "@/lib/campus-food";
@@ -49,6 +51,28 @@ const charlesKaoStatueSource = "https://www.cpr.cuhk.edu.hk/en/press/the-chinese
 
 function normalizeBuildingName(name: string) {
   return name.normalize("NFKC").toLowerCase().replace(/['‘’ʼ.]/g,"").replace(/[\p{P}\s]+/gu," ").trim();
+}
+
+function TrafficCameraCard({camera,onClose,onFocus}:{camera:TrafficCamera;onClose:()=>void;onFocus:()=>void}) {
+  const [imageUrl,setImageUrl]=useState(()=>cameraImageUrl(camera));
+  const refresh=useCallback(()=>setImageUrl(cameraImageUrl(camera)),[camera]);
+  useEffect(()=>{
+    const timer=setInterval(refresh,CCTV_REFRESH_MS);
+    return ()=>clearInterval(timer);
+  },[refresh]);
+  const facts=cameraFacts(camera);
+  return <article className="feature-card cctv-card">
+    <div className="feature-card-top"><span><Cctv size={15}/>TRAFFIC · CCTV</span><button className="icon-button" aria-label="Close traffic camera details" onClick={onClose}><X size={16}/></button></div>
+    <h3>{cameraLabel(camera)}</h3>
+    {camera.localName&&camera.localName!==camera.name&&<p className="local-name">{camera.localName}</p>}
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img className="cctv-snapshot" src={imageUrl} alt={`Live traffic snapshot from camera ${camera.id}`} width={320} height={240}/>
+    {facts.length>0&&<div className="feature-facts">{facts.map(([term,definition])=><div key={term}><span>{term}</span><strong>{definition}</strong></div>)}</div>}
+    <p className="height-note">Live traffic snapshot from the Transport Department. Images refresh about every two minutes.</p>
+    <button className="primary-button" onClick={onFocus}><Crosshair size={15}/>Focus camera</button>
+    <button className="osm-link" onClick={refresh}><RotateCcw size={12}/>Refresh snapshot</button>
+    <a className="osm-link" href="https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images" target="_blank" rel="noreferrer">Transport Department on DATA.GOV.HK<ArrowUpRight size={12}/></a>
+  </article>;
 }
 
 export default function CampusApp() {
@@ -97,6 +121,9 @@ export default function CampusApp() {
   const [food,setFood]=useState<FoodPlace[] | null>(null);
   const [showFood,setShowFood]=useState(true);
   const [selectedFoodPlace,setSelectedFoodPlace]=useState<FoodPlace|null>(null);
+  const [cameras,setCameras]=useState<TrafficCamera[] | null>(null);
+  const [showCctv,setShowCctv]=useState(true);
+  const [selectedCamera,setSelectedCamera]=useState<TrafficCamera|null>(null);
   const upload=useRef<HTMLInputElement>(null);
   const viewer=useRef<HTMLDivElement>(null);
   const mapSurface=useRef<HTMLDivElement>(null);
@@ -144,9 +171,10 @@ export default function CampusApp() {
   },[campusId, locationReady]);
   useEffect(()=>{
     const controller=new AbortController();
-    setBus(null);setSelectedStop(null);setFood(null);setSelectedFoodPlace(null);
+    setBus(null);setSelectedStop(null);setFood(null);setSelectedFoodPlace(null);setCameras(null);setSelectedCamera(null);
     loadBusStops(campusId,controller.signal).then(snapshot=>setBus(snapshot?.stops??null)).catch(()=>{});
     loadFood(campusId,controller.signal).then(snapshot=>setFood(snapshot?.places??null)).catch(()=>{});
+    loadCctvCameras(campusId,controller.signal).then(list=>setCameras(list)).catch(()=>{});
     return ()=>controller.abort();
   },[campusId]);
   const activeCampus = campus?.id === campusId ? campus : null;
@@ -262,6 +290,7 @@ export default function CampusApp() {
     setSelectedId(null);
     setDeviceId(null);
     setSelectedFoodPlace(null);
+    setSelectedCamera(null);
   },[]);
   const select=useCallback((feature:CampusPlace|null)=>{
     detailsTrigger.current=null;
@@ -269,6 +298,7 @@ export default function CampusApp() {
     setDeviceId(null);
     setSelectedStop(null);
     setSelectedFoodPlace(null);
+    setSelectedCamera(null);
     const transit = feature && isTransitPlace(feature);
     if (transit) setComparePrint(false);
     if (planning && tab === "explore" && (!comparePrint || transit) && feature) putEndpoint(feature.id);
@@ -279,6 +309,7 @@ export default function CampusApp() {
     setSelectedId(null);
     setSelectedStop(null);
     setSelectedFoodPlace(null);
+    setSelectedCamera(null);
     setDeviceId(device?.id??null);
     setMobileDirectory(false);
   },[]);
@@ -287,6 +318,15 @@ export default function CampusApp() {
     setSelectedStop(null);
     setDeviceId(null);
     setSelectedFoodPlace(place);
+    setSelectedCamera(null);
+    setMobileDirectory(false);
+  },[]);
+  const selectCamera=useCallback((camera:TrafficCamera|null)=>{
+    setSelectedId(null);
+    setSelectedStop(null);
+    setDeviceId(null);
+    setSelectedFoodPlace(null);
+    setSelectedCamera(camera);
     setMobileDirectory(false);
   },[]);
   const toggleDeviceKind=useCallback((kind:AccessibilityKind)=>{
@@ -372,6 +412,11 @@ export default function CampusApp() {
     setShowFood(checked);
     if(!checked)setSelectedFoodPlace(null);
   };
+  const cameraPlaces=showCctv&&cameras?.length&&tab==="explore"&&!planning&&!printMode&&!modelFiles.length?cameras:undefined;
+  const toggleCctv=(checked:boolean)=>{
+    setShowCctv(checked);
+    if(!checked)setSelectedCamera(null);
+  };
   const highlightRegion=(region:CuhkRegion|null)=>{
     setHighlightedRegion(current=>current===region?null:region);
     setLayers(previous=>({...previous,building:true}));
@@ -401,7 +446,7 @@ export default function CampusApp() {
           <div className="directory-tabs"><button className={tab==="explore"?"selected":""} aria-pressed={tab==="explore"} onClick={()=>{setTab("explore");setModelFiles([]);}}>Explore campus</button><button className={tab==="models"?"selected":""} aria-pressed={tab==="models"} onClick={()=>setTab("models")}>My models</button></div>
           {tab==="explore"?<>
             <div className="layer-heading"><h2>Map layers</h2><SlidersHorizontal size={15}/></div>
-            <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>toggleBusStops(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}{food&&food.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#b45309"}}><UtensilsCrossed size={17}/></span><span>Canteens</span><input type="checkbox" checked={showFood} onChange={e=>toggleFood(e.target.checked)}/><span className="custom-check">{showFood&&<Check size={12}/>}</span></label>}</div>
+            <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>toggleBusStops(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}{food&&food.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#b45309"}}><UtensilsCrossed size={17}/></span><span>Canteens</span><input type="checkbox" checked={showFood} onChange={e=>toggleFood(e.target.checked)}/><span className="custom-check">{showFood&&<Check size={12}/>}</span></label>}{cameras&&cameras.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#a03030"}}><Cctv size={17}/></span><span>Traffic cameras</span><input type="checkbox" checked={showCctv} onChange={e=>toggleCctv(e.target.checked)}/><span className="custom-check">{showCctv&&<Check size={12}/>}</span></label>}</div>
             <div className="directory-rule"/>
             <div className="layer-heading"><h2>{hasTransit?"Places directory":"Building directory"}</h2><span className="count">{places.length}</span></div>
             <div className="search-field"><Search size={15}/><input ref={search} value={query} onChange={e=>setQuery(e.target.value)} placeholder={`${searchLabel}…`} aria-label={searchLabel}/>{query&&<button onClick={()=>{setQuery("");search.current?.focus();}} aria-label="Clear search"><X size={13}/></button>}</div>
@@ -468,7 +513,7 @@ export default function CampusApp() {
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
                 <div className="map-title"><span className="map-kicker">{modelFiles.length?"LOCAL MODEL":"CAMPUS DIGITAL TWIN"}</span><h2 id="map-title">{modelName??current.name}</h2><p className="map-subtitle">{modelFiles.length?"Your geometry. A different perspective.":campus?.subtitle}</p><p className="touch-hint">{view==="top"?"Drag to pan · Pinch to zoom · Double-tap to zoom in":modelFiles.length?"Drag to orbit · Pinch to zoom · Two fingers to pan":"Drag to pan · Pinch to zoom · Two fingers to rotate"}</p></div>
@@ -527,6 +572,7 @@ export default function CampusApp() {
               <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus place</button>
               <a className="osm-link" href={`https://www.openstreetmap.org/${selectedFoodPlace.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
             </article>}
+            {selectedCamera&&cameraPlaces&&<TrafficCameraCard key={selectedCamera.id} camera={selectedCamera} onClose={()=>selectCamera(null)} onFocus={()=>command("focus")}/>}
             </div>
           </div>
           <div className="stats-strip">{modelFiles.length?(modelInfo?<><div className="stat"><span className="stat-icon"><Box size={20}/></span><div><span>Model parts</span><strong>{modelInfo.parts}<small>{modelInfo.parts===1?"single mesh":"shared origin"}</small></strong></div></div><div className="stat"><span className="stat-icon green"><Layers3 size={20}/></span><div><span>Triangles</span><strong>{modelInfo.triangles.toLocaleString("en-GB")}<small>surface faces</small></strong></div></div><div className="stat"><span className="stat-icon blue"><Move3D size={20}/></span><div><span>Size · width × depth × height</span><strong className="text-stat">{modelInfo.size.map(formatSize).join(" × ")}<small>{/\.stl$/i.test(modelFiles[0].name)?"File units · usually mm":"File units · metres in glTF"}</small></strong></div></div><div className="stat snapshot-stat"><span className="stat-icon"><FileBox size={20}/></span><div><span>Up axis</span><strong className="text-stat">{upAxis.toUpperCase()} up<small>{upAxis==="z"?"Print-bed convention":"glTF convention"}</small></strong></div></div></>:<div className="stat"><div><span>Model</span><strong className="text-stat">Measuring…</strong></div></div>):<><div className="stat"><span className="stat-icon"><Building2 size={20}/></span><div><span>Mapped buildings</span><strong>{loading?"—":buildings.length}<small>across this area</small></strong></div></div><div className="stat"><span className="stat-icon green"><Leaf size={20}/></span><div><span>Landscape features</span><strong>{loading?"—":campus?.features.filter(f=>f.kind==="park").length}<small>green spaces</small></strong></div></div><div className="stat"><span className="stat-icon blue"><Move3D size={20}/></span><div><span>Spatial reference</span><strong className="text-stat">WGS 84<small>Real-world coordinates</small></strong></div></div><div className="stat snapshot-stat"><span className="stat-icon"><Layers3 size={20}/></span><div><span>Data snapshot</span><strong className="text-stat">{campus?new Date(campus.fetchedAt).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}):"—"}<small>Not live sensor data</small></strong></div></div></>}</div>
