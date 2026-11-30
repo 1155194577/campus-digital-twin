@@ -110,6 +110,42 @@
     "note": "本出版物內容未經聯合國批准，不代表聯合國或其官員或會員國的觀點。",
     "noteLink": { "label": "聯合國標誌使用指引 (PDF)", "href": "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf" }
   },
+  "demo": {
+    "book": "預約示範",
+    "title": "安排會面",
+    "intro": "請告訴我們你想了解的內容，並選擇合適的香港時間時段。",
+    "close": "關閉對話框",
+    "name": "姓名",
+    "email": "電郵",
+    "organization": "機構（選填）",
+    "topic": "主題",
+    "date": "首選日期",
+    "time": "首選時間（香港時間）",
+    "selectTime": "選擇時間",
+    "notes": "備註（選填）",
+    "request": "提交示範預約申請",
+    "topics": {
+      "fabrication": "3D 設計與製造",
+      "engineering": "工程研發",
+      "geospatial": "地理空間系統／數碼孿生",
+      "campusAtlas": "Campus Atlas 導覽",
+      "tactileMaps": "觸覺地圖",
+      "other": "其他"
+    },
+    "errors": {
+      "required": "請填寫姓名、電郵、首選日期及時間。",
+      "invalidEmail": "請輸入有效的電郵地址。",
+      "futureSlot": "請選擇尚未開始的香港時間時段。"
+    },
+    "confirmation": {
+      "kicker": "預約申請已備妥",
+      "title": "尚待確認",
+      "timeZone": "香港時間",
+      "intro": "請將時段加入行事曆，然後聯絡我們確認會面。",
+      "calendar": "加入行事曆（.ics）",
+      "reset": "預約其他時段"
+    }
+  },
   "footer": {
     "social": "社交媒體",
     "socialNote": "連結即將推出"

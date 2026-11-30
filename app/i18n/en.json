@@ -110,6 +110,42 @@
     "note": "The content of this publication has not been approved by the United Nations and does not reflect the views of the United Nations or its officials or Member States.",
     "noteLink": { "label": "UN icon usage guidelines (PDF)", "href": "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf" }
   },
+  "demo": {
+    "book": "Book a demo",
+    "title": "Schedule a meeting",
+    "intro": "Tell us what you would like to see and pick a slot in Hong Kong time (HKT).",
+    "close": "Close dialog",
+    "name": "Name",
+    "email": "Email",
+    "organization": "Organisation (optional)",
+    "topic": "Topic",
+    "date": "Preferred date",
+    "time": "Preferred time (HKT)",
+    "selectTime": "Select a time",
+    "notes": "Notes (optional)",
+    "request": "Request demo",
+    "topics": {
+      "fabrication": "3D design & fabrication",
+      "engineering": "Engineering R&D",
+      "geospatial": "Geospatial systems / digital twins",
+      "campusAtlas": "Campus Atlas walkthrough",
+      "tactileMaps": "Tactile maps",
+      "other": "Something else"
+    },
+    "errors": {
+      "required": "Please fill in your name, email, preferred date and time.",
+      "invalidEmail": "Please enter a valid email address.",
+      "futureSlot": "Please select a future date and time in Hong Kong."
+    },
+    "confirmation": {
+      "kicker": "Request ready",
+      "title": "Almost booked",
+      "timeZone": "Hong Kong time",
+      "intro": "Add the slot to your calendar, then reach out so we can confirm the meeting.",
+      "calendar": "Add to calendar (.ics)",
+      "reset": "Book another slot"
+    }
+  },
   "footer": {
     "social": "Social media",
     "socialNote": "Link coming soon"

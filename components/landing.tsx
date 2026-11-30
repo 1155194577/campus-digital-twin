@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Box, FlaskConical, Globe2, Languages, Phone, Share2 } from "lucide-react";
+import BookDemoButton from "@/components/book-demo";
 import LegacyExplorerLink from "@/components/legacy-explorer-link";
 import enJson from "@/app/i18n/en.json";
 import zhJson from "@/app/i18n/zh.json";
@@ -72,7 +73,8 @@ function TextWithLink({ text, link }: { text: string; link: { label: string; hre
 
 export default function LandingPage() {
   const [lang, setLang] = useState<LandingLanguage | null>(null);
-  const t = dictionaries[lang ?? "en"];
+  const language = lang ?? "en";
+  const t = dictionaries[language];
 
   useEffect(() => {
     setLang(getLandingLanguage(window));
@@ -105,6 +107,7 @@ export default function LandingPage() {
                 <Languages size={15} aria-hidden="true" />
                 {t.langSwitch.to}
               </button>
+              <BookDemoButton variant="primary" copy={t.demo} language={language} />
               <a href="tel:+85295165785" className={styles.headerLink}>{t.header.getInTouch} <Phone size={15} aria-hidden="true" /></a>
             </div>
           </div>
@@ -119,6 +122,7 @@ export default function LandingPage() {
             <p className={styles.heroLead}>{t.hero.lead}</p>
             <div className={styles.heroActions}>
               <a className={styles.primaryLink} href="#work">{t.hero.exploreWork} <ArrowDown size={17} aria-hidden="true" /></a>
+              <BookDemoButton copy={t.demo} language={language} />
               <a className={styles.textLink} href="#sustainability">{t.hero.commitment} <ArrowRight size={16} aria-hidden="true" /></a>
             </div>
           </div>
