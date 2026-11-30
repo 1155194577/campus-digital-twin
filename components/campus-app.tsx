@@ -438,7 +438,7 @@ export default function CampusApp() {
                 <a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
               </>}
             </article>}
-            {selectedDevice&&!planning&&!modelFiles.length&&<article className="feature-card accessibility-card">
+            {selectedDevice&&showRegions&&!planning&&<article className="feature-card accessibility-card">
               <div className="feature-card-top"><span><Accessibility size={15}/>ACCESSIBILITY · {accessibilityKinds[selectedDevice.kind].label.toUpperCase()}</span><button className="icon-button" aria-label="Close accessibility details" onClick={()=>setDeviceId(null)}><X size={16}/></button></div>
               <h3>{deviceLabel(selectedDevice)}</h3>
               {selectedDevice.localName&&selectedDevice.localName!==selectedDevice.name&&<p className="local-name">{selectedDevice.localName}</p>}
