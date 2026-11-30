@@ -101,10 +101,18 @@ test("runSelect keeps quoted semicolons and comment markers intact", async () =>
     );
     assert.equal(runSelect(db, "SELECT 'it''s;' AS v -- trailing ; comment").rows[0][0], "it's;");
     assert.equal(runSelect(db, "/* lead; */ SELECT 2").rows[0][0], 2);
+    assert.equal(runSelect(db, "\u00a0SELECT 3\u00a0").rows[0][0], 3);
     assert.throws(() => runSelect(db, "SELECT 'a;b'; DELETE FROM buildings"));
   } finally {
     db.close();
   }
+});
+
+test("self-hosted sql-wasm.wasm matches the installed sql.js build", () => {
+  assert.deepEqual(
+    readFileSync(new URL("../public/sql-wasm.wasm", import.meta.url)),
+    readFileSync(new URL("../node_modules/sql.js/dist/sql-wasm.wasm", import.meta.url)),
+  );
 });
 
 test("runSelect truncates large results at the row limit", async () => {

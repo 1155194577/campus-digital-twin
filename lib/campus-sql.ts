@@ -152,9 +152,9 @@ export function runSelect(db: Database, sql: string, rowLimit = SQL_ROW_LIMIT): 
   if (!/^(select|with)\b/i.test(code)) throw new Error("Read-only portal: queries must start with SELECT or WITH.");
   const started = performance.now();
   const ms = () => performance.now() - started;
-  const results = db.exec(sql);
+  const results = db.exec(code);
   if (!results.length) {
-    const statement = db.prepare(sql);
+    const statement = db.prepare(code);
     try {
       return { columns: statement.getColumnNames(), rows: [], rowCount: 0, truncated: false, ms: ms() };
     } finally {
