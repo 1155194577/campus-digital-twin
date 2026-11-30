@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { inflateSync } from "node:zlib";
 import { cuhkBuildingRegion } from "../lib/cuhk-regions.ts";
+import { naCollegeArea } from "../lib/na-college-map.ts";
+import { pathOnPlatforms, pathSurfaceSegments } from "../lib/path-polygon.ts";
+import { decodeCampusTerrain, terrainHeight, terrainSegment } from "../lib/campus-terrain.ts";
 
 const campus = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url), "utf8"));
 const byId = new Map(campus.features.map(feature => [feature.id, feature]));
@@ -56,4 +60,100 @@ test("the artwork landmarks sit in their campus regions", () => {
   assert.equal(cuhkBuildingRegion(byId.get("way/1072300298")), "non-college");
   assert.equal(cuhkBuildingRegion(byId.get("node/1716392602")), "shaw");
   assert.equal(cuhkBuildingRegion(byId.get("landmark/charles-kao-statue")), "non-college");
+});
+
+test("the New Asia Concourse 圓形廣場 is mapped as a low plaza platform", () => {
+  const plaza = byId.get("way/230182600");
+  assert.ok(plaza, "plaza missing");
+  assert.equal(plaza.kind, "building");
+  assert.equal(plaza.name, "New Asia Concourse");
+  assert.equal(plaza.localName, "圓形廣場");
+  assert.equal(plaza.category, "plaza");
+  assert.equal(plaza.height, 2);
+  assert.ok(plaza.points.length >= 20, `only ${plaza.points.length} ring points`);
+  assert.equal(cuhkBuildingRegion(plaza), "new-asia");
+});
+
+test("the plaza stays out of the NA tactile sheet building list", () => {
+  const area = naCollegeArea(campus);
+  assert.ok(area);
+  assert.equal(area.buildings.length, 11, "named New Asia buildings only");
+  assert.ok(!area.buildings.some(b => b.feature.id === "way/230182600"));
+  assert.ok(!area.buildings.some(b => b.name.includes("廣場")), "plaza must not appear under any name");
+});
+
+const liftedSegments = (path, points) =>
+  pathSurfaceSegments(path, [{ points, height: 3.1 }]).filter(({ height }) => height !== undefined).map(({ start, end }) => [start, end]);
+
+test("both mapped ways have segments that can be drawn on top of the New Asia plaza", () => {
+  const plaza = byId.get("way/230182600").points;
+  for (const [id, category, start, end] of [
+    ["way/230286886", "steps", [175.53, -223.02], [175.47, -216.97]],
+    ["way/1021573536", "footway", [195.7, -204.75], [195.72, -203.37]],
+  ]) {
+    const road = byId.get(id);
+    assert.equal(road.category, category);
+    const segments = liftedSegments(road.points, plaza);
+    assert.ok(segments.some(segment => JSON.stringify(segment) === JSON.stringify([start, end])), id);
+  }
+});
+
+test("only the interior parts of a path crossing a concave plaza are lifted", () => {
+  const plaza = [[0, 0], [3, 0], [3, 3], [2, 3], [2, 1], [1, 1], [1, 3], [0, 3], [0, 0]];
+  assert.deepEqual(liftedSegments([[-1, 2], [4, 2]], plaza), [
+    [[0, 2], [1, 2]], [[2, 2], [3, 2]],
+  ]);
+});
+
+test("New Asia stairs connect to the platform at the same vertex in flat and terrain modes", () => {
+  const plaza = byId.get("way/230182600");
+  const stairs = byId.get("way/230286886");
+  const bin = readFileSync(new URL("../public/data/cuhk-terrain.bin", import.meta.url));
+  const terrain = decodeCampusTerrain(campus.width, campus.depth, bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength));
+  const [start, crossing, end] = stairs.points;
+  for (const grid of [undefined, terrain]) {
+    const sample = (a, b) => grid ? terrainSegment(grid, a, b) : [a, b];
+    const ground = ([x, z]) => (grid ? terrainHeight(grid, x, z) : 0) + .9;
+    const roof = (grid ? Math.max(...plaza.points.slice(1).flatMap((point, i) =>
+      sample(plaza.points[i], point).map(([x, z]) => terrainHeight(grid, x, z)))) : 1) + plaza.height + .1;
+    const vertices = pathOnPlatforms(stairs.points, [{ points: plaza.points, height: roof }], ground, sample);
+    assert.deepEqual(vertices[0], [start[0], ground(start), start[1]]);
+    assert.deepEqual(vertices.filter(([x, , z]) => x === crossing[0] && z === crossing[1]), [[crossing[0], roof, crossing[1]]]);
+    assert.deepEqual(vertices.slice(-2), [[crossing[0], roof, crossing[1]], [end[0], roof, end[1]]]);
+    assert.ok(vertices.at(-3)[2] < crossing[1] && vertices.at(-3)[1] < roof);
+  }
+});
+
+test("the bundled Chinese webfont covers the plaza's local name", () => {
+  const font = readFileSync(new URL("../public/fonts/na-print-chinese.woff", import.meta.url));
+  assert.equal(font.toString("ascii", 0, 4), "wOFF");
+  const tables = Array.from({ length: font.readUInt16BE(12) }, (_, i) => 44 + i * 20);
+  const cmapEntry = tables.find(entry => font.toString("ascii", entry, entry + 4) === "cmap");
+  assert.notEqual(cmapEntry, undefined);
+  const offset = font.readUInt32BE(cmapEntry + 4);
+  const length = font.readUInt32BE(cmapEntry + 8);
+  const table = font.subarray(offset, offset + length);
+  const cmap = length < font.readUInt32BE(cmapEntry + 12) ? inflateSync(table) : table;
+  const records = Array.from({ length: cmap.readUInt16BE(2) }, (_, i) => cmap.readUInt32BE(8 + i * 8));
+  const unicode = records.find(record => cmap.readUInt16BE(record) === 4);
+  assert.notEqual(unicode, undefined);
+  const segments = cmap.readUInt16BE(unicode + 6) / 2;
+  const ends = unicode + 14;
+  const starts = ends + segments * 2 + 2;
+  const deltas = starts + segments * 2;
+  const ranges = deltas + segments * 2;
+  for (const char of byId.get("way/230182600").localName) {
+    const code = char.codePointAt(0);
+    let glyph = 0;
+    for (let i = 0; i < segments; i++) {
+      const start = cmap.readUInt16BE(starts + i * 2);
+      if (code < start || code > cmap.readUInt16BE(ends + i * 2)) continue;
+      const range = ranges + i * 2;
+      const shift = cmap.readUInt16BE(range);
+      glyph = shift ? cmap.readUInt16BE(range + shift + (code - start) * 2) : code;
+      if (glyph) glyph = (glyph + cmap.readInt16BE(deltas + i * 2)) & 0xffff;
+      break;
+    }
+    assert.notEqual(glyph, 0, `missing webfont glyph for ${char}`);
+  }
 });

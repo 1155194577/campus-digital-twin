@@ -164,3 +164,11 @@ test("campus and tactile exports identify synthetic artwork footprints and appro
     }
   }
 });
+
+test("the campus GeoJSON preserves the New Asia Concourse plaza category", () => {
+  const campus = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url)));
+  const plaza = campusGeoJson(campus).features.find(feature => feature.id === "way/230182600");
+  assert.ok(plaza);
+  assert.equal(plaza.properties.category, "plaza");
+  assert.equal(plaza.geometry.type, "Polygon");
+});
