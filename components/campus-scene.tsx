@@ -16,7 +16,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, 
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "@/lib/campus-building-appearance";
+import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
@@ -45,6 +45,7 @@ type SceneState = {
 };
 
 const groundColor = "#dce8dc";
+const groundTop = -1;
 const aerialTint = "#c4c4c4";
 
 function getCameraPose(s: SceneState): CameraPose {
@@ -184,9 +185,11 @@ function buildingMaterial(mesh: BuildingMesh) {
 }
 
 function tintRealisticBuilding(mesh: BuildingMesh, realistic: THREE.Mesh[], highlighted: boolean) {
-  const { color, emissive } = buildingMaterial(mesh);
+  const facade = buildingMaterial(mesh);
+  const { color, emissive } = facade;
   for (const part of realistic) {
     const material = part.material as THREE.MeshStandardMaterial;
+    if (material === facade) continue;
     material.color.set(highlighted ? color : 0xffffff);
     material.emissive.copy(emissive);
   }
@@ -343,7 +346,6 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     const framePlanes = campusFramePlanes(campus.width, campus.depth);
     const projectedPlanes = framePlanes.map(() => new THREE.Plane());
     const clippingPlanes = [...framePlanes];
-    const groundTop = -1;
     const groundThickness = 8;
     const relief = terrain && terrainGeometry(terrain);
     const groundMaterial = new THREE.MeshStandardMaterial({ color: groundColor, roughness: 1 });
@@ -651,6 +653,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     s.invalidate();
     const controller = new AbortController();
     const clippingMaterials = new Set<THREE.Material>();
+    const plinths: THREE.Mesh[] = [];
     let loaded: THREE.Group | undefined;
     const loadBuildings = async () => {
       const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
@@ -693,6 +696,12 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
           if (terrain) {
             const box = landsdBuildingBounds(model);
             s.realisticRoofs.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, height: box.max.y });
+          } else {
+            const plinth = createLandsdPlinth(model, groundTop, buildingMaterial(proxy), proxy.userData.feature);
+            if (plinth) {
+              plinths.push(plinth);
+              parts.push(plinth);
+            }
           }
           model.traverse(child => {
             if (!(child instanceof THREE.Mesh)) return;
@@ -709,7 +718,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
         tintRealisticBuilding(proxy, parts, proxy.userData.highlighted);
         proxy.visible = false;
       }
-      s.groups.building.add(scene);
+      s.groups.building.add(scene, ...plinths);
       scene.updateMatrixWorld(true);
       s.invalidate();
     };
@@ -720,6 +729,10 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       controller.abort();
       clippingMaterials.forEach(s.unclipBuildingMaterial);
       if (loaded) { s.groups.building.remove(loaded); disposeObject(loaded); }
+      for (const plinth of plinths) {
+        plinth.removeFromParent();
+        plinth.geometry.dispose();
+      }
       s.realisticBuildings.clear();
       s.realisticRoofs.length = 0;
       for (const mesh of s.buildings) { mesh.visible = true; mesh.material = buildingMaterial(mesh); }

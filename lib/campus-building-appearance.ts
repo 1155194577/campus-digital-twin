@@ -1,7 +1,8 @@
-import { Box3, Mesh, Vector3, type BufferGeometry, type Object3D } from "three";
-import type { Point } from "./types";
+import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Vector3, type MeshStandardMaterial, type Object3D } from "three";
+import type { Feature, Point } from "./types";
 
 const coverageResolution = 48;
+const plinthResolution = 96;
 export const minimumBuildingCoverage = .75;
 
 export function landsdBuildingFiles(campusId: string) {
@@ -17,6 +18,47 @@ export function landsdBuildingBounds(model: Object3D) {
 export function flattenLandsdBuilding(models: readonly Object3D[]) {
   const base = Math.min(...models.map(model => landsdBuildingBounds(model).min.y));
   for (const model of models) model.position.y -= base + 1;
+}
+
+export function createLandsdPlinth(model: Object3D, groundY: number, material: MeshStandardMaterial, feature: Feature) {
+  const { min, max } = landsdBuildingBounds(model);
+  const base = min.y, width = max.x - min.x, depth = max.z - min.z;
+  if (!Number.isFinite(base) || base <= groundY + 1e-5 || width <= 0 || depth <= 0) return null;
+
+  const size = plinthResolution;
+  const cells = new Uint8Array(size * size);
+  projectModel(model, size, min.x, min.z, size / width, size / depth, cell => { cells[cell] = 1; });
+  const filled = (col: number, row: number) => row >= 0 && row < size && col >= 0 && col < size && cells[row * size + col];
+  const x = (col: number) => min.x + col * width / size;
+  const z = (row: number) => min.z + row * depth / size;
+  const positions: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+  const wall = (ax: number, az: number, bx: number, bz: number) =>
+    quad([ax, groundY, az], [bx, groundY, bz], [bx, base, bz], [ax, base, az]);
+
+  for (let row = 0; row < size; row++) {
+    const north = z(row), south = z(row + 1);
+    for (let col = 0; col < size;) {
+      if (!filled(col, row)) { col++; continue; }
+      const start = col;
+      while (filled(col, row)) {
+        if (!filled(col, row - 1)) wall(x(col + 1), north, x(col), north);
+        if (!filled(col, row + 1)) wall(x(col), south, x(col + 1), south);
+        col++;
+      }
+      const west = x(start), east = x(col);
+      wall(west, north, west, south);
+      wall(east, south, east, north);
+      quad([west, base, north], [west, base, south], [east, base, south], [east, base, north]);
+      quad([west, groundY, north], [east, groundY, north], [east, groundY, south], [west, groundY, south]);
+    }
+  }
+  if (!positions.length) return null;
+  const geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  const plinth = new Mesh(geometry, material);
+  plinth.userData.feature = feature;
+  return plinth;
 }
 
 export function landsdBuildingCoverage(footprint: readonly Point[], models: readonly Object3D[]) {
@@ -47,48 +89,55 @@ export function landsdBuildingCoverage(footprint: readonly Point[], models: read
   }
   if (!inside) return 0;
 
-  const point = new Vector3();
   for (const model of models) {
     if (covered === inside) break;
-    model.updateWorldMatrix(true, true);
-    model.traverse(part => {
-      if (!(part instanceof Mesh) || covered === inside) return;
-      const position = part.geometry.getAttribute("position"), index = part.geometry.getIndex();
-      if (!position) return;
-      const x = new Float32Array(position.count), z = new Float32Array(position.count);
-      for (let i = 0; i < position.count; i++) {
-        point.fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld);
-        x[i] = (point.x - minX) * scaleX;
-        z[i] = (point.z - minZ) * scaleZ;
-      }
-      for (let i = 0, count = index?.count ?? position.count; i + 2 < count && covered < inside; i += 3) {
-        const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
-        const ax = x[a], az = z[a], bx = x[b], bz = z[b], cx = x[c], cz = z[c];
-        const abx = bx - ax, abz = bz - az, acx = cx - ax, acz = cz - az;
-        const area = abx * acz - abz * acx;
-        if (Math.abs(area) < 1e-6) continue;
-        const left = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - .5));
-        const right = Math.min(size - 1, Math.floor(Math.max(ax, bx, cx) - .5));
-        if (left > right) continue;
-        const top = Math.max(0, Math.ceil(Math.min(az, bz, cz) - .5));
-        const bottom = Math.min(size - 1, Math.floor(Math.max(az, bz, cz) - .5));
-        for (let row = top; row <= bottom; row++) {
-          const dz = row + .5 - az;
-          for (let col = left; col <= right; col++) {
-            const cell = row * size + col;
-            if (!samples[cell]) continue;
-            const dx = col + .5 - ax;
-            const u = (dx * acz - dz * acx) / area, v = (abx * dz - abz * dx) / area;
-            if (u >= 0 && v >= 0 && u + v <= 1) {
-              samples[cell] = 0;
-              covered++;
-            }
-          }
-        }
-      }
+    projectModel(model, size, minX, minZ, scaleX, scaleZ, cell => {
+      if (!samples[cell]) return;
+      samples[cell] = 0;
+      return ++covered === inside;
     });
   }
   return covered / inside;
+}
+
+function projectModel(model: Object3D, size: number, minX: number, minZ: number, scaleX: number, scaleZ: number, visit: (cell: number) => boolean | void) {
+  const point = new Vector3();
+  let complete = false;
+  model.updateWorldMatrix(true, true);
+  model.traverse(part => {
+    if (!(part instanceof Mesh) || complete) return;
+    const position = part.geometry.getAttribute("position"), index = part.geometry.getIndex();
+    if (!position) return;
+    const x = new Float32Array(position.count), z = new Float32Array(position.count);
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld);
+      x[i] = (point.x - minX) * scaleX;
+      z[i] = (point.z - minZ) * scaleZ;
+    }
+    for (let i = 0, count = index?.count ?? position.count; i + 2 < count; i += 3) {
+      const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
+      const ax = x[a], az = z[a], bx = x[b], bz = z[b], cx = x[c], cz = z[c];
+      const abx = bx - ax, abz = bz - az, acx = cx - ax, acz = cz - az;
+      const area = abx * acz - abz * acx;
+      if (Math.abs(area) < 1e-6) continue;
+      const left = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - .5));
+      const right = Math.min(size - 1, Math.floor(Math.max(ax, bx, cx) - .5));
+      if (left > right) continue;
+      const top = Math.max(0, Math.ceil(Math.min(az, bz, cz) - .5));
+      const bottom = Math.min(size - 1, Math.floor(Math.max(az, bz, cz) - .5));
+      for (let row = top; row <= bottom; row++) {
+        const dz = row + .5 - az;
+        for (let col = left; col <= right; col++) {
+          const dx = col + .5 - ax;
+          const u = (dx * acz - dz * acx) / area, v = (abx * dz - abz * dx) / area;
+          if (u >= 0 && v >= 0 && u + v <= 1 && visit(row * size + col)) {
+            complete = true;
+            return;
+          }
+        }
+      }
+    }
+  });
 }
 
 export function projectRoofUVs(geometry: BufferGeometry, width: number, depth: number) {

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { BoxGeometry, ExtrudeGeometry, Group, Mesh, PlaneGeometry, Shape, Texture, Vector2 } from "three";
+import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Raycaster, Shape, Texture, Vector2, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { pickCampusSurface } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 
 test("LandsD models in the combined frame translate to a campus's own origin", () => {
@@ -81,6 +82,32 @@ test("LandsD terrain roof bounds use the campus frame before the first render", 
   assert.deepEqual(max.toArray(), [122.5, 50, -225]);
 });
 
+test("a raised LandsD section gets a selectable facade down to grade without filling its concavity", () => {
+  const frame = new Group();
+  frame.position.set(50, 0, 70);
+  frame.scale.x = 1.25;
+  const section = new Group();
+  const row = new Mesh(new BoxGeometry(9, 4, 3));
+  row.position.set(4.5, 10, 1.5);
+  const wing = new Mesh(new BoxGeometry(3, 4, 6));
+  wing.position.set(1.5, 10, 6);
+  section.add(row, wing);
+  frame.add(section);
+  const feature = { id: "way/example" };
+  const facade = new MeshStandardMaterial();
+  const plinth = createLandsdPlinth(section, 0, facade, feature);
+  assert.equal(plinth.material, facade);
+  const bounds = landsdBuildingBounds(plinth);
+  assert.deepEqual(bounds.min.toArray(), [50, 0, 70]);
+  assert.deepEqual(bounds.max.toArray(), [61.25, 8, 79]);
+  const facadeHit = pickCampusSurface(new Raycaster(new Vector3(56, 4, 65), new Vector3(0, 0, 1)), [plinth], []);
+  assert.equal(facadeHit.object.userData.feature, feature);
+  const notchHit = pickCampusSurface(new Raycaster(new Vector3(56, 15, 76), new Vector3(0, -1, 0)), [plinth], []);
+  assert.equal(notchHit, undefined);
+  section.position.y = -8;
+  assert.equal(createLandsdPlinth(section, 0, facade, feature), null);
+});
+
 test("audit every bundled LandsD match against current footprints, including the 12W annex", async t => {
   const source = id => JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url), "utf8"));
   const hkstp = source("hkstp"), cuhk = source("cuhk");
@@ -136,6 +163,15 @@ test("audit every bundled LandsD match against current footprints, including the
           assert.ok(Math.abs(after.min.y - (before[i].min.y - base - 1)) < 1e-8, name);
           assert.ok(Math.abs(after.max.y - (before[i].max.y - base - 1)) < 1e-8, name);
         });
+        if (name === "Lee Shau Kee Building") {
+          const facade = new MeshStandardMaterial();
+          const feature = matches.find(feature => feature.id === id);
+          const foundations = sections.map(section => createLandsdPlinth(section, -1, facade, feature)).filter(Boolean);
+          assert.equal(foundations.length, 1);
+          const groundToBase = landsdBuildingBounds(foundations[0]);
+          assert.equal(groundToBase.min.y, -1);
+          assert.ok(Math.abs(groundToBase.max.y - (Math.max(...bases) - base - 1)) < 1e-5);
+        }
       }
     }
   }
