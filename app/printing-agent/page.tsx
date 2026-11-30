@@ -1,14 +1,15 @@
 "use client";
 
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bot, CornerDownLeft, Printer, User } from "lucide-react";
+import { replyFor } from "@/lib/printing-agent";
 
 type Message = { from: "agent" | "user"; text: string };
 
 const GREETING: Message = {
   from: "agent",
-  text: "Hi! I am the meshPotato printing agent. Tell me which part of the CUHK campus you would like to 3D print and I will prepare a printable file for the Creality K1C in the University Library. This preview answers with scripted replies only.",
+  text: "Hi! I am the meshPotato printing agent. Tell me which part of the CUHK campus you would like to 3D print on the Creality K1C in the University Library. This preview gives scripted replies and does not create printable files.",
 };
 
 const QUICK_PROMPTS = [
@@ -17,33 +18,21 @@ const QUICK_PROMPTS = [
   "What can the K1C print?",
 ];
 
-const PRINTER_LINE = "The Creality K1C in the CUHK Library has a 220 × 220 × 250 mm build plate, so campus models are resized and checked for printable detail before printing.";
-
-const replyFor = (text: string): string => {
-  const prompt = text.toLowerCase();
-  if (prompt.includes("k1c") || prompt.includes("printer")) {
-    return PRINTER_LINE;
-  }
-  if (prompt.includes("station") || prompt.includes("mtr")) {
-    return "University Station area noted. The full agent will draw the bounds around the station, resize them to the K1C plate and hand you a ready-to-slice STL.";
-  }
-  if (prompt.includes("new asia") || prompt.includes("college") || prompt.includes("書院") || prompt.includes("新亞")) {
-    return "New Asia College noted. The full agent will outline the college, keep hostels and landmarks recognizable, resize the model for the K1C and hand you a ready-to-slice STL.";
-  }
-  return `Got it: "${text}". ${PRINTER_LINE} The full agent is on its way — this preview only logs your request.`;
-};
-
 export default function PrintingAgentPage() {
   const [messages, setMessages] = useState<Message[]>([GREETING]);
   const [draft, setDraft] = useState("");
   const transcriptRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const transcript = transcriptRef.current;
+    if (transcript) transcript.scrollTop = transcript.scrollHeight;
+  }, [messages]);
 
   const send = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     setMessages(current => [...current, { from: "user", text: trimmed }, { from: "agent", text: replyFor(trimmed) }]);
     setDraft("");
-    requestAnimationFrame(() => transcriptRef.current?.scrollTo({ top: transcriptRef.current.scrollHeight, behavior: "smooth" }));
   };
 
   const onSubmit = (event: FormEvent) => {

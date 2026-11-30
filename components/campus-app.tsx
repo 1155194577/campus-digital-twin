@@ -465,10 +465,8 @@ export default function CampusApp() {
                 <p className="height-note">{selected.category==="water_tower"?"Height estimated from the Lands Department 3D mesh. Not survey-grade.":selected.category==="artwork"?"Approximate height. Not survey-grade.":selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
                 <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus building</button>
                 {isCuhk&&!showTimetable&&<button className="osm-link" type="button" onClick={()=>{setTimetableOpen(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#cuhk-timetable input")?.focus());}}>View building courses<ChevronRight size={12}/></button>}
-                {selected.id==="landmark/charles-kao-statue"?<>
-                  {selected.locationNote&&<p className="height-note">{selected.locationNote}</p>}
-                  <a className="osm-link" href={charlesKaoStatueSource} target="_blank" rel="noreferrer">About the statue (CUHK)<ArrowUpRight size={12}/></a>
-                </>:<a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
+                {selected.locationNote&&<p className="height-note">{selected.locationNote}</p>}
+                {selected.id==="landmark/charles-kao-statue"?<a className="osm-link" href={charlesKaoStatueSource} target="_blank" rel="noreferrer">About the statue (CUHK)<ArrowUpRight size={12}/></a>:<a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
               </>}
             </article>}
             {selectedDevice&&selectedDeviceAttribution&&showRegions&&!planning&&<article className="feature-card accessibility-card">
