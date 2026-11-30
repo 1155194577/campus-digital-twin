@@ -16,7 +16,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, 
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { landsdBuildingFiles, projectRoofUVs } from "@/lib/campus-building-appearance";
+import { landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
@@ -674,24 +674,36 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       scene.position.set(x, 0, z);
       scene.scale.x = scaleX;
       const byId = new Map(s.buildings.map(mesh => [mesh.userData.feature.id, mesh]));
-      for (const model of [...scene.children]) {
-        const proxy = byId.get(model.userData.featureId);
-        if (!proxy) { model.visible = false; continue; }
-        const box = new THREE.Box3().setFromObject(model);
-        if (!terrain) model.position.y -= box.min.y + 1;
-        else s.realisticRoofs.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, height: box.max.y });
-        const parts = s.realisticBuildings.get(model.userData.featureId) ?? [];
-        model.traverse(child => {
-          if (!(child instanceof THREE.Mesh)) return;
-          child.userData.feature = proxy.userData.feature;
-          child.material.clippingPlanes = s.buildingClippingPlanes;
-          if (!clippingMaterials.has(child.material)) {
-            s.clipBuildingMaterial(child.material);
-            clippingMaterials.add(child.material);
-          }
-          parts.push(child);
-        });
-        s.realisticBuildings.set(model.userData.featureId, parts);
+      const modelsById = new Map<string, THREE.Object3D[]>();
+      for (const model of scene.children) {
+        const id = model.userData.featureId;
+        const models = modelsById.get(id) ?? [];
+        models.push(model);
+        modelsById.set(id, models);
+      }
+      for (const [id, models] of modelsById) {
+        const proxy = byId.get(id);
+        if (!proxy || landsdBuildingCoverage(proxy.userData.feature.points, models) < minimumBuildingCoverage) {
+          models.forEach(model => { model.visible = false; });
+          continue;
+        }
+        const parts: THREE.Mesh[] = [];
+        for (const model of models) {
+          const box = new THREE.Box3().setFromObject(model);
+          if (!terrain) model.position.y -= box.min.y + 1;
+          else s.realisticRoofs.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, height: box.max.y });
+          model.traverse(child => {
+            if (!(child instanceof THREE.Mesh)) return;
+            child.userData.feature = proxy.userData.feature;
+            child.material.clippingPlanes = s.buildingClippingPlanes;
+            if (!clippingMaterials.has(child.material)) {
+              s.clipBuildingMaterial(child.material);
+              clippingMaterials.add(child.material);
+            }
+            parts.push(child);
+          });
+        }
+        s.realisticBuildings.set(id, parts);
         tintRealisticBuilding(proxy, parts, proxy.userData.highlighted);
         proxy.visible = false;
       }
