@@ -1,17 +1,104 @@
-const PRINTER_LINE = "The Creality K1C in the CUHK Library has a 220 × 220 × 250 mm build volume, so campus models need to be resized and checked for printable detail.";
+import { projectPlace, stationFor, transitPlacesFor } from "./campus-places.ts";
+import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "./cuhk-regions.ts";
+import type { Campus, Feature, Point } from "./types";
+import type { PrintBounds } from "./campus-stl.ts";
 
-export function replyFor(text: string): string {
-  const prompt = text.toLowerCase();
-  const mentionsPrinter = /\b(k1c|printer)\b/.test(prompt);
-  const printerDetails = mentionsPrinter ? ` ${PRINTER_LINE}` : "";
-  if (/\buniversity\s+station\b|大學站/.test(prompt)) {
-    return `University Station area noted. The full agent will draw the bounds around the station, resize them to the K1C plate and hand you a ready-to-slice STL.${printerDetails}`;
+export const printerLine = "The Creality K1C in the CUHK Library has a 220 × 220 × 250 mm build volume, so campus models are resized to fit and checked for printable detail before download.";
+
+export const collegeAliases: Record<Exclude<CuhkRegion, "non-college">, string[]> = {
+  "chung-chi": ["Chung Chi College", "崇基學院", "崇基"],
+  "new-asia": ["New Asia College", "新亞書院", "新亞"],
+  united: ["United College", "聯合書院", "聯合"],
+  shaw: ["Shaw College", "逸夫書院", "逸夫"],
+  morningside: ["Morningside College", "晨興書院", "晨興"],
+  "sh-ho": ["S.H. Ho College", "善衡書院", "善衡"],
+  "cw-chu": ["CW Chu College", "敬文書院", "敬文"],
+  "wu-yee-sun": ["Wu Yee Sun College", "伍宜孫書院", "伍宜孫"],
+  "lee-woo-sing": ["Lee Woo Sing College", "和聲書院", "和聲"],
+};
+
+export type PrintRequest = {
+  label: string;
+  summary: string;
+  bounds: PrintBounds;
+};
+
+const margin = (bounds: PrintBounds, amount: number): PrintBounds => ({
+  minX: bounds.minX - amount,
+  minZ: bounds.minZ - amount,
+  maxX: bounds.maxX + amount,
+  maxZ: bounds.maxZ + amount,
+});
+
+const boundsOf = (points: Point[]): PrintBounds => {
+  const xs = points.map(([x]) => x);
+  const zs = points.map(([, z]) => z);
+  return { minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) };
+};
+
+function regionBounds(campus: Campus, region: Exclude<CuhkRegion, "non-college">): PrintBounds | null {
+  const buildings = campus.features.filter(feature =>
+    feature.kind === "building" && cuhkBuildingRegion(feature) === region);
+  if (!buildings.length) return null;
+  return margin(boundsOf(buildings.flatMap(feature => feature.points)), 15);
+}
+
+function normalize(value: string) {
+  return value.normalize("NFKC").toLowerCase().replace(/[·，。！？,!.?'"'""()（）]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function matchingBuilding(campus: Campus, term: string): Feature | null {
+  let best: Feature | null = null;
+  for (const feature of campus.features) {
+    if (feature.kind !== "building" || !feature.name) continue;
+    const names = [feature.name, feature.localName ?? ""].map(normalize).filter(Boolean);
+    if (names.some(name => term.includes(name)) && (!best || feature.name.length > best.name.length)) {
+      best = feature;
+    }
   }
-  if (/\bnew\s+asia\b|新亞/.test(prompt)) {
-    return `New Asia College noted. The full agent will outline the college, keep hostels and landmarks recognizable, resize the model for the K1C and hand you a ready-to-slice STL.${printerDetails}`;
+  return best;
+}
+
+export function resolveRequest(text: string, campus: Campus): PrintRequest | null {
+  const prompt = normalize(text);
+  if (!prompt) return null;
+  const station = stationFor("cuhk");
+  for (const [region, aliases] of Object.entries(collegeAliases) as [Exclude<CuhkRegion, "non-college">, string[]][]) {
+    if (aliases.some(alias => prompt.includes(normalize(alias)))) {
+      const bounds = regionBounds(campus, region);
+      if (bounds) return { label: cuhkRegions[region].name, summary: "college region", bounds };
+    }
   }
-  if (mentionsPrinter) {
-    return PRINTER_LINE;
+  if (station && (prompt.includes("university station") || prompt.includes("大學站") || prompt.includes("大學附近"))) {
+    const [x, z] = projectPlace(station, campus.center);
+    return {
+      label: "University Station",
+      summary: "area within 250 m of the station",
+      bounds: margin({ minX: x, minZ: z, maxX: x, maxZ: z }, 250),
+    };
   }
-  return `Got it: "${text}". ${PRINTER_LINE} This preview only shows a scripted reply; it does not prepare a file or send a print job.`;
+  const around = /(?:around|near|附近|周邊|周边)\s*(.+)/.exec(prompt) ?? /(.+)\s*(?:around|near|附近)/.exec(prompt);
+  const target = around ? around[1] : prompt;
+  const building = matchingBuilding(campus, target);
+  if (building) {
+    const nearby = around !== null;
+    return {
+      label: building.name,
+      summary: nearby ? "area within 150 m of the building" : "building and its immediate surroundings",
+      bounds: margin(boundsOf(building.points), nearby ? 150 : 40),
+    };
+  }
+  return null;
+}
+
+export function suggestions() {
+  return [
+    ...Object.values(cuhkRegions).filter(region => region.name !== "Non-college").map(region => region.name),
+    stationFor("cuhk")?.name ?? "",
+    transitPlacesFor("cuhk").length ? "the area around any named building" : "",
+  ].filter(Boolean);
+}
+
+export function helpReply() {
+  return `I can turn a part of the CUHK campus into a printable STL. Ask for a college (${suggestions().slice(0, 9).join(", ")}), University Station, or any named building — "around" widens the selection to its neighbourhood. ${printerLine}`;
 }
