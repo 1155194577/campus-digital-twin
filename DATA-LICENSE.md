@@ -25,3 +25,7 @@ The aerial ground images (`public/data/*-aerial.webp`) are cropped and resampled
 - [University Station](https://www.openstreetmap.org/node/5098496689) is an OpenStreetMap point and uses the same ODbL attribution.
 - Exit points are from the [iB1000 Digital Topographic Map, RailwayEntrance layer](https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637223748322_25497), transformed from Hong Kong 1980 Grid to WGS 84. Source: CSDI Portal, Lands Department, Government of the Hong Kong SAR. © Government of the Hong Kong SAR and the relevant organisations. These points are separate from the OSM snapshots and available under [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC).
 - Building codes refer to the [official CUHK campus map](https://www.cuhk.edu.hk/english/campus/cuhk-campus-map.html). Exit letters can be checked against the [MTR station map](https://www.mtr.com.hk/archive/en/services/maps/uni.pdf).
+
+## Bus stops
+
+The HKSTP bus stop and interchange snapshot (`public/data/hkstp-bus.json`) is extracted from the same OpenStreetMap area as the campus snapshot with `scripts/scrape_bus_stops.py`, so it carries the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
