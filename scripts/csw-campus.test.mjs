@@ -41,6 +41,13 @@ test("snapshot covers real Cheung Sha Wan landmarks from OSM", () => {
   assert.ok(stations.length >= 2);
 });
 
+test("underground MTR station footprints are not drawn as buildings", () => {
+  const ids = new Set(csw.features.map(feature => feature.id));
+  for (const id of ["way/354979579", "way/355013183", "way/387293149", "way/1052430675", "way/1420098826"]) {
+    assert.ok(!ids.has(id), id);
+  }
+});
+
 test("snapshot fits the static-host asset budget", () => {
   const bytes = statSync(new URL("../public/data/csw.json", import.meta.url)).size;
   assert.ok(bytes < 25 * 1024 * 1024, `${bytes} bytes`);

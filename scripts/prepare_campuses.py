@@ -22,6 +22,14 @@ def osm_tags(element):
     return {tag.attrib["k"]: tag.attrib["v"] for tag in element.findall("tag")}
 
 
+def underground(tags):
+    try:
+        below = float(tags.get("layer", "0")) < 0
+    except ValueError:
+        below = False
+    return tags.get("location") == "underground" or below and tags.get("building") == "train_station"
+
+
 def crossing(tags):
     return tags.get("highway") == "crossing" or tags.get("footway") == "crossing" or tags.get("crossing") not in (None, "no")
 
@@ -65,6 +73,8 @@ def convert(path, spec):
             return
         kind = None
         if tags.get("building") not in (None, "no"):
+            if underground(tags):
+                return
             kind = "building"
         elif tags.get("natural") == "water" or tags.get("water") or tags.get("waterway") == "riverbank":
             kind = "water"
