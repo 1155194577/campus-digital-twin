@@ -95,6 +95,11 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
     };
   }
 
+  function mapFeatureLabel(shape: IndoorShape) {
+    const id = featureIndices.get(shape);
+    return id === undefined ? indoorFeatureLabel(shape) : featureLabels[Number(id)];
+  }
+
   function chooseFeature(id: string) {
     setSelectedFeature(id);
     setMapChoices([]);
@@ -154,15 +159,15 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
         {plan && <svg className="indoor-svg" viewBox={plan.viewBox.join(" ")} role="img" aria-label={`${venue.name} ${plan.floor.label} floor plan`} preserveAspectRatio="xMidYMid meet" onClick={handleMapClick}>
           {plan.outline.map((polygon, index) => <path key={index} className="indoor-floor-outline" fillRule="evenodd" d={ringsToPath(polygon)}/>)}
           {plan.units.map((shape, index) => <g key={index} className="indoor-unit" fill={indoorCategory(shape.category).color} fillOpacity={0.45} {...featureAttrs(shape)}>
-            <title>{indoorFeatureLabel(shape)}</title>
+            <title>{mapFeatureLabel(shape)}</title>
             {shape.polygons?.map((polygon, part) => <path key={part} fillRule="evenodd" d={ringsToPath(polygon)}/>)}
           </g>)}
           {plan.gates.map((shape, index) => shape.line && <polyline key={index} className="indoor-gate" points={shape.line.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} {...featureAttrs(shape)}>
-            <title>{indoorFeatureLabel(shape)}</title>
+            <title>{mapFeatureLabel(shape)}</title>
           </polyline>)}
           {plan.places.map((shape, index) => shape.point && <g key={index} transform={`translate(${shape.point[0].toFixed(1)} ${shape.point[1].toFixed(1)})`}>
             <circle r={plan.dotRadius} fill={indoorCategory(shape.category).color} stroke="#fff" strokeWidth={plan.dotRadius * 0.4} {...featureAttrs(shape)}>
-              <title>{indoorFeatureLabel(shape)}</title>
+              <title>{mapFeatureLabel(shape)}</title>
             </circle>
           </g>)}
         </svg>}
