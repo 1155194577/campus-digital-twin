@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { stopFacts } from "../lib/campus-bus.ts";
 
 const snapshot = JSON.parse(readFileSync(new URL("../public/data/cuhk-bus.json", import.meta.url), "utf8"));
 const { stops } = snapshot;
@@ -36,40 +37,73 @@ const distanceM = (a, b) => Math.hypot(
   (a.lat - b.lat) * 111320,
 );
 
+const PLATFORM_ROUTES = {
+  UC: {
+    Upward: ["2", "5"],
+    Downward: ["2", "4", "7", "8", "H", "N", "6A", "6B"],
+  },
+  RESI34: {
+    Upward: ["3", "5", "8", "H", "N"],
+    Downward: ["3", "4", "7", "8", "H", "N", "6A"],
+  },
+};
+
 function matchedStop(code) {
   const official = OFFICIAL[code];
   return stops.filter(stop => stop.official === code).map(stop => ({ stop, distance: distanceM(stop, official) }));
 }
 
-test("every official shuttle station matches exactly one snapshot stop within 30 m", () => {
+test("every official shuttle station matches its snapshot stop or platforms within 30 m", () => {
   const codes = Object.keys(OFFICIAL);
   assert.equal(codes.length, 23);
   for (const code of codes) {
     const matches = matchedStop(code);
-    assert.equal(matches.length, 1, `${code}: expected exactly one stop tagged official=${code}`);
-    assert.ok(matches[0].distance <= 30, `${code}: ${matches[0].distance.toFixed(1)} m from official coordinates`);
+    assert.equal(matches.length, PLATFORM_ROUTES[code] ? 2 : 1, `${code}: unexpected platform count`);
+    for (const { stop, distance } of matches) {
+      assert.ok(distance <= 30, `${code} (${stop.id}): ${distance.toFixed(1)} m from official coordinates`);
+    }
   }
-  const officialTags = stops.filter(stop => stop.official).map(stop => stop.official);
-  assert.equal(new Set(officialTags).size, officialTags.length, "no stop carries two official codes");
+  const officialTags = new Set(stops.filter(stop => stop.official).map(stop => stop.official));
+  assert.deepEqual(officialTags, new Set(codes));
 });
 
 test("matched stops carry every official shuttle route", () => {
   for (const [code, official] of Object.entries(OFFICIAL)) {
-    const [{ stop }] = matchedStop(code);
+    const routes = new Set(matchedStop(code).flatMap(({ stop }) => [...(stop.routes ?? []), ...(stop.stationRoutes ?? [])]));
     for (const route of official.routes) {
-      assert.ok(stop.routes?.includes(route), `${code} (${stop.id}): missing route ${route}`);
+      assert.ok(routes.has(route), `${code}: missing route ${route}`);
     }
   }
 });
 
+test("United College and Wu Yee Sun College routes match their CUBus platform directions", () => {
+  for (const [code, platforms] of Object.entries(PLATFORM_ROUTES)) {
+    for (const [direction, routes] of Object.entries(platforms)) {
+      const [{ stop }] = matchedStop(code).filter(({ stop }) => stop.name.endsWith(`(${direction})`));
+      assert.deepEqual(stop.routes, routes, stop.name);
+      assert.equal(stop.stationRoutes, undefined, stop.name);
+      assert.ok(stopFacts(stop).some(([label, value]) => label === "Routes" && value === routes.join(", ")));
+    }
+  }
+});
+
+test("unverified platforms show station routes rather than platform routes", () => {
+  const [{ stop }] = matchedStop("CCEE");
+  assert.equal(stop.routes, undefined);
+  assert.deepEqual(stop.stationRoutes, ["4", "8"]);
+  assert.ok(stopFacts(stop).some(([label, value]) => label === "Station routes" && value === "4, 8"));
+});
+
 test("official route lists are folded, deduplicated and canonically sorted", () => {
   for (const stop of stops) {
-    if (!stop.routes?.length) continue;
-    assert.ok(stop.routes.every(route => !route.includes("#")), `${stop.id}: direction variant ${stop.routes.join(",")}`);
-    assert.equal(new Set(stop.routes).size, stop.routes.length, `${stop.id}: duplicate routes`);
-    if (!stop.official) continue;
-    const sorted = [...stop.routes].sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
-    assert.deepEqual(stop.routes, sorted, `${stop.id}: routes not in canonical order`);
+    for (const routes of [stop.routes, stop.stationRoutes]) {
+      if (!routes?.length) continue;
+      assert.ok(routes.every(route => !route.includes("#")), `${stop.id}: direction variant ${routes.join(",")}`);
+      assert.equal(new Set(routes).size, routes.length, `${stop.id}: duplicate routes`);
+      if (!stop.official) continue;
+      const sorted = [...routes].sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
+      assert.deepEqual(routes, sorted, `${stop.id}: routes not in canonical order`);
+    }
   }
 });
 
@@ -82,6 +116,6 @@ test("snapshot records the official cross-check provenance", () => {
 test("spot check: New Asia College stop carries all nine official routes", () => {
   const [{ stop }] = matchedStop("NAC");
   assert.equal(stop.id, "node/1502822176");
-  for (const route of OFFICIAL.NAC.routes) assert.ok(stop.routes.includes(route));
+  for (const route of OFFICIAL.NAC.routes) assert.ok(stop.routes?.includes(route) || stop.stationRoutes?.includes(route));
   assert.equal(stop.name, "New Asia College");
 });

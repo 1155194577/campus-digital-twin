@@ -1,6 +1,6 @@
 """Cross-check CUHK shuttle bus stops and routes with official data.
 
-Usage: python3 scripts/supplement_cuhk_bus.py [cuhk-bus.json]
+Usage: python3 scripts/supplement_cuhk_bus.py <OSM-only cuhk-bus.json>
 
 The OpenStreetMap snapshot in public/data/cuhk-bus.json records campus shuttle
 routes through route_ref tags, but the tagging is sparse: only a few shuttle
@@ -8,11 +8,10 @@ stops carry routes, and several official shuttle stops carry none at all. This
 script cross-checks the snapshot against the CUHK Transport Unit campus shuttle
 network as compiled by AnsonCheng03/CUBus (https://github.com/AnsonCheng03/CUBus,
 src/initDatas Route.json, gps.json and translation.json; the app there reads the
-university's own shuttle feed). Every official shuttle station within 30 m of a
-snapshot stop confirms it, the official route set (with direction variants such
-as "H#" folded into "H") is merged into the stop's routes, and the official
-station code is recorded on the stop for audit. Stop names and coordinates are
-not modified: they stay from OpenStreetMap under the ODbL attribution.
+university's own shuttle feed). Direction variants such as "H#" are folded
+into "H", but route occurrences retain their platform direction for matching
+within 30 m. Routes without a verifiable platform are shown at station level.
+Stop names and coordinates stay from OpenStreetMap under the ODbL attribution.
 """
 import json
 import math
@@ -30,6 +29,10 @@ USER_AGENT = (
 OFFICIAL_SOURCE = "CUHK Transport Unit campus shuttle network via AnsonCheng03/CUBus (https://github.com/AnsonCheng03/CUBus)"
 MATCH_RADIUS_M = 30.0
 RETRIES = 3
+DIRECTION_SUFFIXES = {
+    "UPPERST": (" (upward)", "（上行）"),
+    "DOWNST": (" (downward)", "（下行）"),
+}
 
 
 def fetch(url):
@@ -53,8 +56,10 @@ def official_stations():
     chinese = translation.get("zh", {})
     station_routes = {}
     for route, info in routes_data.items():
-        for code in set(info["stations"]["name"]):
-            station_routes.setdefault(code, set()).add(route.rstrip("#").strip())
+        route_ref = route.rstrip("#").strip()
+        platforms = info["stations"]
+        for code, direction in zip(platforms["name"], platforms["attr"], strict=True):
+            station_routes.setdefault(code, {}).setdefault(direction, set()).add(route_ref)
     stations = {}
     for code, coords in gps.items():
         if code not in station_routes:
@@ -64,7 +69,7 @@ def official_stations():
             "localName": chinese.get(code, ""),
             "lat": float(coords["Lat"]),
             "lon": float(coords["Lng"]),
-            "routes": sorted(station_routes[code]),
+            "routes": station_routes[code],
         }
     return stations
 
@@ -75,9 +80,22 @@ def distance_m(lat1, lon1, lat2, lon2):
     return math.hypot((lon2 - lon1) * metres_per_degree_lon, (lat2 - lat1) * metres_per_degree_lat)
 
 
+def stop_direction(stop):
+    name = stop["name"].strip().lower()
+    local_name = stop.get("localName", "").strip()
+    for direction, (english_suffix, chinese_suffix) in DIRECTION_SUFFIXES.items():
+        if name.endswith(english_suffix) or local_name.endswith(chinese_suffix):
+            return direction
+    return None
+
+
 def main():
-    path = Path(sys.argv[1] if len(sys.argv) > 1 else "public/data/cuhk-bus.json")
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: supplement_cuhk_bus.py <OSM-only cuhk-bus.json>")
+    path = Path(sys.argv[1])
     snapshot = json.loads(path.read_text())
+    if "officialSource" in snapshot:
+        raise SystemExit("Start from an OSM-only CUHK snapshot from scrape_bus_stops.py to avoid retaining stale shuttle routes.")
     stops = snapshot["stops"]
     stations = official_stations()
     print(f"{len(stops)} snapshot stops, {len(stations)} official shuttle stations")
@@ -90,17 +108,21 @@ def main():
         if best_distance > MATCH_RADIUS_M:
             print(f"  {code}: no snapshot stop within {MATCH_RADIUS_M:.0f} m (nearest {best_distance:.0f} m: {best['id']})")
             continue
-        existing = set(best.get("routes") or [])
-        merged = list(best.get("routes") or [])
-        for route in station["routes"]:
-            if route not in existing:
-                merged.append(route)
-                added_routes += 1
-        merged.sort(key=lambda route: (len(route), route))
-        best["routes"] = merged
-        best["official"] = code
+        for direction, routes in sorted(station["routes"].items()):
+            platform = min(
+                (pair for pair in candidates if pair[0] <= MATCH_RADIUS_M
+                 and direction in DIRECTION_SUFFIXES and stop_direction(pair[1]) == direction),
+                key=lambda pair: pair[0],
+                default=None,
+            )
+            distance, stop = platform or (best_distance, best)
+            field = "routes" if platform or (direction == "NULL" and stop_direction(stop) is None) else "stationRoutes"
+            existing = set(stop.get(field, []))
+            added_routes += len(routes - existing)
+            stop[field] = sorted(existing | routes, key=lambda route: (len(route), route))
+            stop["official"] = code
+            print(f"  {code} {direction} -> {stop['id']} ({distance:.0f} m) {field}={stop[field]}")
         matched += 1
-        print(f"  {code} -> {best['id']} ({best_distance:.0f} m) routes={merged}")
 
     print(f"confirmed {matched}/{len(stations)} official stations, added {added_routes} route refs")
     if matched:
