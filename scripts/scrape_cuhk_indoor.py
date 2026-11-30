@@ -383,59 +383,224 @@ def _clip_line(part, extent):
     return clipped_parts
 
 
-def _clip_ring_edge(pts, inside, intersect):
-    if not pts:
-        return []
-    out = []
-    prev = pts[-1]
-    prev_in = inside(prev)
-    for cur in pts:
-        cur_in = inside(cur)
-        if cur_in:
-            if not prev_in:
-                out.append(intersect(prev, cur))
-            out.append(cur)
-        elif prev_in:
-            out.append(intersect(prev, cur))
-        prev, prev_in = cur, cur_in
-    return out
+def _point_in_ring(pt, ring):
+    """Ray-casting point-in-ring test."""
+    x, y = pt
+    inside = False
+    for i in range(len(ring) - 1):
+        x0, y0 = ring[i]
+        x1, y1 = ring[i + 1]
+        if (y0 > y) != (y1 > y):
+            x_int = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
+            if x < x_int:
+                inside = not inside
+    return inside
 
 
-def _clip_ring(ring, extent):
-    """Clip a closed ring to [0, extent] x [0, extent] via Sutherland-Hodgman."""
-    pts = ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else list(ring)
-    if len(pts) < 3:
-        return None
-
-    def x_int(bound):
-        def _f(a, b):
-            t = (bound - a[0]) / (b[0] - a[0])
-            return (bound, a[1] + t * (b[1] - a[1]))
-        return _f
-
-    def y_int(bound):
-        def _f(a, b):
-            t = (bound - a[1]) / (b[1] - a[1])
-            return (a[0] + t * (b[0] - a[0]), bound)
-        return _f
-
-    pts = _clip_ring_edge(pts, lambda p: p[0] >= 0, x_int(0.0))
-    pts = _clip_ring_edge(pts, lambda p: p[0] <= extent, x_int(float(extent)))
-    pts = _clip_ring_edge(pts, lambda p: p[1] >= 0, y_int(0.0))
-    pts = _clip_ring_edge(pts, lambda p: p[1] <= extent, y_int(float(extent)))
-
+def _clean_closed_ring(pts):
+    """Remove consecutive duplicates and collinear middle vertices; return closed ring or None."""
+    open_pts = list(pts)
+    if len(open_pts) > 1 and open_pts[0] == open_pts[-1]:
+        open_pts.pop()
     dedup = []
-    for p in pts:
+    for p in open_pts:
         if not dedup or p != dedup[-1]:
             dedup.append(p)
     if len(dedup) > 1 and dedup[0] == dedup[-1]:
         dedup.pop()
     if len(dedup) < 3:
         return None
-    dedup.append(dedup[0])
-    if abs(_tile_ring_area(dedup)) < 1e-6:
+    # Drop zero-length spikes / collinear redundant vertices
+    changed = True
+    while changed and len(dedup) >= 3:
+        changed = False
+        nxt = []
+        n = len(dedup)
+        for i in range(n):
+            a = dedup[i - 1]
+            b = dedup[i]
+            c = dedup[(i + 1) % n]
+            if a == b or b == c:
+                changed = True
+                continue
+            cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+            dot = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])
+            # Remove collinear continuation or exact 180-degree spike
+            if abs(cross) < 1e-9 and dot != 0:
+                changed = True
+                continue
+            nxt.append(b)
+        dedup = nxt
+    if len(dedup) < 3:
         return None
-    return dedup
+    closed = dedup + [dedup[0]]
+    if abs(_tile_ring_area(closed)) < 1e-6:
+        return None
+    return closed
+
+
+def _clip_polygon_halfplane(poly_rings, axis, bound, keep_greater):
+    """Clip one polygon (exterior + holes, CCW exterior / CW holes in tile coords)
+    against a single axis-aligned half-plane.
+
+    Returns a list of valid polygons [[ext, hole1, ...], ...] with the same orientation.
+    """
+    def dist(p):
+        return (p[axis] - bound) if keep_greater else (bound - p[axis])
+
+    def intersect(a, b):
+        t = (bound - a[axis]) / (b[axis] - a[axis])
+        if axis == 0:
+            return (float(bound), a[1] + t * (b[1] - a[1]))
+        return (a[0] + t * (b[0] - a[0]), float(bound))
+
+    # Sort direction along the clip line so that the kept half-plane is to the LEFT.
+    if axis == 0:
+        line_key = (lambda p: -p[1]) if keep_greater else (lambda p: p[1])
+    else:
+        line_key = (lambda p: p[0]) if keep_greater else (lambda p: -p[0])
+
+    complete_rings = []
+    chains = []
+
+    for ring in poly_rings:
+        pts = ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else list(ring)
+        if len(pts) < 3:
+            continue
+        dists = [dist(p) for p in pts]
+        if all(d > 0 for d in dists):
+            complete_rings.append(ring)
+            continue
+        if all(d <= 0 for d in dists):
+            continue
+        # Rotate so pts[0] has dist <= 0
+        start = next(i for i, d in enumerate(dists) if d <= 0)
+        pts = pts[start:] + pts[:start]
+        dists = dists[start:] + dists[:start]
+        n = len(pts)
+        cur = None
+        for i in range(n):
+            a, da = pts[i], dists[i]
+            b, db = pts[(i + 1) % n], dists[(i + 1) % n]
+            if da <= 0 and db > 0:
+                entry = a if da == 0 else intersect(a, b)
+                cur = [entry, b]
+            elif da > 0 and db > 0:
+                cur.append(b)
+            elif da > 0 and db <= 0:
+                exit_pt = b if db == 0 else intersect(a, b)
+                cur.append(exit_pt)
+                chains.append(cur)
+                cur = None
+
+    # Stitch chains along the clip line: exits and entries alternate when sorted by line_key
+    new_rings = list(complete_rings)
+    if chains:
+        events_by_key = {}
+        for idx, ch in enumerate(chains):
+            ek = round(line_key(ch[0]), 9)
+            xk = round(line_key(ch[-1]), 9)
+            events_by_key.setdefault(ek, []).append(("entry", idx))
+            events_by_key.setdefault(xk, []).append(("exit", idx))
+
+        ordered = []
+        expect_entry = False
+        for k in sorted(events_by_key):
+            group = events_by_key[k]
+            exits = [e for e in group if e[0] == "exit"]
+            entries = [e for e in group if e[0] == "entry"]
+            while exits or entries:
+                if expect_entry and entries:
+                    ordered.append(entries.pop(0))
+                    expect_entry = False
+                elif not expect_entry and exits:
+                    ordered.append(exits.pop(0))
+                    expect_entry = True
+                elif entries:
+                    ordered.append(entries.pop(0))
+                    expect_entry = False
+                else:
+                    ordered.append(exits.pop(0))
+                    expect_entry = True
+
+        # Pair each exit with the immediately following entry along the clip line
+        next_chain = {}
+        for i in range(0, len(ordered) - 1, 2):
+            kind0, idx0 = ordered[i]
+            kind1, idx1 = ordered[i + 1]
+            if kind0 == "exit" and kind1 == "entry":
+                next_chain[idx0] = idx1
+
+        visited = set()
+        for start_idx in range(len(chains)):
+            if start_idx in visited or start_idx not in next_chain:
+                continue
+            pts = []
+            idx = start_idx
+            while idx not in visited:
+                visited.add(idx)
+                ch = chains[idx]
+                for p in ch:
+                    if not pts or p != pts[-1]:
+                        pts.append(p)
+                idx = next_chain.get(idx)
+                if idx is None:
+                    break
+            cleaned = _clean_closed_ring(pts)
+            if cleaned is not None:
+                new_rings.append(cleaned)
+
+    # Separate new exterior rings (area > 0) and remaining holes (area < 0)
+    exteriors = []
+    holes = []
+    for r in new_rings:
+        cleaned = _clean_closed_ring(r)
+        if cleaned is None:
+            continue
+        area = _tile_ring_area(cleaned)
+        if area > 0:
+            exteriors.append((area, [cleaned]))
+        elif area < 0:
+            holes.append(cleaned)
+
+    if not exteriors:
+        return []
+
+    exteriors.sort(key=lambda item: item[0])
+    for hole in holes:
+        probe = hole[0]
+        for _, poly in exteriors:
+            if _point_in_ring(probe, poly[0]):
+                poly.append(hole)
+                break
+    return [poly for _, poly in exteriors]
+
+
+def _clip_polygon_to_box(poly_rings, extent):
+    """Clip a polygon (with optional holes) to [0, extent] x [0, extent]."""
+    # Normalize to CCW exterior (area > 0), CW holes (area < 0) in tile coords
+    orig_positive = _tile_ring_area(poly_rings[0]) >= 0
+    normalized = [
+        list(r) if orig_positive else list(reversed(r))
+        for r in poly_rings
+    ]
+    polys = [normalized]
+    for axis, bound, keep_greater in (
+        (0, 0.0, True),
+        (0, float(extent), False),
+        (1, 0.0, True),
+        (1, float(extent), False),
+    ):
+        next_polys = []
+        for poly in polys:
+            next_polys.extend(_clip_polygon_halfplane(poly, axis, bound, keep_greater))
+        polys = next_polys
+        if not polys:
+            return []
+
+    if orig_positive:
+        return polys
+    return [[list(reversed(r)) for r in poly] for poly in polys]
 
 
 def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom, clip=True):
@@ -527,15 +692,10 @@ def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom, clip=Tr
                 grouped[-1].append(r)
         polygons = []
         for poly_rings in grouped:
-            ext = _clip_ring(poly_rings[0], extent) if clip else poly_rings[0]
-            if ext is None:
-                continue
-            out_rings = [[to_lonlat(p) for p in ext]]
-            for hole in poly_rings[1:]:
-                clipped_hole = _clip_ring(hole, extent) if clip else hole
-                if clipped_hole is not None:
-                    out_rings.append([to_lonlat(p) for p in clipped_hole])
-            polygons.append(out_rings)
+            clipped_polys = _clip_polygon_to_box(poly_rings, extent) if clip else [poly_rings]
+            for cpoly in clipped_polys:
+                out_rings = [[to_lonlat(p) for p in r] for r in cpoly]
+                polygons.append(out_rings)
         if not polygons:
             return None
         return {"type": "MultiPolygon", "coordinates": polygons} if len(polygons) > 1 else {"type": "Polygon", "coordinates": polygons[0]}

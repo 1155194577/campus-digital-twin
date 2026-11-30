@@ -117,6 +117,39 @@ class TestTileGeometry(unittest.TestCase):
         self.assertIsNone(west_pt)
         self.assertIsNotNone(east_pt)
 
+    def test_concave_polygon_split_by_tile_edge_becomes_multipolygon(self):
+        # U-shaped polygon whose base extends below y=0 and two prongs extend into y=[0, 100]
+        extent = 1024
+        pts = [
+            (100, -50), (400, -50), (400, 100), (300, 100),
+            (300, -10), (200, -10), (200, 100), (100, 100),
+        ]
+        cmds = [_cmd(1, 1), _zz(pts[0][0]), _zz(pts[0][1]), _cmd(2, len(pts) - 1)]
+        for i in range(1, len(pts)):
+            cmds += [_zz(pts[i][0] - pts[i - 1][0]), _zz(pts[i][1] - pts[i - 1][1])]
+        cmds.append(_cmd(7, 1))
+
+        geom = scraper.tile_feature_geometry(cmds, 3, extent, 214235, 114311, 18)
+        self.assertEqual(geom["type"], "MultiPolygon")
+        self.assertEqual(len(geom["coordinates"]), 2)
+        for poly in geom["coordinates"]:
+            self.assertEqual(len(poly), 1)
+            self.assertEqual(len(poly[0]), 5)  # clean 4-vertex rectangle + closing point
+
+    def test_hole_crossing_tile_edge_opens_into_exterior_notch(self):
+        # Exterior [0, 200] x [0, 200] (CCW in tile coords), hole [-20, 80] x [50, 150] (CW)
+        extent = 1024
+        ext = [(0, 0), (200, 0), (200, 200), (0, 200)]
+        hole = [(-20, 50), (-20, 150), (80, 150), (80, 50)]
+        clipped = scraper._clip_polygon_to_box([ext + [ext[0]], hole + [hole[0]]], extent)
+        self.assertEqual(len(clipped), 1)
+        # Hole opened into exterior -> single ring with 0 holes and C-shaped 8 vertices
+        self.assertEqual(len(clipped[0]), 1)
+        ring = clipped[0][0]
+        self.assertEqual(len(ring), 9)  # 8 unique vertices + closing vertex
+        # Area should be 200*200 - 80*100 = 32000
+        self.assertAlmostEqual(abs(scraper._tile_ring_area(ring)) / 2.0, 32000.0, places=4)
+
 
 class TestDiscoveryFailure(unittest.TestCase):
     def test_failed_discovery_preserves_existing_snapshot(self):
