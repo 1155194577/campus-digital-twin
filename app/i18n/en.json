@@ -17,6 +17,7 @@
     "lead": "We build 3D models, print-ready parts and digital twins, and research more resource-efficient designs and materials.",
     "exploreWork": "Explore our work",
     "commitment": "Our commitment",
+    "printingAgent": "Printing agent",
     "artCaption": "DIGITAL TWIN / TACTILE MAP",
     "artFigure": "FIG. 01",
     "artImageAlt": "3D render of buildings and open spaces along the Hong Kong Science Park waterfront",
@@ -32,17 +33,26 @@
       {
         "title": "3D design & fabrication",
         "description": "Reconstruct geometry from photos and scans, then prepare it for 3D printing.",
-        "specialties": ["3D modeling", "3D printing"]
+        "specialties": [
+          "3D modeling",
+          "3D printing"
+        ]
       },
       {
         "title": "Engineering R&D",
         "description": "Optimize parts for their loads and constraints, and investigate more resource-efficient materials.",
-        "specialties": ["Topology optimization", "Sustainable material development"]
+        "specialties": [
+          "Topology optimization",
+          "Sustainable material development"
+        ]
       },
       {
         "title": "Geospatial systems",
         "description": "Turn geographic data into interactive digital twins and physical maps.",
-        "specialties": ["GIS data", "Digital twins"]
+        "specialties": [
+          "GIS data",
+          "Digital twins"
+        ]
       }
     ]
   },
@@ -52,15 +62,28 @@
     "intro": "See how we turn an image, a scan or a map into something you can inspect, explore or print.",
     "processCaption": "Process overview",
     "processTitle": "PHOTO OR SCAN TO STL",
-    "processSteps": ["Capture the shape", "Repair and scale the mesh", "Export a print-ready model"],
+    "processSteps": [
+      "Capture the shape",
+      "Repair and scale the mesh",
+      "Export a print-ready model"
+    ],
     "items": [
       {
         "category": "3D modeling · Fabrication",
         "title": "From scan to print-ready model",
         "description": [
-          { "text": "Our " },
-          { "link": { "label": "LiDAR Scanner for iOS", "href": "https://github.com/1155194577/lidar-scanner-ios" } },
-          { "text": " captures rooms and objects in 3D and exports scans as STL. The print workflow turns photos or scans into scaled, repaired STLs for 3D printing." }
+          {
+            "text": "Our "
+          },
+          {
+            "link": {
+              "label": "LiDAR Scanner for iOS",
+              "href": "https://github.com/1155194577/lidar-scanner-ios"
+            }
+          },
+          {
+            "text": " captures rooms and objects in 3D and exports scans as STL. The print workflow turns photos or scans into scaled, repaired STLs for 3D printing."
+          }
         ],
         "action": "View the print workflow"
       },
@@ -68,7 +91,9 @@
         "category": "GIS · Digital twins",
         "title": "Campus Atlas",
         "description": [
-          { "text": "Explore buildings and map layers at Hong Kong Science Park and CUHK in an interactive 3D geographic snapshot." }
+          {
+            "text": "Explore buildings and map layers at Hong Kong Science Park and CUHK in an interactive 3D geographic snapshot."
+          }
         ],
         "imageLabel": "CUHK digital twin render",
         "action": "Open Campus Atlas"
@@ -77,7 +102,9 @@
         "category": "GIS · 3D printing",
         "title": "Hong Kong tactile maps",
         "description": [
-          { "text": "Convert mapped streets, buildings and open spaces into raised-relief models that can be explored by touch." }
+          {
+            "text": "Convert mapped streets, buildings and open spaces into raised-relief models that can be explored by touch."
+          }
         ],
         "imageLabel": "Tactile STL render",
         "action": "View the tactile map tool"
@@ -88,7 +115,10 @@
     "kicker": "03 / Sustainability",
     "title": "Engineering for sustainable development",
     "intro": "We use the United Nations’ Sustainable Development Goals to guide our work toward responsible innovation, inclusive places and more resource-efficient fabrication.",
-    "introLink": { "label": "United Nations’ Sustainable Development Goals", "href": "https://www.un.org/sustainabledevelopment" },
+    "introLink": {
+      "label": "United Nations’ Sustainable Development Goals",
+      "href": "https://www.un.org/sustainabledevelopment"
+    },
     "goalAlt": "Goal",
     "items": [
       {
@@ -108,7 +138,10 @@
       }
     ],
     "note": "The content of this publication has not been approved by the United Nations and does not reflect the views of the United Nations or its officials or Member States.",
-    "noteLink": { "label": "UN icon usage guidelines (PDF)", "href": "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf" }
+    "noteLink": {
+      "label": "UN icon usage guidelines (PDF)",
+      "href": "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf"
+    }
   },
   "demo": {
     "book": "Book a demo",

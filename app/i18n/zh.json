@@ -17,6 +17,7 @@
     "lead": "我們製作 3D 模型、可打印部件與數碼孿生，並研究更善用資源的設計與材料。",
     "exploreWork": "探索我們的作品",
     "commitment": "我們的承諾",
+    "printingAgent": "3D 列印助理",
     "artCaption": "數碼孿生 / 觸覺地圖",
     "artFigure": "圖 01",
     "artImageAlt": "香港科學園海旁建築與開放空間的 3D 渲染",
@@ -32,17 +33,26 @@
       {
         "title": "3D 設計與製造",
         "description": "從相片與掃描重建幾何形狀，並準備好進行 3D 打印。",
-        "specialties": ["3D 建模", "3D 打印"]
+        "specialties": [
+          "3D 建模",
+          "3D 打印"
+        ]
       },
       {
         "title": "工程研發",
         "description": "按負載與約束優化部件，並研究更節約資源的材料。",
-        "specialties": ["拓撲優化", "可持續材料研發"]
+        "specialties": [
+          "拓撲優化",
+          "可持續材料研發"
+        ]
       },
       {
         "title": "地理空間系統",
         "description": "把地理數據轉化為互動數碼孿生與實體地圖。",
-        "specialties": ["GIS 數據", "數碼孿生"]
+        "specialties": [
+          "GIS 數據",
+          "數碼孿生"
+        ]
       }
     ]
   },
@@ -52,15 +62,28 @@
     "intro": "看看我們如何把圖像、掃描或地圖，變成可以檢視、探索或打印的成果。",
     "processCaption": "流程概覽",
     "processTitle": "相片或掃描至 STL",
-    "processSteps": ["擷取形狀", "修復並縮放網格", "匯出可打印模型"],
+    "processSteps": [
+      "擷取形狀",
+      "修復並縮放網格",
+      "匯出可打印模型"
+    ],
     "items": [
       {
         "category": "3D 建模 · 製造",
         "title": "由掃描到可打印模型",
         "description": [
-          { "text": "我們的 " },
-          { "link": { "label": "iOS LiDAR 掃描器", "href": "https://github.com/1155194577/lidar-scanner-ios" } },
-          { "text": " 以 3D 擷取房間與物件，並將掃描匯出為 STL。打印工作流程把相片或掃描轉換成已縮放、已修復的 STL，供 3D 打印使用。" }
+          {
+            "text": "我們的 "
+          },
+          {
+            "link": {
+              "label": "iOS LiDAR 掃描器",
+              "href": "https://github.com/1155194577/lidar-scanner-ios"
+            }
+          },
+          {
+            "text": " 以 3D 擷取房間與物件，並將掃描匯出為 STL。打印工作流程把相片或掃描轉換成已縮放、已修復的 STL，供 3D 打印使用。"
+          }
         ],
         "action": "查看打印工作流程"
       },
@@ -68,7 +91,9 @@
         "category": "GIS · 數碼孿生",
         "title": "Campus Atlas",
         "description": [
-          { "text": "在互動 3D 地理快照中探索香港科學園與香港中文大學的建築與地圖圖層。" }
+          {
+            "text": "在互動 3D 地理快照中探索香港科學園與香港中文大學的建築與地圖圖層。"
+          }
         ],
         "imageLabel": "中大數碼孿生渲染",
         "action": "開啟 Campus Atlas"
@@ -77,7 +102,9 @@
         "category": "GIS · 3D 打印",
         "title": "香港觸覺地圖",
         "description": [
-          { "text": "把已製圖的街道、建築與開放空間轉化為可以觸摸探索的浮雕模型。" }
+          {
+            "text": "把已製圖的街道、建築與開放空間轉化為可以觸摸探索的浮雕模型。"
+          }
         ],
         "imageLabel": "觸覺 STL 渲染",
         "action": "查看觸覺地圖工具"
@@ -88,7 +115,10 @@
     "kicker": "03 / 可持續發展",
     "title": "以工程實踐可持續發展",
     "intro": "我們以聯合國可持續發展目標指引工作，邁向負責任的創新、共融的地方，以及更善用資源的製造。",
-    "introLink": { "label": "聯合國可持續發展目標", "href": "https://www.un.org/sustainabledevelopment" },
+    "introLink": {
+      "label": "聯合國可持續發展目標",
+      "href": "https://www.un.org/sustainabledevelopment"
+    },
     "goalAlt": "目標",
     "items": [
       {
@@ -108,7 +138,10 @@
       }
     ],
     "note": "本出版物內容未經聯合國批准，不代表聯合國或其官員或會員國的觀點。",
-    "noteLink": { "label": "聯合國標誌使用指引 (PDF)", "href": "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf" }
+    "noteLink": {
+      "label": "聯合國標誌使用指引 (PDF)",
+      "href": "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf"
+    }
   },
   "demo": {
     "book": "預約示範",

@@ -38,6 +38,8 @@ No API keys, database, backend service or pre-commit hooks are required.
 - GeoJSON export and responsive building directory.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
 - Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices, bus stops and canteens when those snapshots exist, and a note on the Pavilion of Harmony (合一亭) lookout.
+- Student hostels for all nine CUHK colleges, audited against each college's official website: mapped hostel buildings carry their official place counts when selected.
+- A [printing agent](/printing-agent) chat preview on the landing page: tell it which part of the CUHK campus to print on the Creality K1C in the University Library; scripted replies for now, with area picking, K1C resizing and printable STL delivery planned.
 
 ## Data provenance and limitations
 
@@ -45,7 +47,9 @@ The compact snapshots in `public/data` were retrieved from the OpenStreetMap map
 
 Buildings without a mapped OSM name in `public/data/cuhk.json` carry names from the Lands Department "Building" open-data dataset, matched by footprint with `scripts/supplement_cuhk_names.py`; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
-Famous campus landmarks that the building/water/road classification skips are appended to `public/data/cuhk.json` by `scripts/supplement_cuhk_landmarks.py` (run it after `prepare_campuses.py`; see [DATA-LICENSE.md](DATA-LICENSE.md)): the New Asia and United College water towers 君子塔 and 淑女塔 (rendered from their real Lands Department photogrammetric meshes in the Real appearance), the Gate of Wisdom 仲門 on the Beacon in front of the University Library, the Shaw College sign sculpture nicknamed Woman's Leg 女人腳, and the Sir Charles Kao statue 高錕銅像 by the Ho Sin-Hang Engineering Building podium.
+Famous campus landmarks that the building/water/road classification skips are appended to `public/data/cuhk.json` by `scripts/supplement_cuhk_landmarks.py` (run it after `prepare_campuses.py`; see [DATA-LICENSE.md](DATA-LICENSE.md)): the New Asia and United College water towers 君子塔 and 淑女塔 (rendered from their real Lands Department photogrammetric meshes in the Real appearance), the Gate of Wisdom 仲門 on the Beacon in front of the University Library, the Shaw College sign sculpture nicknamed Woman's Leg 女人腳, the Sir Charles Kao statue 高錕銅像 by the Ho Sin-Hang Engineering Building podium, and the New Asia Concourse 圓形廣場 amphitheatre, mapped as a low plaza platform from its OpenStreetMap square polygon.
+
+Student hostels for the nine CUHK colleges are audited in `public/data/cuhk-hostels.json` by `scripts/scrape_cuhk_hostels.py` from the colleges' official hostel pages (hostel names, place counts and source page per college; each scrape re-verifies the pages). `scripts/supplement_cuhk_hostels.py` applies the audit to `public/data/cuhk.json`: the C.W. Chu College premises are a dormitory, and mapped hostel buildings carry their official place counts as location notes shown in the building panel. The Wu Yee Sun East/West hostel blocks and Morningside's Tower Block are not separately mapped in OpenStreetMap (Morningside's Maurice R. Greenberg Building is mapped), so their college features carry a hostel locationNote instead; 如日坊 House of Sunny Living and Shaw College's Wen Lan Tang 文瀾堂 are non-hostel college facilities buildings. See [DATA-LICENSE.md](DATA-LICENSE.md).
 
 `public/data/cuhk-indoor.json` is a snapshot of the CUHK Library indoor floor plans (per-floor rooms, gates and places for ten CUHK indoor venues), scraped by `scripts/scrape_cuhk_indoor.py` from the Mapxus-powered library viewer. Indoor geometry and labels are © Mapxus / The Chinese University of Hong Kong; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
@@ -68,7 +72,7 @@ CUHK and HKSTP canteens, restaurants, cafés and other food places (`public/data
 
 The braille dictionary (`public/data/braille-dictionary.json`) is a standalone resource for New Asia College building names and shared campus terms; the app does not load it. It maps English labels to Traditional Chinese and uncontracted UEB braille. Run `node scripts/build_braille_dictionary.mjs` to regenerate it; `scripts/braille-dictionary.test.mjs` compares the entries, rule descriptions and audit metadata against the generated values. Braille transcribes the English label, not the Traditional Chinese name, which is provided for visual reference. Building names come from the OpenStreetMap snapshot under the ODbL attribution above.
 
-When CUHK labels change, refresh the bundled print webfont with FontTools: download [Noto Sans TC 2.004](https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/Variable/TTF/Subset/NotoSansTC-VF.ttf) and run `python scripts/prepare_na_print_font.py NotoSansTC-VF.ttf`. The subset retains existing glyphs and adds the characters used by the CUHK building names and print sheet, so the PDF does not depend on installed Chinese fonts for those labels.
+When CUHK labels change, refresh the bundled Chinese webfont with FontTools: download [Noto Sans TC 2.004](https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/Variable/TTF/Subset/NotoSansTC-VF.ttf) and run `python scripts/prepare_na_print_font.py NotoSansTC-VF.ttf`. The subset retains existing glyphs and adds the characters used by the CUHK building names and print sheet, so those labels render in the map details card and the PDF without installed Chinese fonts.
 
 Unit tests (Node.js 22.18+): `node --test scripts/*.test.mjs`.
 
