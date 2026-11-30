@@ -94,7 +94,7 @@ export default function NaCollegePrint({ campus, onClose }: {
   const areaFeatures = campus.features.filter(feature =>
     feature.kind !== "building" && feature.points.some(([x, z]) => inNaArea(area, x, z)));
   const nearbyBuildings = campus.features.filter(feature =>
-    feature.kind === "building" && feature.points.some(([x, z]) => inNaArea(area, x, z)));
+    feature.kind === "building" && feature.category !== "plaza" && feature.points.some(([x, z]) => inNaArea(area, x, z)));
   const areaDevices = devices.filter(device => contains(device.lat, device.lon));
   const areaStops = stops.filter(stop => contains(stop.lat, stop.lon));
   const usedDeviceKinds = [...new Set(areaDevices.flatMap(({ kind }) => kind && Object.hasOwn(deviceMeta, kind) ? [kind] : []))];

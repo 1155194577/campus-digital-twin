@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { cuhkBuildingRegion } from "../lib/cuhk-regions.ts";
+import { naCollegeArea } from "../lib/na-college-map.ts";
 
 const campus = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url), "utf8"));
 const byId = new Map(campus.features.map(feature => [feature.id, feature]));
@@ -56,4 +57,23 @@ test("the artwork landmarks sit in their campus regions", () => {
   assert.equal(cuhkBuildingRegion(byId.get("way/1072300298")), "non-college");
   assert.equal(cuhkBuildingRegion(byId.get("node/1716392602")), "shaw");
   assert.equal(cuhkBuildingRegion(byId.get("landmark/charles-kao-statue")), "non-college");
+});
+
+test("the New Asia Concourse 圓形廣場 is mapped as a low plaza platform", () => {
+  const plaza = byId.get("way/230182600");
+  assert.ok(plaza, "plaza missing");
+  assert.equal(plaza.kind, "building");
+  assert.equal(plaza.name, "New Asia Concourse");
+  assert.equal(plaza.localName, "圓形廣場");
+  assert.equal(plaza.category, "plaza");
+  assert.equal(plaza.height, 2);
+  assert.ok(plaza.points.length >= 20, `only ${plaza.points.length} ring points`);
+  assert.equal(cuhkBuildingRegion(plaza), "new-asia");
+});
+
+test("the plaza stays out of the NA tactile sheet building list", () => {
+  const area = naCollegeArea(campus);
+  assert.ok(area);
+  assert.equal(area.buildings.length, 14);
+  assert.ok(!area.buildings.some(b => b.feature.id === "way/230182600"));
 });
