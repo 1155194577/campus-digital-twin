@@ -53,6 +53,8 @@ The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) is a s
 
 CUHK and HKSTP bus stops and interchanges (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) come from the same OpenStreetMap snapshot areas, extracted by `scripts/scrape_bus_stops.py` with the ODbL attribution above. They include mapped routes, operators and stop facilities, not live arrival data.
 
+The braille dictionary (`public/data/braille-dictionary.json`) is a standalone resource for New Asia College building names and shared campus terms; the app does not load it. It maps English labels to Traditional Chinese and uncontracted UEB braille. Run `node scripts/build_braille_dictionary.mjs` to regenerate it; `scripts/braille-dictionary.test.mjs` compares the entries, rule descriptions and audit metadata against the generated values. Braille transcribes the English label, not the Traditional Chinese name, which is provided for visual reference. Building names come from the OpenStreetMap snapshot under the ODbL attribution above.
+
 Unit tests (Node.js 22.18+): `node --test scripts/*.test.mjs`.
 
 To refresh snapshots, download the XML extracts, then run:
