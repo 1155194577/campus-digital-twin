@@ -841,10 +841,10 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
   return <>
     <div className="scene-canvas" ref={container}/>
     {marker&&<button key={marker.id} ref={transitMarker} hidden className="map-place-marker" aria-pressed={selected?.id===marker.id} onClick={()=>onSelect(marker)}><TrainFront size={12}/>{marker.kind==="exit"?`Exit ${marker.exit}`:marker.name}</button>}
+    {stops?.map(stop=><button key={stop.id} ref={node=>{if(node)stopButtons.current.set(stop.id,node);else stopButtons.current.delete(stop.id);}} hidden className="bus-stop-marker" style={stop.kind==="station"?{background:"#1d4f8f"}:undefined} aria-pressed={selectedStop?.id===stop.id} title={stopLabel(stop)} aria-label={stopLabel(stop)} onClick={()=>onSelectStop?.(stop)}><BusFront size={11}/></button>)}
     {devices&&devices.length>0&&devices.map(device=>{
       const Icon=deviceIcons[device.kind];
       return <button key={device.id} ref={node=>{ if(node)deviceButtons.current.set(device.id,node); else deviceButtons.current.delete(device.id); }} hidden className="accessibility-marker" style={{background:accessibilityKinds[device.kind].color}} aria-pressed={selectedDevice?.id===device.id} aria-label={deviceLabel(device)} title={deviceLabel(device)} onClick={()=>onSelectDevice?.(device)}><Icon size={12} aria-hidden/></button>;
     })}
-    {stops?.map(stop=><button key={stop.id} ref={node=>{if(node)stopButtons.current.set(stop.id,node);else stopButtons.current.delete(stop.id);}} hidden className="bus-stop-marker" style={stop.kind==="station"?{background:"#1d4f8f"}:undefined} aria-pressed={selectedStop?.id===stop.id} title={stopLabel(stop)} aria-label={stopLabel(stop)} onClick={()=>onSelectStop?.(stop)}><BusFront size={11}/></button>)}
   </>;
 }
