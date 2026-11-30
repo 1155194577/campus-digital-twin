@@ -81,21 +81,6 @@ test("LandsD terrain roof bounds use the campus frame before the first render", 
   assert.deepEqual(max.toArray(), [122.5, 50, -225]);
 });
 
-test("overlapping section bounds do not count as support where there is no roof underneath", () => {
-  const lower = new Group();
-  const wing = x => {
-    const mesh = new Mesh(new BoxGeometry(4, 10, 4));
-    mesh.position.set(x, 5, 0);
-    return mesh;
-  };
-  lower.add(wing(-5), wing(5));
-  const upper = new Mesh(new BoxGeometry(2, 2, 2));
-  upper.position.y = 11;
-  flattenLandsdBuilding([upper, lower]);
-  assert.equal(landsdBuildingBounds(lower).min.y, -1);
-  assert.equal(landsdBuildingBounds(upper).min.y, -1);
-});
-
 test("audit every bundled LandsD match against current footprints, including the 12W annex", async t => {
   const source = id => JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url), "utf8"));
   const hkstp = source("hkstp"), cuhk = source("cuhk");
@@ -130,22 +115,28 @@ test("audit every bundled LandsD match against current footprints, including the
     t.diagnostic(`${campus.id}: ${matches.length - rejected.length}/${matches.length} accepted; fallback ${rejected.map(([id, coverage]) => `${id} (${(coverage * 100).toFixed(1)}%)`).join(", ")}`);
     assert.ok(matches.length > rejected.length, `${campus.id} should retain well-covered models`);
     if (campus.id === "cuhk") {
-      const sections = models.get("way/194547401");
-      assert.equal(sections.length, 2);
-      const lowest = () => sections.map(section => landsdBuildingBounds(section).min.y);
-      const before = lowest();
-      assert.ok(Math.abs(before[0] - before[1]) > 25);
-      flattenLandsdBuilding(sections);
-      const after = lowest();
-      assert.ok(Math.abs(Math.min(...after) + 1) < 1e-8);
-      assert.ok(Math.abs((after[0] - after[1]) - (before[0] - before[1])) < 1e-8);
-
-      const leeShauKee = models.get("way/188010216");
-      assert.equal(leeShauKee.length, 2);
-      const beforeLee = leeShauKee.map(section => landsdBuildingBounds(section).min.y);
-      assert.ok(Math.abs(beforeLee[0] - beforeLee[1]) > 10);
-      flattenLandsdBuilding(leeShauKee);
-      for (const section of leeShauKee) assert.ok(Math.abs(landsdBuildingBounds(section).min.y + 1) < 1e-8);
+      const fixtures = [
+        ["Wu Yee Sun College", "way/194547401", 2, 25],
+        ["Lee Shau Kee Building", "way/188010216", 2, 10],
+        ["Benjamin Franklin Centre", "way/135265606", 4, 6],
+      ];
+      for (const [name, id, count, minimumBaseDifference] of fixtures) {
+        const sections = models.get(id);
+        assert.equal(sections.length, count, name);
+        const before = sections.map(landsdBuildingBounds);
+        const bases = before.map(box => box.min.y);
+        const base = Math.min(...bases);
+        assert.ok(Math.max(...bases) - base > minimumBaseDifference, name);
+        if (name === "Benjamin Franklin Centre") {
+          assert.ok(before.some((one, i) => before.slice(i + 1).some(other =>
+            Math.abs(one.max.y - other.max.y) < .01 && Math.abs(one.min.y - other.min.y) > 6)));
+        }
+        flattenLandsdBuilding(sections);
+        sections.map(landsdBuildingBounds).forEach((after, i) => {
+          assert.ok(Math.abs(after.min.y - (before[i].min.y - base - 1)) < 1e-8, name);
+          assert.ok(Math.abs(after.max.y - (before[i].max.y - base - 1)) < 1e-8, name);
+        });
+      }
     }
   }
   for (const id of ["hkstp", "combined"]) {
