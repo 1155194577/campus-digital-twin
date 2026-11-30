@@ -78,7 +78,7 @@ export default function PrintingAgentPage() {
       if (!terrain) setTerrain(grid);
       await new Promise(resolve => setTimeout(resolve, 30));
       const filename = `cuhk-${request.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${targetSize}mm.stl`;
-      const model = buildCampusSTL(campus, request.bounds, { targetSize, terrain: grid, filename });
+      const model = await buildCampusSTL(campus, request.bounds, { targetSize, terrain: grid, filename });
       const url = URL.createObjectURL(new Blob([model.data.buffer as ArrayBuffer], { type: "model/stl" }));
       const { stats, notes } = model;
       setMessages(current => [...current, {

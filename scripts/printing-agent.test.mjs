@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildCampusSTL, printerBed } from "../lib/campus-stl.ts";
-import { helpReply, printerLine, resolveRequest } from "../lib/printing-agent.ts";
+import { decodeCampusTerrain } from "../lib/campus-terrain.ts";
+import { collegeAliases, helpReply, printerLine, resolveRequest } from "../lib/printing-agent.ts";
 
 const root = new URL("..", import.meta.url);
 const en = JSON.parse(readFileSync(new URL("app/i18n/en.json", root), "utf8"));
@@ -86,8 +87,65 @@ function readTriangleCount(data) {
   return new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(80, true);
 }
 
-test("buildCampusSTL produces a solid, bed-sized binary STL from campus features", () => {
-  const model = buildCampusSTL(synthetic, { minX: -60, minZ: -60, maxX: 70, maxZ: 70 }, { targetSize: 120 });
+function assertPrintable({ data, stats }) {
+  assert.equal(data.byteLength, 84 + 50 * stats.triangles);
+  assert.equal(readTriangleCount(data), stats.triangles);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const edges = new Map();
+  const neighbors = Array.from({ length: stats.triangles }, () => []);
+  let volume = 0;
+  const cross = ([a, b, c], [x, y, z]) => [b * z - c * y, c * x - a * z, a * y - b * x];
+  const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
+
+  for (let face = 0; face < stats.triangles; face++) {
+    const offset = 84 + face * 50;
+    const points = Array.from({ length: 3 }, (_, vertex) => Array.from({ length: 3 }, (_, axis) => {
+      const value = view.getFloat32(offset + 12 + 12 * vertex + 4 * axis, true);
+      assert.ok(Number.isFinite(value));
+      min[axis] = Math.min(min[axis], value);
+      max[axis] = Math.max(max[axis], value);
+      return value;
+    }));
+    const [a, b, c] = points;
+    assert.ok(cross(b.map((x, i) => x - a[i]), c.map((x, i) => x - a[i])).some(n => n !== 0), "zero-area STL triangle");
+    volume += dot(a, cross(b, c)) / 6;
+    for (let i = 0; i < 3; i++) {
+      const start = points[i].join(","), end = points[(i + 1) % 3].join(",");
+      const key = [start, end].sort().join(";");
+      const edge = edges.get(key);
+      if (edge) {
+        assert.ok(!edge.closed && edge.start === end, "non-manifold or inconsistently wound STL edge");
+        edge.closed = true;
+        neighbors[face].push(edge.face);
+        neighbors[edge.face].push(face);
+      } else {
+        edges.set(key, { start, face, closed: false });
+      }
+    }
+  }
+  assert.ok([...edges.values()].every(edge => edge.closed), "open STL edges");
+  assert.ok(volume > 0, "STL must enclose positive volume");
+  const connected = new Set([0]);
+  const pending = [0];
+  while (pending.length) {
+    for (const neighbor of neighbors[pending.pop()]) {
+      if (connected.has(neighbor)) continue;
+      connected.add(neighbor);
+      pending.push(neighbor);
+    }
+  }
+  assert.equal(connected.size, stats.triangles, "STL should be a single fused shell");
+  assert.deepEqual(min, [0, 0, 0], "STL must be positioned with its base on Z=0");
+  const dimensions = max.map((value, axis) => value - min[axis]);
+  for (const [axis, bedSize] of [printerBed.width, printerBed.depth, printerBed.height].entries()) {
+    assert.ok(dimensions[axis] <= bedSize);
+    assert.ok(Math.abs(dimensions[axis] - [stats.width, stats.depth, stats.height][axis]) < 0.0001, "reported size must match STL");
+  }
+}
+
+test("buildCampusSTL produces a solid, bed-sized binary STL from campus features", async () => {
+  const model = await buildCampusSTL(synthetic, { minX: -60, minZ: -60, maxX: 70, maxZ: 70 }, { targetSize: 120 });
   assert.ok(model.stats.triangles >= 36, `${model.stats.triangles} triangles`);
   assert.equal(model.stats.buildings, 2);
   assert.equal(model.stats.skipped, 0);
@@ -97,20 +155,22 @@ test("buildCampusSTL produces a solid, bed-sized binary STL from campus features
   assert.equal(model.data.byteLength, 84 + 50 * model.stats.triangles);
   assert.equal(readTriangleCount(model.data), model.stats.triangles);
   assert.ok(model.notes.every(note => typeof note === "string"));
+  assertPrintable(model);
 });
 
-test("buildCampusSTL follows terrain heights when a grid is provided", () => {
+test("buildCampusSTL follows terrain heights when a grid is provided", async () => {
   const columns = Math.ceil(synthetic.width / 5) + 1, rows = Math.ceil(synthetic.depth / 5) + 1;
   const heights = new Float32Array(columns * rows).fill(0);
   heights[33 * columns + 33] = 30;
   const terrain = { width: synthetic.width, depth: synthetic.depth, columns, rows, heights, cellSize: 5 };
-  const flat = buildCampusSTL(synthetic, { minX: -60, minZ: -60, maxX: 70, maxZ: 70 }, { targetSize: 120 });
-  const raised = buildCampusSTL(synthetic, { minX: -60, minZ: -60, maxX: 70, maxZ: 70 }, { targetSize: 120, terrain });
+  const flat = await buildCampusSTL(synthetic, { minX: -60, minZ: -60, maxX: 70, maxZ: 70 }, { targetSize: 120 });
+  const raised = await buildCampusSTL(synthetic, { minX: -60, minZ: -60, maxX: 70, maxZ: 70 }, { targetSize: 120, terrain });
   assert.ok(raised.stats.height > flat.stats.height, `${raised.stats.height} vs ${flat.stats.height}`);
   assert.match(raised.notes.join(" "), /terrain model/);
+  assertPrintable(raised);
 });
 
-test("tiny structures below the printable floor are skipped and reported", () => {
+test("tiny structures below the printable floor are skipped and reported", async () => {
   const tiny = {
     ...synthetic,
     features: [
@@ -118,11 +178,33 @@ test("tiny structures below the printable floor are skipped and reported", () =>
       { id: "way/4", kind: "building", name: "Pillar", points: [[5, 5], [7, 5], [7, 7], [5, 7]], height: 3, heightEstimated: true, category: "yes" },
     ],
   };
-  const model = buildCampusSTL(tiny, { minX: -60, minZ: -60, maxX: 70, maxZ: 70 }, { targetSize: 80 });
+  const model = await buildCampusSTL(tiny, { minX: -60, minZ: -60, maxX: 70, maxZ: 70 }, { targetSize: 80 });
   assert.ok(model.stats.skipped >= 1, JSON.stringify(model.stats));
   assert.match(model.notes.join(" "), /printable-detail floor/);
 });
 
-test("an empty selection fails with an actionable message", () => {
-  assert.throws(() => buildCampusSTL(synthetic, { minX: 0, minZ: 0, maxX: 1, maxZ: 1 }, { targetSize: 100 }), /No buildings large enough/);
+test("an empty selection fails with an actionable message", async () => {
+  await assert.rejects(() => buildCampusSTL(synthetic, { minX: 0, minZ: 0, maxX: 1, maxZ: 1 }, { targetSize: 100 }), /No buildings large enough/);
+});
+
+test("real CUHK selections generate closed and consistently wound terrain-and-building STLs", async t => {
+  const bytes = readFileSync(new URL("public/data/cuhk-terrain.bin", root));
+  const terrain = {
+    ...decodeCampusTerrain(cuhk.width, cuhk.depth, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+    cellSize: 5,
+  };
+  const prompts = [...Object.values(collegeAliases).map(([alias]) => alias), "University Station", "Wu Ho Man Yuen Building"];
+  for (const prompt of prompts) {
+    for (const targetSize of [80, 120, 160]) {
+      await t.test(`${prompt} at ${targetSize} mm`, async () => {
+        const { bounds } = resolveRequest(prompt, cuhk);
+        const model = await buildCampusSTL(cuhk, bounds, { targetSize, terrain });
+        assert.ok(model.stats.buildings > 0);
+        assertPrintable(model);
+        if (prompt === "University Station" && targetSize === 120) {
+          assert.match(model.notes.join(" "), /simplified building outlines/);
+        }
+      });
+    }
+  }
 });
