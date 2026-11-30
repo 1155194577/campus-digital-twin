@@ -107,6 +107,66 @@ test("neighbourhood modifiers before or after a building use a 150 m margin", ()
   assert.equal(resolveRequest("Print nearby buildings", cuhk), null);
 });
 
+test("negated place names cannot displace an affirmative neighbourhood target", () => {
+  const libraryArea = resolveRequest("area around University Library", cuhk);
+  assert.equal(libraryArea?.label, "University Library");
+  for (const prompt of [
+    "Instead of Wu Ho Man Yuen Building, print the area around University Library",
+    "Print the area around University Library rather than Wu Ho Man Yuen Building",
+    "Not MTR University Station but the area around University Library",
+    "除了 Wu Ho Man Yuen Building 以外，印大學圖書館附近一帶",
+    "不要 Wu Ho Man Yuen Building 而是大學圖書館周邊建築",
+  ]) {
+    assert.deepEqual(resolveRequest(prompt, cuhk), libraryArea, prompt);
+  }
+  assert.equal(resolveRequest("Do not print Wu Ho Man Yuen Building", cuhk), null);
+});
+
+test("negated neighbourhood wording leaves the ordinary building bounds unchanged", () => {
+  const library = resolveRequest("University Library", cuhk);
+  assert.equal(library?.summary, "building and its immediate surroundings");
+  for (const prompt of [
+    "Print University Library, not the wider surrounding area",
+    "Print University Library rather than the nearby buildings",
+    "Rather than the nearby buildings, print University Library",
+    "印大學圖書館，不要附近一帶",
+  ]) {
+    assert.deepEqual(resolveRequest(prompt, cuhk), library, prompt);
+  }
+});
+
+test("negation covers a building name containing a comma and a college alias", () => {
+  assert.equal(resolveRequest("Do not print North Block, Lee Woo Sing College", cuhk), null);
+});
+
+test("model of in a negated print request does not start a new clause", () => {
+  assert.equal(resolveRequest("Do not print a model of University Library", cuhk), null);
+});
+
+test("3D print in a negated request does not start a new clause", () => {
+  assert.equal(resolveRequest("Do not 3D print University Library", cuhk), null);
+});
+
+test("a new print clause after punctuation or contrast ends a prohibition", () => {
+  const area = resolveRequest("Print the area around University Library", cuhk);
+  for (const separator of [", ", ". Please ", " but "]) {
+    const prompt = `Do not print Shaw College${separator}print the area around University Library`;
+    assert.deepEqual(resolveRequest(prompt, cuhk), area, prompt);
+  }
+});
+
+test("a positive print command ends a preceding exclusion without punctuation", () => {
+  const area = resolveRequest("Print the area around University Library", cuhk);
+  assert.equal(area?.summary, "area within 150 m of the building");
+  assert.deepEqual(resolveRequest("Instead of Shaw College print the area around University Library", cuhk), area);
+});
+
+test("not only but also is affirmative and keeps the neighbourhood modifier", () => {
+  const area = resolveRequest("Print the area around University Library", cuhk);
+  assert.equal(area?.summary, "area within 150 m of the building");
+  assert.deepEqual(resolveRequest("Print not only University Library but also the surrounding area", cuhk), area);
+});
+
 test("short English names and punctuated college spellings select the full college", () => {
   for (const [prompt, canonical] of [
     ["Print New Asia", "New Asia College"],
