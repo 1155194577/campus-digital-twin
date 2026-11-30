@@ -57,7 +57,8 @@ LANDMARK_NODES = {
 MANUAL_LANDMARKS = (
     {"id": "landmark/charles-kao-statue", "name": "Sir Charles Kao Statue",
      "localName": "高錕銅像", "lat": 22.417617, "lon": 114.207354,
-     "category": "artwork", "height": 4, "radius": 1.5},
+     "category": "artwork", "height": 4, "radius": 1.5,
+     "locationNote": "Approximate location on the Ho Sin-Hang Engineering Building podium."},
 )
 
 
@@ -77,9 +78,9 @@ def osm_tags(element):
     return {tag.attrib["k"]: tag.attrib["v"] for tag in element.findall("tag")}
 
 
-def build_feature(feature_id, tags, points, lat, lon, overrides):
+def build_feature(feature_id, tags, points, lat, lon, overrides, *, synthetic_footprint=False):
     area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:]))) / 2
-    return dict(
+    feature = dict(
         id=feature_id,
         kind="building",
         name=overrides.get("name", tags.get("name:en") or tags.get("name") or ""),
@@ -93,6 +94,11 @@ def build_feature(feature_id, tags, points, lat, lon, overrides):
         lat=round(lat, 6),
         lon=round(lon, 6),
     )
+    if synthetic_footprint:
+        feature["syntheticFootprint"] = True
+    if "locationNote" in overrides:
+        feature["locationNote"] = overrides["locationNote"]
+    return feature
 
 
 def square_points(lat, lon, center, radius):
@@ -139,10 +145,10 @@ def main():
         tags = osm_tags(node)
         lat, lon = float(node.attrib["lat"]), float(node.attrib["lon"])
         points = square_points(lat, lon, center, overrides["radius"])
-        added.append(build_feature(f"node/{node_id}", tags, points, lat, lon, overrides))
+        added.append(build_feature(f"node/{node_id}", tags, points, lat, lon, overrides, synthetic_footprint=True))
     for entry in MANUAL_LANDMARKS:
         points = square_points(entry["lat"], entry["lon"], center, entry["radius"])
-        added.append(build_feature(entry["id"], {}, points, entry["lat"], entry["lon"], entry))
+        added.append(build_feature(entry["id"], {}, points, entry["lat"], entry["lon"], entry, synthetic_footprint=True))
     features.extend(added)
     campus["features"] = features
     path.write_text(json.dumps(campus, ensure_ascii=False, separators=(",", ":")))

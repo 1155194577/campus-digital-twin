@@ -17,7 +17,7 @@ import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/comb
 import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { buildWalkingGraph, distance, findWalkingRoute, formatEndpoint, parseEndpoint } from "@/lib/walking-route";
-import { campusAttributions, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
+import { campusGeoJson, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
 import RoutePlanner, { type EndpointSlot } from "./route-planner";
 import NaCollegePrint from "./na-college-print";
 import CourseTimetable from "./course-timetable";
@@ -316,7 +316,7 @@ export default function CampusApp() {
   const modelName=modelFiles.length>1?`${modelFiles.length} parts`:modelFiles[0]?.name;
   const exportData=()=>{
     if(!campus)return;
-    const file=new Blob([JSON.stringify({type:"FeatureCollection",attribution:campusAttributions(campus.features).join(" "),snapshot:campus.fetchedAt,features:campus.features.map(f=>({type:"Feature",id:f.id,properties:{name:f.name,nameSource:f.nameSource,kind:f.kind,height:f.height,heightEstimated:f.heightEstimated},geometry:{type:f.kind==="road"?"LineString":"Polygon",coordinates:f.kind==="road"?f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320]):[f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320])]}}))})],{type:"application/geo+json"});
+    const file=new Blob([JSON.stringify(campusGeoJson(campus))],{type:"application/geo+json"});
     const url=URL.createObjectURL(file);const link=document.createElement("a");link.href=url;link.download=`${campus.id}-campus.geojson`;link.click();URL.revokeObjectURL(url);
   };
   const exportTactileArea=()=>{
@@ -464,7 +464,7 @@ export default function CampusApp() {
                 <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus building</button>
                 {isCuhk&&!showTimetable&&<button className="osm-link" type="button" onClick={()=>{setTimetableOpen(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#cuhk-timetable input")?.focus());}}>View building courses<ChevronRight size={12}/></button>}
                 {selected.id==="landmark/charles-kao-statue"?<>
-                  <p className="height-note">Approximate location on the Ho Sin-Hang Engineering Building podium.</p>
+                  {selected.locationNote&&<p className="height-note">{selected.locationNote}</p>}
                   <a className="osm-link" href={charlesKaoStatueSource} target="_blank" rel="noreferrer">About the statue (CUHK)<ArrowUpRight size={12}/></a>
                 </>:<a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
               </>}
