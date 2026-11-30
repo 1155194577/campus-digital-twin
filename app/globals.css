@@ -107,6 +107,11 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
 .bus-stop-marker[hidden]{display:none}
 .bus-stop-marker[aria-pressed=true]{outline:2px solid #2759b0;outline-offset:1px}
 .bus-stop-marker:hover{filter:brightness(1.12)}
+.bus-card{--bus-card-top:76px;top:var(--bus-card-top);max-height:calc(100% - var(--bus-card-top) - 12px);overflow-y:auto;overscroll-behavior-y:contain}
+.bus-card .feature-facts{display:grid;gap:7px}
+.bus-card .feature-facts>div{display:grid;grid-template-columns:5rem minmax(0,1fr);align-items:baseline;gap:8px}
+.bus-card .feature-facts span{font-size:10px}
+.bus-card .feature-facts strong{font-size:12px;margin:0;overflow-wrap:anywhere}
 .viewer:has(.print-comparison){container-type:inline-size}
 .campus-map-view{position:absolute;inset:0}
 .print-comparison{position:absolute;inset:0;overflow:auto;display:grid;grid-template-rows:auto minmax(160px,1fr) auto;gap:16px;padding:20px;background:#f6f8f5}

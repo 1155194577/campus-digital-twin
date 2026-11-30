@@ -485,7 +485,7 @@ export default function CampusApp() {
               {selectedStop.localName&&selectedStop.localName!==selectedStop.name&&<p className="local-name">{selectedStop.localName}</p>}
               {stopFacts(selectedStop).length>0&&<div className="feature-facts">{stopFacts(selectedStop).map(([term,definition])=><div key={term}><span>{term}</span><strong>{definition}</strong></div>)}</div>}
               <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus stop</button>
-              <a className="osm-link" href={`https://www.openstreetmap.org/${selectedStop.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
+              {/^(node|way|relation)\//.test(selectedStop.id)&&<a className="osm-link" href={`https://www.openstreetmap.org/${selectedStop.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
             </article>}
             </div>
           </div>
