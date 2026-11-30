@@ -22,6 +22,22 @@ function toWgs84(center: Point, [x, z]: Point): Point {
   return [center[1] + x / (111320 * Math.cos(center[0] * Math.PI / 180)), center[0] - z / 111320];
 }
 
+export function campusGeoJson(campus: Campus) {
+  const features = campus.features.map((feature): GeoFeature => {
+    const { name, nameSource, kind, height, heightEstimated, syntheticFootprint, locationNote } = feature;
+    const coordinates = feature.points.map(point => toWgs84(campus.center, point));
+    return {
+      type: "Feature", id: feature.id,
+      properties: { name, nameSource, kind, height, heightEstimated, syntheticFootprint, locationNote },
+      geometry: kind === "road" ? { type: "LineString", coordinates } : { type: "Polygon", coordinates: [coordinates] },
+    };
+  });
+  return {
+    type: "FeatureCollection", attribution: campusAttributions(campus.features).join(" "),
+    snapshot: campus.fetchedAt, features,
+  };
+}
+
 export function tactileArea(center: Point, points: Point[]): Area | null {
   if (!points.length) return null;
   const padding = 35;
@@ -105,7 +121,11 @@ function boundedFeature(feature: Feature, center: Point, bounds: Bounds): GeoFea
   }
   return {
     type: "Feature", id: feature.id, geometry,
-    properties: { kind: feature.kind, name: feature.name, nameSource: feature.nameSource, category: feature.category, crossing: feature.crossing, tactilePaving: feature.tactilePaving },
+    properties: {
+      kind: feature.kind, name: feature.name, nameSource: feature.nameSource, category: feature.category,
+      crossing: feature.crossing, tactilePaving: feature.tactilePaving,
+      syntheticFootprint: feature.syntheticFootprint, locationNote: feature.locationNote,
+    },
   };
 }
 

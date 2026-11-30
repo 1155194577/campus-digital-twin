@@ -26,6 +26,7 @@ DOWNLOAD = "https://download.map.gov.hk/api/3d-zip/GLTF"
 PROJECT = Transformer.from_crs(2326, 4326, always_xy=True).transform
 WIDTH, DEPTH, LAT, LON = campus_frame("combined")
 X_SCALE = METRES_PER_DEGREE * math.cos(math.radians(LAT))
+LANDMARK_IDS = {"way/134408692", "way/135193162"}
 
 
 def range_bytes(url, interval):
@@ -170,7 +171,7 @@ def pack(path, buildings):
         for image in gltf.get("images", []):
             source = files.get(image.pop("uri"))
             with Image.open(BytesIO(source)) if source else Image.new("RGB", (1, 1), "#c4c4c4") as original:
-                original.thumbnail((512, 512) if area > 700 else (256, 256))
+                original.thumbnail((512, 512) if area > 700 or feature in LANDMARK_IDS else (256, 256))
                 data = BytesIO()
                 original.convert("RGB").save(data, "JPEG", quality=74, optimize=True)
             payload = data.getvalue()
@@ -228,12 +229,12 @@ if __name__ == "__main__":
     with ThreadPoolExecutor(8) as pool:
         matches = list(candidates(pool.map(building_index, sheets)))
         print(f"Found {len(matches)} candidate buildings", flush=True)
-        for candidate in sorted(matches, key=lambda match: -match[-1]):
+        for candidate in sorted(matches, key=lambda match: (match[3] not in LANDMARK_IDS, -match[-1])):
             _, name, entries, feature, _ = candidate
             _, z = campus_point(800000 + int(name[1:6]), 800000 + int(name[6:11]))
             tile = "hkstp" if feature in hkstp_ids else "cuhk-south" if z > 0 else "cuhk-north"
             size = sum(entry.compress_size for entry in entries)
-            if bytes_used[tile] + size > 6_000_000 or size > 900_000:
+            if feature not in LANDMARK_IDS and (bytes_used[tile] + size > 6_500_000 or size > 900_000):
                 continue
             selected[tile].append(candidate)
             bytes_used[tile] += size
