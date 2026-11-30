@@ -9,9 +9,9 @@ Portal (dataset landsd_rcd_1637211194312_35158, served as a WFS feature type
 csdi:Building) for the campus bounds and copies the official BuildingNameEN /
 BuildingNameTC values into buildings that are still unnamed. The OSM footprint's
 area centroid is matched against named CSDI building polygons, falling back to
-the stored point if the centroid is unavailable or has no match. A candidate
-polygon must have at least half the footprint's area; the smallest eligible
-polygon wins. Unmatched buildings are kept as they are.
+the stored point if the centroid is unavailable or has no match. A candidate's
+outer ring must have at least half the OSM outer ring's area; the eligible
+polygon with the smallest net area wins. Unmatched buildings are kept as they are.
 
 The dataset is published in EPSG:2326 but the WFS endpoint accepts a WGS 84
 bounding box in latitude, longitude order and returns EPSG:4326 GeoJSON, so no
@@ -94,10 +94,11 @@ def named_candidates(features):
             if not rings:
                 continue
             outer_area, *_ = ring_area_centroid(rings[0])
-            area = outer_area - sum(ring_area_centroid(hole)[0] for hole in rings[1:])
-            if area > 0:
+            net_area = outer_area - sum(ring_area_centroid(hole)[0] for hole in rings[1:])
+            if net_area > 0:
                 candidates.append({
-                    "area": area,
+                    "outer_area": outer_area,
+                    "net_area": net_area,
                     "name": name,
                     "localName": (properties.get("BuildingNameTC") or "").strip(),
                     "rings": rings,
@@ -114,8 +115,8 @@ def csdi_bounding_box(buildings):
 
 def match_name(lon, lat, candidates, min_area):
     hits = (candidate for candidate in candidates
-            if candidate["area"] >= min_area and point_in_polygon(lon, lat, candidate["rings"]))
-    return min(hits, key=lambda candidate: candidate["area"], default=None)
+            if candidate["outer_area"] >= min_area and point_in_polygon(lon, lat, candidate["rings"]))
+    return min(hits, key=lambda candidate: candidate["net_area"], default=None)
 
 
 def match_building_name(building, center, candidates):

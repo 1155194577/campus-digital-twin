@@ -41,3 +41,9 @@ test("the shared Cavaridge footprint does not inherit an individual house name",
   assert.equal(byId("way/751038757").nameSource, undefined);
   assert.equal(byId("way/751038752").name, "House 6");
 });
+
+test("the Yasumoto and Wu Ho Man Yuen podium keeps its shared name", () => {
+  const podium = byId("relation/2712284/201907997");
+  assert.equal(podium.name, "YASUMOTO INTERNATIONAL ACADEMIC PARK & WU HO MAN YUEN BUILDING");
+  assert.equal(podium.nameSource, "landsd");
+});
