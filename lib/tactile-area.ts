@@ -7,7 +7,16 @@ type Geometry =
   | { type: "Point"; coordinates: Point }
   | { type: "LineString"; coordinates: Point[] }
   | { type: "MultiLineString" | "Polygon"; coordinates: Point[][] };
-type GeoFeature = { type: "Feature"; id?: string; geometry: Geometry; properties: Record<string, unknown> };
+type NameProvenance = Pick<Feature, "nameSource">;
+type GeoFeature = { type: "Feature"; id?: string; geometry: Geometry; properties: Record<string, unknown> & NameProvenance };
+
+export function campusAttributions(features: readonly NameProvenance[]) {
+  const credits = ["© OpenStreetMap contributors (ODbL)"];
+  if (features.some(feature => feature.nameSource === "landsd")) {
+    credits.push('Supplemental building names: Lands Department "Building" dataset, CSDI Portal, Government of the Hong Kong SAR. © Government of the Hong Kong SAR and the relevant organisations. Source: https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637211194312_35158 Terms: https://portal.csdi.gov.hk/csdi-webpage/doc/TNC');
+  }
+  return credits;
+}
 
 function toWgs84(center: Point, [x, z]: Point): Point {
   return [center[1] + x / (111320 * Math.cos(center[0] * Math.PI / 180)), center[0] - z / 111320];
@@ -96,17 +105,17 @@ function boundedFeature(feature: Feature, center: Point, bounds: Bounds): GeoFea
   }
   return {
     type: "Feature", id: feature.id, geometry,
-    properties: { kind: feature.kind, name: feature.name, category: feature.category, crossing: feature.crossing, tactilePaving: feature.tactilePaving },
+    properties: { kind: feature.kind, name: feature.name, nameSource: feature.nameSource, category: feature.category, crossing: feature.crossing, tactilePaving: feature.tactilePaving },
   };
 }
 
 export function tactileGeoJson(campus: Campus, area: Area, endpoints: [Endpoint | null, Endpoint | null], route: WalkingRoute | null) {
   const features: GeoFeature[] = [];
-  const attribution = new Set(["© OpenStreetMap contributors (ODbL)"]);
   for (const feature of campus.features) {
     const bounded = boundedFeature(feature, campus.center, area.local);
     if (bounded) features.push(bounded);
   }
+  const attribution = new Set(campusAttributions(features.map(feature => feature.properties)));
   for (const points of campus.coastline ?? []) {
     const geometry = boundedLine(points, campus.center, area.local);
     if (geometry) features.push({ type: "Feature", geometry, properties: { kind: "coastline" } });

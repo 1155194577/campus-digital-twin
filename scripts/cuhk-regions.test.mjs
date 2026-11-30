@@ -26,8 +26,24 @@ test("college geography distinguishes similarly named buildings and central faci
 });
 
 test("unnamed buildings are assigned by footprint location only within college areas", () => {
-  const unnamed = byId("way/696387721");
+  const unnamed = byId("way/696387740");
   assert.equal(unnamed.name, "");
-  assert.equal(cuhkBuildingRegion(unnamed), "lee-woo-sing");
+  assert.equal(cuhkBuildingRegion(unnamed), "chung-chi");
   assert.equal(cuhkBuildingRegion(byId("way/519120430")), "non-college"); // University Station
+});
+
+test("the University Station footprint has its supplemented name", () => {
+  assert.equal(byId("way/519120430").name, "University Station");
+});
+
+test("the shared Cavaridge footprint does not inherit an individual house name", () => {
+  assert.equal(byId("way/751038757").name, "");
+  assert.equal(byId("way/751038757").nameSource, undefined);
+  assert.equal(byId("way/751038752").name, "House 6");
+});
+
+test("the Yasumoto and Wu Ho Man Yuen podium keeps its shared name", () => {
+  const podium = byId("relation/2712284/201907997");
+  assert.equal(podium.name, "YASUMOTO INTERNATIONAL ACADEMIC PARK & WU HO MAN YUEN BUILDING");
+  assert.equal(podium.nameSource, "landsd");
 });

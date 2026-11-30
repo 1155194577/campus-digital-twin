@@ -15,7 +15,7 @@ import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/comb
 import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { buildWalkingGraph, distance, findWalkingRoute, formatEndpoint, parseEndpoint } from "@/lib/walking-route";
-import { formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
+import { campusAttributions, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
 import RoutePlanner, { type EndpointSlot } from "./route-planner";
 import NaCollegePrint from "./na-college-print";
 import CourseTimetable from "./course-timetable";
@@ -278,7 +278,7 @@ export default function CampusApp() {
   const modelName=modelFiles.length>1?`${modelFiles.length} parts`:modelFiles[0]?.name;
   const exportData=()=>{
     if(!campus)return;
-    const file=new Blob([JSON.stringify({type:"FeatureCollection",attribution:"© OpenStreetMap contributors (ODbL)",snapshot:campus.fetchedAt,features:campus.features.map(f=>({type:"Feature",id:f.id,properties:{name:f.name,kind:f.kind,height:f.height,heightEstimated:f.heightEstimated},geometry:{type:f.kind==="road"?"LineString":"Polygon",coordinates:f.kind==="road"?f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320]):[f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320])]}}))})],{type:"application/geo+json"});
+    const file=new Blob([JSON.stringify({type:"FeatureCollection",attribution:campusAttributions(campus.features).join(" "),snapshot:campus.fetchedAt,features:campus.features.map(f=>({type:"Feature",id:f.id,properties:{name:f.name,nameSource:f.nameSource,kind:f.kind,height:f.height,heightEstimated:f.heightEstimated},geometry:{type:f.kind==="road"?"LineString":"Polygon",coordinates:f.kind==="road"?f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320]):[f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320])]}}))})],{type:"application/geo+json"});
     const url=URL.createObjectURL(file);const link=document.createElement("a");link.href=url;link.download=`${campus.id}-campus.geojson`;link.click();URL.revokeObjectURL(url);
   };
   const exportTactileArea=()=>{
