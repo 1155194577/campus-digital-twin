@@ -7,12 +7,12 @@ export const printerLine = "The Creality K1C in the CUHK Library has a 220 × 22
 
 export const collegeAliases: Record<Exclude<CuhkRegion, "non-college">, string[]> = {
   "chung-chi": ["Chung Chi College", "崇基學院", "崇基"],
-  "new-asia": ["New Asia College", "新亞書院", "新亞"],
+  "new-asia": ["New Asia College", "New Asia", "新亞書院", "新亞"],
   united: ["United College", "聯合書院", "聯合"],
   shaw: ["Shaw College", "逸夫書院", "逸夫"],
   morningside: ["Morningside College", "晨興書院", "晨興"],
   "sh-ho": ["S.H. Ho College", "善衡書院", "善衡"],
-  "cw-chu": ["CW Chu College", "敬文書院", "敬文"],
+  "cw-chu": ["CW Chu College", "C. W. Chu College", "敬文書院", "敬文"],
   "wu-yee-sun": ["Wu Yee Sun College", "伍宜孫書院", "伍宜孫"],
   "lee-woo-sing": ["Lee Woo Sing College", "和聲書院", "和聲"],
 };

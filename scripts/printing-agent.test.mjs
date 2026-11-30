@@ -95,6 +95,17 @@ test("neighbourhood modifiers before or after a building use a 150 m margin", ()
   }
 });
 
+test("short English names and punctuated college spellings select the full college", () => {
+  for (const [prompt, canonical] of [
+    ["Print New Asia", "New Asia College"],
+    ["C. W. Chu College", "CW Chu College"],
+  ]) {
+    const request = resolveRequest(prompt, cuhk);
+    assert.equal(request?.summary, "college region", prompt);
+    assert.deepEqual(request, resolveRequest(canonical, cuhk), prompt);
+  }
+});
+
 const synthetic = {
   id: "test",
   name: "Test",
