@@ -22,6 +22,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 SITE = "https://fypwys.web.app/"
 FIRESTORE = "https://firestore.googleapis.com/v1/projects/fypwys/databases/(default)/documents/facilities?pageSize=200&key="
@@ -40,7 +41,7 @@ def fetch(url: str, retries: int = 3) -> bytes:
         except Exception as error:  # noqa: BLE001 - retry any transport failure
             last_error = error
             time.sleep(2 * (attempt + 1))
-    raise RuntimeError(f"failed to fetch {url}: {last_error}")
+    raise RuntimeError(f"failed to fetch {urlsplit(url)._replace(query='', fragment='').geturl()}: {type(last_error).__name__}")
 
 
 def firestore_key() -> str:
@@ -100,7 +101,7 @@ def community_devices() -> list:
             "reportedAt": reported_at,
             "source": "access5yee",
         }
-        key = (name, device["lat"], device["lon"], kind, status)
+        key = (name, device["lat"], device["lon"], kind)
         previous = merged.get(key)
         if previous is None or reported_at > previous["reportedAt"]:
             merged[key] = device

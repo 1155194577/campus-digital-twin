@@ -77,7 +77,7 @@ export function deviceFacts(device: AccessibilityDevice) {
   if (device.status) facts.push(["Status", device.status === "working" ? "Reported working" : device.status === "broken" ? "Reported broken" : device.status]);
   if (device.note) facts.push(["Details", device.note]);
   if (device.reportedAt) facts.push(["Reported", device.reportedAt.slice(0, 10)]);
-  if (device.source) facts.push(["Source", "Access5yee 伍易上斜"]);
+  if (device.source === "access5yee") facts.push(["Source", "Access5yee 伍易上斜"]);
   if (device.tags.level) facts.push(["Levels", device.tags.level.replaceAll(";", ", ")]);
   const direction = device.kind === "escalator" ? escalatorDirection(device.tags) : undefined;
   if (direction) facts.push(["Direction", direction]);
@@ -85,6 +85,13 @@ export function deviceFacts(device: AccessibilityDevice) {
   if (device.tags.kerb) facts.push(["Kerb", device.tags.kerb]);
   if (device.tags.tactile_paving) facts.push(["Tactile paving", device.tags.tactile_paving]);
   return facts;
+}
+
+export function deviceAttribution(device: Pick<AccessibilityDevice, "id" | "source">) {
+  if (device.source === "access5yee") {
+    return { href: "https://fypwys.web.app/", note: "Unverified community report from Access5yee; verify on site before relying on it for access planning.", linkLabel: "View Access5yee" };
+  }
+  return { href: `https://www.openstreetmap.org/${device.id}`, note: "Mapped by OpenStreetMap contributors; verify on site before relying on it for access planning.", linkLabel: "View source feature" };
 }
 
 export function projectDevice(device: Pick<AccessibilityDevice, "lat" | "lon">, [lat, lon]: Point): Point {

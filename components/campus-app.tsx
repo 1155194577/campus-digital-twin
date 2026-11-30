@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
 import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Check, ChevronDown, ChevronRight, Crosshair, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, Waves, X } from "lucide-react";
-import { accessibilityKinds, buildingWheelchair, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
+import { accessibilityKinds, buildingWheelchair, deviceAttribution, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
 import { loadBusStops, stopFacts, stopLabel } from "@/lib/campus-bus";
 import type { BusStop } from "@/lib/campus-bus";
@@ -202,6 +202,7 @@ export default function CampusApp() {
   },[accessibilityDevices]);
   const selectedDevice=useMemo(()=>deviceId?accessibilityDevices.find(device=>device.id===deviceId)??null:null,[accessibilityDevices,deviceId]);
   const selectedDeviceBuilding=selectedDevice&&activeCampus?deviceBuilding(selectedDevice,activeCampus):null;
+  const selectedDeviceAttribution=selectedDevice?deviceAttribution(selectedDevice):null;
   const buildings=useMemo(()=>campus?.features.filter(f=>f.kind==="building")??[],[campus]);
   const named=useMemo(()=>buildings.filter(f=>f.name).sort((a,b)=>a.name.localeCompare(b.name)),[buildings]);
   const footprintsByName=useMemo(()=>{
@@ -465,14 +466,14 @@ export default function CampusApp() {
                 <a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
               </>}
             </article>}
-            {selectedDevice&&showRegions&&!planning&&<article className="feature-card accessibility-card">
+            {selectedDevice&&selectedDeviceAttribution&&showRegions&&!planning&&<article className="feature-card accessibility-card">
               <div className="feature-card-top"><span><Accessibility size={15}/>ACCESSIBILITY · {accessibilityKinds[selectedDevice.kind].label.toUpperCase()}</span><button className="icon-button" aria-label="Close accessibility details" onClick={()=>setDeviceId(null)}><X size={16}/></button></div>
               <h3>{deviceLabel(selectedDevice)}</h3>
               {selectedDevice.localName&&selectedDevice.localName!==selectedDevice.name&&<p className="local-name">{selectedDevice.localName}</p>}
               {selectedDeviceBuilding&&<p className="building-region-label">In {selectedDeviceBuilding.name||"Mapped building"}</p>}
               {deviceFacts(selectedDevice).length>0&&<div className="feature-facts">{deviceFacts(selectedDevice).map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>}
-              <p className="height-note">Mapped by OpenStreetMap contributors; verify on site before relying on it for access planning.</p>
-              <a className="osm-link" href={`https://www.openstreetmap.org/${selectedDevice.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
+              <p className="height-note">{selectedDeviceAttribution.note}</p>
+              <a className="osm-link" href={selectedDeviceAttribution.href} target="_blank" rel="noreferrer">{selectedDeviceAttribution.linkLabel}<ArrowUpRight size={12}/></a>
             </article>}
             {selectedStop&&busStops&&<article className="feature-card bus-card">
               <div className="feature-card-top"><span><BusFront size={15}/>BUS · {selectedStop.kind==="station"?"INTERCHANGE":"STOP"}</span><button className="icon-button" aria-label="Close bus stop details" onClick={()=>selectStop(null)}><X size={16}/></button></div>
