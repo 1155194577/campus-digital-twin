@@ -18,11 +18,23 @@ test("the landing hero links to the printing agent in both languages", () => {
 
 test("the printing agent page is a chat box with scripted preview replies", () => {
   assert.match(page, /aria-live="polite"/);
+  assert.match(page, /className="pa-transcript"[^>]+tabIndex=\{0\}[^>]+role="log"[^>]+aria-label="Conversation"/);
   assert.match(page, /aria-label="Message the printing agent"/);
   assert.match(replyFor("What can the K1C print?"), /220 × 220 × 250 mm/, "K1C build volume must be stated");
   assert.match(page, /preview/i, "the page must be labeled as a preview");
   for (const prompt of ["Print New Asia College", "Print the area around University Station", "What can the K1C print?"]) {
     assert.ok(page.includes(prompt), `missing quick prompt: ${prompt}`);
+  }
+});
+
+test("printer mentions include the build volume without hiding the requested campus area", () => {
+  for (const [prompt, area] of [
+    ["Print New Asia College on the K1C", /^New Asia College noted/],
+    ["Print University Station on the library printer", /^University Station area noted/],
+  ]) {
+    const reply = replyFor(prompt);
+    assert.match(reply, area);
+    assert.match(reply, /220 × 220 × 250 mm/);
   }
 });
 

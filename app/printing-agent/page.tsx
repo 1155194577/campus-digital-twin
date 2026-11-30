@@ -50,7 +50,7 @@ export default function PrintingAgentPage() {
         </div>
       </header>
       <main className="pa-panel" aria-label="Printing agent chat">
-        <div className="pa-transcript" ref={transcriptRef} aria-live="polite" aria-label="Conversation">
+        <div className="pa-transcript" ref={transcriptRef} tabIndex={0} role="log" aria-live="polite" aria-label="Conversation">
           {messages.map((message, index) => (
             <div className={`pa-row pa-${message.from}`} key={index}>
               <span className="pa-avatar" aria-hidden="true">{message.from === "agent" ? <Bot size={16} /> : <User size={16} />}</span>
