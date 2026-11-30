@@ -18,10 +18,22 @@ const PUBLISHED_AREAS = {
   "New Territories West": 59100,
 };
 
+const OFFICIAL_AREA_DCS = {
+  "Hong Kong Island": [11, 12, 13, 14],
+  "Kowloon East": [24, 25, 26],
+  "Kowloon West": [23, 27],
+  "New Territories East": [35, 36, 37, 38],
+  "New Territories West": [31, 32, 33, 34, 39],
+};
+
 test("the district estimate model reproduces the published broad-area totals exactly", () => {
   assert.equal(data.districts.length, 18);
+  const byDc = new Map(data.districts.map(district => [district.dc, district]));
   for (const [area, total] of Object.entries(PUBLISHED_AREAS)) {
-    const sum = data.districts.filter(district => district.broadArea === area).reduce((acc, d) => acc + d.estimatedVi, 0);
+    const expectedDcs = OFFICIAL_AREA_DCS[area];
+    const actualDcs = data.districts.filter(district => district.broadArea === area).map(d => d.dc).sort((a, b) => a - b);
+    assert.deepEqual(actualDcs, expectedDcs, `${area} district membership mismatch`);
+    const sum = expectedDcs.reduce((acc, dc) => acc + byDc.get(dc).estimatedVi, 0);
     assert.equal(sum, total, `${area}: ${sum} != published ${total}`);
   }
   const total = data.districts.reduce((acc, d) => acc + d.estimatedVi, 0);
@@ -93,6 +105,12 @@ test("the heat-map page is an accessible choropleth with a district panel", () =
   assert.match(page, /aria-pressed=\{metric === "count"\}/);
   assert.match(page, /aria-pressed=\{metric === "rate"\}/);
   assert.match(page, /aria-live="polite"/);
+  assert.match(page, /tabIndex=\{0\}/);
+  assert.match(page, /onKeyDown=/);
+  assert.match(page, /<select/);
+  assert.match(page, /All Hong Kong/);
+  assert.match(page, /\(maxLon - minLon\) \* cosLat/);
+  assert.doesNotMatch(page, /<article className="vh-district"/);
   assert.match(page, /vi-hk\.json/);
   assert.match(page, /hk-districts-simplified\.geojson/);
   assert.match(page, /Markers are placed at the district representative point, not the street address\./);

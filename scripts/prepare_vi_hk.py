@@ -111,8 +111,8 @@ PUBLISHED_AREAS = {
 }
 AREA_OF = {
     "11": "Hong Kong Island", "12": "Hong Kong Island", "13": "Hong Kong Island", "14": "Hong Kong Island",
-    "25": "Kowloon East", "26": "Kowloon East",
-    "27": "Kowloon West", "23": "Kowloon West", "24": "Kowloon West",
+    "24": "Kowloon East", "25": "Kowloon East", "26": "Kowloon East",
+    "23": "Kowloon West", "27": "Kowloon West",
     "37": "New Territories East", "38": "New Territories East", "36": "New Territories East", "35": "New Territories East",
     "32": "New Territories West", "31": "New Territories West", "33": "New Territories West", "34": "New Territories West", "39": "New Territories West",
 }
@@ -147,7 +147,7 @@ TSUEN_WAN_NOTE = {
 LIMITATIONS = [
     "No government publishes district-level counts of persons with seeing difficulty; district figures here are model estimates, not survey data.",
     "The model applies age-band prevalence (65+ vs under-65) from C&SD Special Topics Report No. 63 to 2021 Census district age bands, then rescales within the five published broad areas so their totals are preserved exactly.",
-    "Report No. 63 is a General Household Survey of residential households, so persons in institutions are not covered by the published figures or the model.",
+    "Report No. 63 covers persons with seeing difficulty residing in domestic households and residential institutions; district age bands come from the 2021 Population Census.",
     "The five published area figures sum to 199,500 against the 199,600 headline; the model preserves the area totals, so its territory total is 199,500.",
     "Organisation markers are placed at district representative points, not geocoded street addresses; use the addresses shown in the panel.",
     "Mall and infrastructure findings are point-in-time studies (e.g. the HK Society for Rehabilitation's 26-mall survey, August-October 2024), not a scored district accessibility index.",

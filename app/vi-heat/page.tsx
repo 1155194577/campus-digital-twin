@@ -118,12 +118,15 @@ export default function ViHeatPage() {
         }
       }
     }
+    const pad = 16;
     const width = 760;
     const cosLat = Math.cos(((minLat + maxLat) / 2) * (Math.PI / 180));
-    const height = (maxLat - minLat) * 111320 / (cosLat * 111320) * width;
+    const innerWidth = width - pad * 2;
+    const innerHeight = ((maxLat - minLat) / ((maxLon - minLon) * cosLat)) * innerWidth;
+    const height = innerHeight + pad * 2;
     const project = (lon: number, lat: number): [number, number] => [
-      ((lon - minLon) * cosLat) / ((maxLon - minLon) * cosLat) * width,
-      height - ((lat - minLat) / (maxLat - minLat)) * height,
+      pad + ((lon - minLon) / (maxLon - minLon)) * innerWidth,
+      pad + innerHeight - ((lat - minLat) / (maxLat - minLat)) * innerHeight,
     ];
     return { width, height, project };
   }, [features]);
@@ -174,6 +177,21 @@ export default function ViHeatPage() {
               <div className="vh-toggle" role="group" aria-label="Colour metric">
                 <button type="button" aria-pressed={metric === "count"} onClick={() => setMetric("count")}>Estimated VI</button>
                 <button type="button" aria-pressed={metric === "rate"} onClick={() => setMetric("rate")}>Rate of population</button>
+                <label className="vh-picker">
+                  <span className="vh-sr-only">Select district</span>
+                  <select
+                    aria-label="Select district"
+                    value={selectedDc ?? ""}
+                    onChange={event => setSelectedDc(event.target.value ? Number(event.target.value) : null)}
+                  >
+                    <option value="">All Hong Kong (overview)</option>
+                    {data.districts.map(district => (
+                      <option key={district.dc} value={district.dc}>
+                        {district.en} {district.zh}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <svg
                 className="vh-svg"
@@ -203,7 +221,17 @@ export default function ViHeatPage() {
                       className={`vh-district${selectedDc === district.dc ? " vh-district-selected" : ""}`}
                       d={paths}
                       fill={colorFor(t)}
-                      onClick={() => setSelectedDc(district.dc)}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`${district.en} ${district.zh} — ${metricText(district)}`}
+                      aria-pressed={selectedDc === district.dc}
+                      onClick={() => setSelectedDc(prev => (prev === district.dc ? null : district.dc))}
+                      onKeyDown={event => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedDc(prev => (prev === district.dc ? null : district.dc));
+                        }
+                      }}
                     >
                       <title>{`${district.en} ${district.zh} — ${metricText(district)}`}</title>
                     </path>
@@ -237,7 +265,8 @@ export default function ViHeatPage() {
           {data && (
             <div className="vh-scroll">
               {selected ? (
-                <article className="vh-district" aria-live="polite">
+                <article className="vh-district-detail" aria-live="polite">
+                  <button type="button" className="vh-back" onClick={() => setSelectedDc(null)}>← All Hong Kong</button>
                   <h2>{selected.en} <span lang="zh">{selected.zh}</span></h2>
                   <p className="vh-sub">{selected.broadArea} {selected.broadAreaZh} · District Council district {selected.dc}</p>
                   <dl className="vh-stats">
