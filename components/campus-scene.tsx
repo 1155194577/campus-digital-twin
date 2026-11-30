@@ -16,7 +16,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, 
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "@/lib/campus-building-appearance";
+import { flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
@@ -687,11 +687,13 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
           models.forEach(model => { model.visible = false; });
           continue;
         }
+        if (!terrain) flattenLandsdBuilding(models);
         const parts: THREE.Mesh[] = [];
         for (const model of models) {
-          const box = landsdBuildingBounds(model);
-          if (!terrain) model.position.y -= box.min.y + 1;
-          else s.realisticRoofs.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, height: box.max.y });
+          if (terrain) {
+            const box = landsdBuildingBounds(model);
+            s.realisticRoofs.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, height: box.max.y });
+          }
           model.traverse(child => {
             if (!(child instanceof THREE.Mesh)) return;
             child.userData.feature = proxy.userData.feature;

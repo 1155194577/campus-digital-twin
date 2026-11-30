@@ -4,7 +4,7 @@ import test from "node:test";
 import { BoxGeometry, ExtrudeGeometry, Group, Mesh, PlaneGeometry, Shape, Texture, Vector2 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "../lib/campus-building-appearance.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 
 test("LandsD models in the combined frame translate to a campus's own origin", () => {
@@ -114,6 +114,17 @@ test("audit every bundled LandsD match against current footprints, including the
     rejectedByCampus.set(campus.id, new Map(rejected));
     t.diagnostic(`${campus.id}: ${matches.length - rejected.length}/${matches.length} accepted; fallback ${rejected.map(([id, coverage]) => `${id} (${(coverage * 100).toFixed(1)}%)`).join(", ")}`);
     assert.ok(matches.length > rejected.length, `${campus.id} should retain well-covered models`);
+    if (campus.id === "cuhk") {
+      const sections = models.get("way/194547401");
+      assert.equal(sections.length, 2);
+      const lowest = () => sections.map(section => landsdBuildingBounds(section).min.y);
+      const before = lowest();
+      assert.ok(Math.abs(before[0] - before[1]) > 25);
+      flattenLandsdBuilding(sections);
+      const after = lowest();
+      assert.ok(Math.abs(Math.min(...after) + 1) < 1e-8);
+      assert.ok(Math.abs((after[0] - after[1]) - (before[0] - before[1])) < 1e-8);
+    }
   }
   for (const id of ["hkstp", "combined"]) {
     const coverage = rejectedByCampus.get(id).get("way/323784937");

@@ -14,6 +14,11 @@ export function landsdBuildingBounds(model: Object3D) {
   return new Box3().setFromObject(model);
 }
 
+export function flattenLandsdBuilding(models: readonly Object3D[]) {
+  const base = Math.min(...models.map(model => landsdBuildingBounds(model).min.y));
+  for (const model of models) model.position.y -= base + 1;
+}
+
 export function landsdBuildingCoverage(footprint: readonly Point[], models: readonly Object3D[]) {
   if (footprint.length < 3) return 0;
   const size = coverageResolution;
