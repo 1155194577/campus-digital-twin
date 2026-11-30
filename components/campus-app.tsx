@@ -140,7 +140,7 @@ export default function CampusApp() {
   },[campusId, locationReady]);
   useEffect(()=>{
     const controller=new AbortController();
-    setBus(null);setSelectedStop(null);
+    setBus(null);setSelectedStop(null);setFood(null);setSelectedFoodPlace(null);
     loadBusStops(campusId,controller.signal).then(snapshot=>setBus(snapshot?.stops??null)).catch(()=>{});
     loadFood(campusId,controller.signal).then(snapshot=>setFood(snapshot?.places??null)).catch(()=>{});
     return ()=>controller.abort();
