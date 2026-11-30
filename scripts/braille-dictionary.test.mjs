@@ -25,6 +25,7 @@ test("the committed file is reproducible from the generator (auditable)", () => 
   assert.deepEqual(derived.entries, dictionary.entries);
   assert.deepEqual(derived.system, dictionary.system);
   assert.deepEqual(derived.audit, dictionary.audit);
+  assert.equal(derived.id, dictionary.id);
 });
 
 test("braille transcription follows the documented UEB rules", () => {
@@ -33,7 +34,13 @@ test("braille transcription follows the documented UEB rules", () => {
   assert.equal([...capital].length, 2);
   assert.equal([...capital][0], "⠠");
   assert.match(transcribe("Exit 2"), /⠼⠃$/);
-  assert.match(dictionary.entries.find(entry => entry.en === "Ch'ien Mu Library").braille, /⠈/);
+  assert.equal(dictionary.entries.find(entry => entry.en === "Ch'ien Mu Library").braille, "⠠⠉⠓⠄⠊⠑⠝ ⠠⠍⠥ ⠠⠇⠊⠃⠗⠁⠗⠽");
+  assert.equal(transcribe("abcdefghijklmnopqrstuvwxyz"), "⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚⠅⠇⠍⠝⠕⠏⠟⠗⠎⠞⠥⠧⠺⠭⠽⠵");
+  assert.equal(transcribe("Moving walkway"), "⠠⠍⠕⠧⠊⠝⠛ ⠺⠁⠇⠅⠺⠁⠽");
+  assert.equal(transcribe("0123456789"), "⠼⠚⠁⠃⠉⠙⠑⠋⠛⠓⠊");
+  assert.equal(transcribe("1,234.5-6a"), "⠼⠁⠂⠃⠉⠙⠲⠑⠤⠼⠋⠰⠁");
+  assert.equal(transcribe(".5"), "⠼⠲⠑");
+  assert.throws(() => transcribe("Lift?"), /Unsupported character/);
 });
 
 test("the New Asia College buildings are mapped with snapshot-backed Chinese names", () => {
@@ -46,7 +53,8 @@ test("the New Asia College buildings are mapped with snapshot-backed Chinese nam
   assert.equal(chienMu.facility, "Library");
   assert.equal(chienMu.osmId, campus.features.find(f => f.name === "Ch'ien Mu Library").id);
   const hostels = buildings.filter(entry => entry.facility === "Student hostel");
-  assert.equal(hostels.length, 6);
+  assert.equal(hostels.length, 5);
+  assert.equal(byId["building/friendship-lodge"].facility, "Staff quarters");
 });
 
 test("the shared vocabulary covers facilities, devices and map terms", () => {

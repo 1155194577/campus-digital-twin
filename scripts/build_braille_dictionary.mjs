@@ -1,7 +1,7 @@
 /**
  * Build the English → Chinese → braille dictionary for the campus twin.
  *
- * Usage: node --experimental-strip-types scripts/build_braille_dictionary.mjs [output.json]
+ * Usage: node scripts/build_braille_dictionary.mjs [output.json]
  *
  * Every entry maps an English term to its Traditional Chinese name and to a
  * braille transcription, so a reader can audit exactly how each cell was
@@ -12,7 +12,7 @@
  *     with the audit test (`scripts/braille-dictionary.test.mjs`).
  *   - Capital letters are prefixed with the capital sign (dot 6, ⠠), digits
  *     with the numeric sign (dots 3-4-5-6, ⠼) followed by letters a–j, and
- *     punctuation uses the UEB signs (apostrophe dot 4, comma dot 2, period
+ *     punctuation uses the UEB signs (apostrophe dot 3, comma dot 2, period
  *     dots 2-5-6, hyphen dots 3-6).
  *   - Chinese is **not** transcribed to braille: Chinese braille (粵語點字 or
  *     Current Mandarin braille) is syllable-based and cannot be derived
@@ -36,29 +36,37 @@ const LETTER_DOTS = {
   u: 37, v: 39, w: 58, x: 45, y: 61, z: 53,
 };
 const DIGIT_DOTS = { "1": 1, "2": 3, "3": 9, "4": 25, "5": 17, "6": 11, "7": 27, "8": 19, "9": 10, "0": 26 };
-const PUNCTUATION_DOTS = { "'": 8, ",": 2, ".": 50, "-": 36 };
+const PUNCTUATION_DOTS = { "'": 4, ",": 2, ".": 50, "-": 36 };
 const CAPITAL_SIGN = 32;
 const NUMBER_SIGN = 60;
+const GRADE_1_SIGN = 48;
 
 const encode = dots => String.fromCharCode(0x2800 + dots);
 
 export function transcribe(input) {
   let out = "";
   let inNumber = false;
-  for (const raw of input) {
+  for (let i = 0; i < input.length; i++) {
+    const raw = input[i];
     const lower = raw.toLowerCase();
-    if (/[a-z]/.test(lower)) {
+    if (/^[a-z]$/.test(lower)) {
+      if (inNumber && raw === lower && /[a-j]/.test(lower)) out += encode(GRADE_1_SIGN);
       inNumber = false;
       out += `${raw !== lower ? encode(CAPITAL_SIGN) : ""}${encode(LETTER_DOTS[lower])}`;
-    } else if (/[0-9]/.test(raw)) {
+    } else if (Object.hasOwn(DIGIT_DOTS, raw) || (raw === "." && /[0-9]/.test(input[i + 1] ?? ""))) {
       if (!inNumber) {
         out += encode(NUMBER_SIGN);
         inNumber = true;
       }
-      out += encode(DIGIT_DOTS[raw]);
-    } else {
+      out += encode(raw === "." ? PUNCTUATION_DOTS[raw] : DIGIT_DOTS[raw]);
+    } else if (Object.hasOwn(PUNCTUATION_DOTS, raw)) {
+      inNumber = inNumber && (raw === "." || raw === ",");
+      out += encode(PUNCTUATION_DOTS[raw]);
+    } else if (raw === " ") {
       inNumber = false;
-      out += raw === " " ? " " : PUNCTUATION_DOTS[raw] ? encode(PUNCTUATION_DOTS[raw]) : "";
+      out += raw;
+    } else {
+      throw new Error(`Unsupported character in braille label: ${JSON.stringify(raw)}`);
     }
   }
   return out;
@@ -81,6 +89,9 @@ const VOCABULARY = [
 ];
 
 const FACILITY_BY_CATEGORY = { dormitory: "Student hostel", library: "Library" };
+const FRIENDSHIP_LODGE_ID = "way/134408693";
+const STAFF_QUARTERS_SOURCE = "https://www.na.cuhk.edu.hk/staff/staff-quarters-and-visiting-scholar-flats/";
+const OSM_SOURCE = "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)";
 
 function slug(value) {
   return value.normalize("NFKD").toLowerCase().replace(/[''.]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -106,9 +117,9 @@ export function buildDictionary(campus) {
       en: feature.name,
       zh: feature.localName,
       braille: transcribe(feature.name),
-      facility: FACILITY_BY_CATEGORY[feature.category] ?? "Building",
+      facility: feature.id === FRIENDSHIP_LODGE_ID ? "Staff quarters" : FACILITY_BY_CATEGORY[feature.category] ?? "Building",
       osmId: feature.id,
-      source: "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)",
+      source: feature.id === FRIENDSHIP_LODGE_ID ? `${OSM_SOURCE}; facility: ${STAFF_QUARTERS_SOURCE}` : OSM_SOURCE,
     })),
   ];
   return {
@@ -120,8 +131,9 @@ export function buildDictionary(campus) {
       rules: [
         "Letters transcribed one cell per character from the en field.",
         "Capital letters prefixed with the capital sign (dot 6).",
-        "Digits prefixed with the numeric sign (dots 3-4-5-6), then letters a-j for 1-9,0; the sign applies until a non-digit.",
-        "Punctuation: apostrophe dot 4, comma dot 2, period dots 2-5-6, hyphen dots 3-6.",
+        "Numbers start with the numeric sign (dots 3-4-5-6), with letters a-j for 1-9,0. Commas and periods do not end numeric mode.",
+        "A lowercase a-j immediately after a digit, comma or period in numeric mode requires the grade 1 sign (dots 5-6).",
+        "Punctuation: apostrophe dot 3, comma dot 2, period dots 2-5-6, hyphen dots 3-6.",
         "Chinese characters are not transcribed; braille carries the English term (see audit.chinesePolicy).",
       ],
     },
@@ -129,7 +141,7 @@ export function buildDictionary(campus) {
       generator: "scripts/build_braille_dictionary.mjs",
       test: "scripts/braille-dictionary.test.mjs re-derives this file and compares every field except fetchedAt",
       chinesePolicy: "Chinese braille (粵語點字/Current Mandarin braille) is syllable-based and not derivable character-by-character, so zh is provided for visual reference only and braille transcribes en.",
-      sources: ["public/data/cuhk.json (OpenStreetMap, ODbL)", "Campus Atlas app vocabulary"],
+      sources: ["public/data/cuhk.json (OpenStreetMap, ODbL)", "Campus Atlas app vocabulary", STAFF_QUARTERS_SOURCE],
       unnamedBuildings: campus.features.filter(f => f.kind === "building" && !f.name && isNaCollege(f)).length,
       entryCount: entries.length,
     },

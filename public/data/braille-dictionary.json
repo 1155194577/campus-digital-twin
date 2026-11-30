@@ -1,14 +1,15 @@
 {
   "id": "braille-dictionary",
-  "fetchedAt": "2026-11-29T17:25:15.194Z",
+  "fetchedAt": "2026-11-30T00:32:29.793Z",
   "system": {
     "code": "UEB1",
     "name": "Unified English Braille, uncontracted (grade 1)",
     "rules": [
       "Letters transcribed one cell per character from the en field.",
       "Capital letters prefixed with the capital sign (dot 6).",
-      "Digits prefixed with the numeric sign (dots 3-4-5-6), then letters a-j for 1-9,0; the sign applies until a non-digit.",
-      "Punctuation: apostrophe dot 4, comma dot 2, period dots 2-5-6, hyphen dots 3-6.",
+      "Numbers start with the numeric sign (dots 3-4-5-6), with letters a-j for 1-9,0. Commas and periods do not end numeric mode.",
+      "A lowercase a-j immediately after a digit, comma or period in numeric mode requires the grade 1 sign (dots 5-6).",
+      "Punctuation: apostrophe dot 3, comma dot 2, period dots 2-5-6, hyphen dots 3-6.",
       "Chinese characters are not transcribed; braille carries the English term (see audit.chinesePolicy)."
     ]
   },
@@ -18,7 +19,8 @@
     "chinesePolicy": "Chinese braille (粵語點字/Current Mandarin braille) is syllable-based and not derivable character-by-character, so zh is provided for visual reference only and braille transcribes en.",
     "sources": [
       "public/data/cuhk.json (OpenStreetMap, ODbL)",
-      "Campus Atlas app vocabulary"
+      "Campus Atlas app vocabulary",
+      "https://www.na.cuhk.edu.hk/staff/staff-quarters-and-visiting-scholar-flats/"
     ],
     "unnamedBuildings": 3,
     "entryCount": 23
@@ -133,7 +135,7 @@
       "category": "building",
       "en": "Ch'ien Mu Library",
       "zh": "錢穆圖書館",
-      "braille": "⠠⠉⠓⠈⠊⠑⠝ ⠠⠍⠥ ⠠⠇⠊⠃⠗⠁⠗⠽",
+      "braille": "⠠⠉⠓⠄⠊⠑⠝ ⠠⠍⠥ ⠠⠇⠊⠃⠗⠁⠗⠽",
       "facility": "Library",
       "osmId": "way/134408696",
       "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
@@ -174,9 +176,9 @@
       "en": "Friendship Lodge",
       "zh": "會友樓",
       "braille": "⠠⠋⠗⠊⠑⠝⠙⠎⠓⠊⠏ ⠠⠇⠕⠙⠛⠑",
-      "facility": "Student hostel",
+      "facility": "Staff quarters",
       "osmId": "way/134408693",
-      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL)"
+      "source": "public/data/cuhk.json (OpenStreetMap snapshot, ODbL); facility: https://www.na.cuhk.edu.hk/staff/staff-quarters-and-visiting-scholar-flats/"
     },
     {
       "id": "building/grace-tien-hall",
