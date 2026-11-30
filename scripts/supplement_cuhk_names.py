@@ -9,9 +9,9 @@ Portal (dataset landsd_rcd_1637211194312_35158, served as a WFS feature type
 csdi:Building) for the campus bounds and copies the official BuildingNameEN /
 BuildingNameTC values into buildings that are still unnamed. The OSM footprint's
 area centroid is matched against named CSDI building polygons, falling back to
-the stored point if the centroid is unavailable or has no match. The smallest
-matching polygon wins so a tower inside a shared podium polygon takes the more
-specific name. Unmatched buildings are kept as they are.
+the stored point if the centroid is unavailable or has no match. A candidate
+polygon must have at least half the footprint's area; the smallest eligible
+polygon wins. Unmatched buildings are kept as they are.
 
 The dataset is published in EPSG:2326 but the WFS endpoint accepts a WGS 84
 bounding box in latitude, longitude order and returns EPSG:4326 GeoJSON, so no
@@ -32,6 +32,8 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 BBOX_PAD_DEG = 0.002
+METRES_PER_DEGREE = 111320
+MIN_AREA_RATIO = 0.5
 RETRIES = 3
 
 
@@ -63,14 +65,6 @@ def ring_area_centroid(ring):
     return abs(area), cx / (6 * area), cy / (6 * area)
 
 
-def footprint_centroid(building, center):
-    area, x, z = ring_area_centroid(building.get("points") or [])
-    if not area:
-        return None
-    lat, lon = center
-    return lon + x / (111320 * math.cos(math.radians(lat))), lat - z / 111320
-
-
 def point_in_ring(lon, lat, ring):
     inside = False
     for i in range(len(ring)):
@@ -83,12 +77,8 @@ def point_in_ring(lon, lat, ring):
     return inside
 
 
-def point_in_geometry(lon, lat, geometry):
-    polygons = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
-    for rings in polygons:
-        if rings and point_in_ring(lon, lat, rings[0]) and all(not point_in_ring(lon, lat, ring) for ring in rings[1:]):
-            return True
-    return False
+def point_in_polygon(lon, lat, rings):
+    return point_in_ring(lon, lat, rings[0]) and not any(point_in_ring(lon, lat, ring) for ring in rings[1:])
 
 
 def named_candidates(features):
@@ -99,14 +89,19 @@ def named_candidates(features):
         geometry = feature.get("geometry")
         if not name or not geometry:
             continue
-        rings = geometry["coordinates"][0] if geometry["type"] == "MultiPolygon" else geometry["coordinates"]
-        area, cx, cy = ring_area_centroid(rings[0])
-        candidates.append({
-            "area": area,
-            "name": name,
-            "localName": (properties.get("BuildingNameTC") or "").strip(),
-            "geometry": geometry,
-        })
+        polygons = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
+        for rings in polygons:
+            if not rings:
+                continue
+            outer_area, *_ = ring_area_centroid(rings[0])
+            area = outer_area - sum(ring_area_centroid(hole)[0] for hole in rings[1:])
+            if area > 0:
+                candidates.append({
+                    "area": area,
+                    "name": name,
+                    "localName": (properties.get("BuildingNameTC") or "").strip(),
+                    "rings": rings,
+                })
     return candidates
 
 
@@ -117,12 +112,25 @@ def csdi_bounding_box(buildings):
             max(lats) + BBOX_PAD_DEG, max(lons) + BBOX_PAD_DEG)
 
 
-def match_name(lon, lat, candidates):
-    hits = [candidate for candidate in candidates if point_in_geometry(lon, lat, candidate["geometry"])]
-    if not hits:
+def match_name(lon, lat, candidates, min_area):
+    hits = (candidate for candidate in candidates
+            if candidate["area"] >= min_area and point_in_polygon(lon, lat, candidate["rings"]))
+    return min(hits, key=lambda candidate: candidate["area"], default=None)
+
+
+def match_building_name(building, center, candidates):
+    footprint_area, x, z = ring_area_centroid(building.get("points") or [])
+    area = footprint_area or building.get("area") or 0
+    if area <= 0:
         return None
-    hits.sort(key=lambda candidate: candidate["area"])
-    return hits[0]
+    lat, lon = center
+    lon_factor = METRES_PER_DEGREE * math.cos(math.radians(lat))
+    min_area = MIN_AREA_RATIO * area / (lon_factor * METRES_PER_DEGREE)
+    if footprint_area:
+        match = match_name(lon + x / lon_factor, lat - z / METRES_PER_DEGREE, candidates, min_area)
+        if match:
+            return match
+    return match_name(building["lon"], building["lat"], candidates, min_area)
 
 
 def main():
@@ -151,13 +159,11 @@ def main():
 
     updated = 0
     for building in unnamed:
-        centroid = footprint_centroid(building, snapshot["center"])
-        match = match_name(*centroid, candidates) if centroid else None
-        if not match:
-            match = match_name(building["lon"], building["lat"], candidates)
+        match = match_building_name(building, snapshot["center"], candidates)
         if not match:
             continue
         building["name"] = match["name"]
+        building["nameSource"] = "landsd"
         if match["localName"] and match["localName"] != match["name"]:
             building["localName"] = match["localName"]
         updated += 1

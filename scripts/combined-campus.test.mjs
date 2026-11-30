@@ -23,6 +23,7 @@ test("combined view prefers named CUHK copies of unnamed HKSTP buildings", () =>
     const kept = combined.features.find(f => f.id === feature.id);
     assert.equal(kept.name, feature.name, feature.id);
     assert.equal(kept.localName, feature.localName, feature.id);
+    assert.equal(kept.nameSource, "landsd", feature.id);
   }
 });
 

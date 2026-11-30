@@ -35,3 +35,9 @@ test("unnamed buildings are assigned by footprint location only within college a
 test("the University Station footprint has its supplemented name", () => {
   assert.equal(byId("way/519120430").name, "University Station");
 });
+
+test("the shared Cavaridge footprint does not inherit an individual house name", () => {
+  assert.equal(byId("way/751038757").name, "");
+  assert.equal(byId("way/751038757").nameSource, undefined);
+  assert.equal(byId("way/751038752").name, "House 6");
+});

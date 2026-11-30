@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { railwayEntranceSource, universityExits, universityStation } from "../lib/campus-places.ts";
+import { combineCampuses } from "../lib/combined-campus.ts";
 import { campusAttributions, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "../lib/tactile-area.ts";
 import { parseEndpoint } from "../lib/walking-route.ts";
 
@@ -115,18 +117,30 @@ test("credits the Lands Department dataset and terms only when exporting a stati
 
 test("credits supplemental CUHK building names in campus and tactile exports", () => {
   const osm = "© OpenStreetMap contributors (ODbL)";
-  const building = feature("University Station", "building", [[0, 0], [10, 0], [10, 10], [0, 0]]);
-  const area = tactileArea(center, route.points);
-  for (const id of ["cuhk", "combined"]) {
-    const credits = campusAttributions(id);
-    assert.equal(credits[0], osm);
-    assert.match(credits[1], /Lands Department "Building" dataset, CSDI Portal/);
-    assert.match(credits[1], /datasetId=landsd_rcd_1637211194312_35158/);
-    assert.match(credits[1], /https:\/\/portal\.csdi\.gov\.hk\/csdi-webpage\/doc\/TNC/);
-    const data = tactileGeoJson({ id, center, features: [building] }, area, [null, null], null);
-    assert.equal(data.attribution, credits.join(" "));
-  }
-  assert.deepEqual(campusAttributions("hkstp"), [osm]);
-  const hkstp = tactileGeoJson({ id: "hkstp", center, features: [building] }, area, [null, null], null);
-  assert.equal(hkstp.attribution, osm);
+  const load = id => JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url)));
+  const hkstp = load("hkstp");
+  const campus = combineCampuses([hkstp, load("cuhk")]);
+  const credits = campusAttributions(campus.features);
+  assert.equal(credits[0], osm);
+  assert.match(credits[1], /Lands Department "Building" dataset, CSDI Portal/);
+  assert.match(credits[1], /datasetId=landsd_rcd_1637211194312_35158/);
+  assert.match(credits[1], /https:\/\/portal\.csdi\.gov\.hk\/csdi-webpage\/doc\/TNC/);
+  assert.deepEqual(campusAttributions(hkstp.features), [osm]);
+
+  const exportBuildingArea = buildingId => {
+    const building = campus.features.find(f => f.id === buildingId);
+    const data = tactileGeoJson(campus, tactileArea(campus.center, building.points), [null, null], null);
+    const exported = data.features.find(f => f.id === buildingId);
+    assert.equal(exported.properties.name, building.name);
+    return { data, exported };
+  };
+  const tcl = exportBuildingArea("way/493826588");
+  assert.equal(tcl.exported.properties.name, "TCL Building");
+  assert.equal(tcl.exported.properties.nameSource, undefined);
+  assert.equal(tcl.data.attribution, osm);
+
+  const lakeside = exportBuildingArea("way/1345999841");
+  assert.equal(lakeside.exported.properties.name, "Lakeside 2");
+  assert.equal(lakeside.exported.properties.nameSource, "landsd");
+  assert.equal(lakeside.data.attribution, credits.join(" "));
 });
