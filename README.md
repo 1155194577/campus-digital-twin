@@ -38,6 +38,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - GeoJSON export and responsive building directory.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
 - Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices, bus stops and canteens when those snapshots exist, and a note on the Pavilion of Harmony (合一亭) lookout.
+- SQL portal: query the loaded campus snapshots with read-only SQLite in the browser, with example queries and CSV download.
 
 ## Data provenance and limitations
 
@@ -101,6 +102,10 @@ python3 scripts/prepare_cuhk_timetable.py /path/to/cuhk-course-data
 ```
 
 The source lists dates at section level. The conversion associates dates with meetings by weekday; it cannot distinguish different dates for two meetings of the same section and weekday. If a source entry lists a date range, it is expanded on the listed weekday(s). Verify rooms and dates with CUHK before relying on the timetable.
+
+### SQL portal
+
+The SQL portal (Explore campus → "SQL portal" button) runs single read-only `SELECT` or `WITH` statements against an in-memory SQLite database built in your browser from the same static snapshots the map renders: `buildings`, `food_places`, `bus_stops`, `accessibility_devices` and a `campus` metadata table. It is powered by [sql.js](https://sql.js.org/) (SQLite compiled to WebAssembly, MIT/public-domain lineage), self-hosted at `public/sql-wasm.wasm` — no server, no upload, and the data never leaves the device. Results are capped at 500 rows and can be downloaded as CSV. This adds the one new npm dependency `sql.js`.
 
 ### Tactile print references
 

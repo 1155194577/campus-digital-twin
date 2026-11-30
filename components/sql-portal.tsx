@@ -1,0 +1,108 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Database, Play, Square, X } from "lucide-react";
+import { exampleQueries, resultToCsv, runSelect, SQL_ROW_LIMIT } from "@/lib/campus-sql";
+import type { SqlQueryResult } from "@/lib/campus-sql";
+import type { AccessibilityDevice } from "@/lib/campus-accessibility";
+import type { BusStop } from "@/lib/campus-bus";
+import type { FoodPlace } from "@/lib/campus-food";
+import type { Campus } from "@/lib/types";
+import type { Database as SqlDatabase } from "sql.js";
+
+const DEFAULT_QUERY = exampleQueries[0].sql;
+
+export default function SqlPortal({ campus, food, stops, devices, onClose }: {
+  campus: Campus; food: FoodPlace[] | null; stops: BusStop[] | null; devices: AccessibilityDevice[] | null; onClose: () => void;
+}) {
+  const [db, setDb] = useState<SqlDatabase | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<SqlQueryResult | null>(null);
+  const [sql, setSql] = useState(DEFAULT_QUERY);
+  const [running, setRunning] = useState(false);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const sqlInput = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const focused = document.activeElement;
+    closeButton.current?.focus();
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      if (focused instanceof HTMLElement) focused.focus();
+    };
+  }, [onClose]);
+  useEffect(() => {
+    let active = true;
+    setRunning(true);
+    createCampusDb(campus, food, stops, devices)
+      .then(database => { if (active) setDb(database); })
+      .catch(cause => { if (active) setError(String(cause instanceof Error ? cause.message : cause)); })
+      .finally(() => { if (active) setRunning(false); });
+    return () => { active = false; };
+  }, [campus, food, stops, devices]);
+  useEffect(() => () => { db?.close(); }, [db]);
+  const run = (query: string) => {
+    if (!db) return;
+    setRunning(true);
+    setError(null);
+    try {
+      setResult(runSelect(db, query));
+      setSql(query);
+    } catch (cause) {
+      setResult(null);
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setRunning(false);
+    }
+  };
+  const downloadCsv = () => {
+    if (!result) return;
+    const url = URL.createObjectURL(new Blob([resultToCsv(result)], { type: "text/csv" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "campus-query.csv";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+  return <div className="sql-overlay" role="dialog" aria-label="SQL portal">
+    <button ref={closeButton} className="icon-button sql-close" aria-label="Close SQL portal" onClick={onClose}><X size={18}/></button>
+    <div className="sql-portal">
+      <header className="sql-header">
+        <h2><Database size={18} aria-hidden/>SQL portal</h2>
+        <p>Query the campus snapshots in your browser with SQLite. Read-only: one SELECT or WITH statement per run. Tables: <code>campus</code>, <code>buildings</code>, <code>food_places</code>, <code>bus_stops</code>, <code>accessibility_devices</code>.</p>
+      </header>
+      <div className="sql-chips" role="list" aria-label="Example queries">
+        {exampleQueries.map(query => <button key={query.label} role="listitem" type="button" className="sql-chip" onClick={() => run(query.sql)}>{query.label}</button>)}
+      </div>
+      <textarea
+        ref={sqlInput}
+        className="sql-editor"
+        value={sql}
+        spellCheck={false}
+        aria-label="SQL query"
+        onChange={event => setSql(event.target.value)}
+        onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); run(sql); } }}
+      />
+      <div className="sql-actions">
+        <button className="primary-button" type="button" disabled={!db || running} onClick={() => run(sql)}>
+          {running ? <Square size={14}/> : <Play size={14}/>}{db ? (running ? "Running…" : "Run query") : "Loading data…"}
+        </button>
+        <span className="sql-hint">⌘/Ctrl + Enter to run</span>
+        {result && <button className="secondary-button" type="button" onClick={downloadCsv}>Download CSV</button>}
+      </div>
+      {error && <p className="sql-error" role="alert">{error}</p>}
+      {result && <div className="sql-results" tabIndex={0} aria-label="Query results">
+        <p className="sql-meta">{result.rowCount} row{result.rowCount === 1 ? "" : "s"} in {result.ms.toFixed(0)} ms{result.truncated ? ` — showing first ${SQL_ROW_LIMIT}` : ""}</p>
+        {result.rows.length > 0 && <table>
+          <thead><tr>{result.columns.map((column, index) => <th key={index}>{column}</th>)}</tr></thead>
+          <tbody>{result.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, columnIndex) => <td key={columnIndex}>{value ?? ""}</td>)}</tr>)}</tbody>
+        </table>}
+      </div>}
+    </div>
+  </div>;
+}
+
+function createCampusDb(campus: Campus, food: FoodPlace[] | null, stops: BusStop[] | null, devices: AccessibilityDevice[] | null) {
+  return import("@/lib/campus-sql").then(module => module.createCampusDb({ campus, food, stops, devices }));
+}
