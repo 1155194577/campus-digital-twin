@@ -139,8 +139,10 @@ with patch.object(scraper, "firestore_key", return_value="fixture") as get_key, 
 
 test("refreshing OpenStreetMap preserves Access5yee devices and provenance", () => {
   execFileSync("python3", ["-B", "-c", `
+import io
 import json
 import sys
+from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -166,5 +168,15 @@ with TemporaryDirectory() as folder:
         assert refreshed["devices"] == initial["devices"] + [community]
         assert refreshed["buildings"] == {}
         assert {key: refreshed[key] for key in provenance} == provenance
+        for invalid in (b"", b"{invalid", bytes([255])):
+            path.write_bytes(invalid)
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                scraper.main()
+            rebuilt = json.loads(path.read_text(encoding="utf-8"))
+            assert rebuilt["devices"] == initial["devices"]
+            assert not any(key in rebuilt for key in provenance)
+            assert "warning:" in stderr.getvalue()
+            assert "rebuilding without preserved community data" in stderr.getvalue()
 `], { cwd: new URL("..", import.meta.url) });
 });

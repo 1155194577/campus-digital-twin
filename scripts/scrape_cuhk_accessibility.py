@@ -133,6 +133,9 @@ def main():
         previous = json.loads(output.read_text(encoding="utf-8"))
     except FileNotFoundError:
         previous = {}
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        print(f"warning: invalid JSON in {output}: {error}; rebuilding without preserved community data", file=sys.stderr)
+        previous = {}
     devices.extend(device for device in previous.get("devices", []) if device.get("source") == "access5yee")
     for key in ("communitySource", "communityCheckedAt"):
         if key in previous:
