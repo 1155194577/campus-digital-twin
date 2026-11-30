@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { inflateSync } from "node:zlib";
 import { cuhkBuildingRegion } from "../lib/cuhk-regions.ts";
 import { naCollegeArea } from "../lib/na-college-map.ts";
 
@@ -77,4 +78,38 @@ test("the plaza stays out of the NA tactile sheet building list", () => {
   assert.equal(area.buildings.length, 11, "named New Asia buildings only");
   assert.ok(!area.buildings.some(b => b.feature.id === "way/230182600"));
   assert.ok(!area.buildings.some(b => b.name.includes("廣場")), "plaza must not appear under any name");
+});
+
+test("the bundled Chinese webfont covers the plaza's local name", () => {
+  const font = readFileSync(new URL("../public/fonts/na-print-chinese.woff", import.meta.url));
+  assert.equal(font.toString("ascii", 0, 4), "wOFF");
+  const tables = Array.from({ length: font.readUInt16BE(12) }, (_, i) => 44 + i * 20);
+  const cmapEntry = tables.find(entry => font.toString("ascii", entry, entry + 4) === "cmap");
+  assert.notEqual(cmapEntry, undefined);
+  const offset = font.readUInt32BE(cmapEntry + 4);
+  const length = font.readUInt32BE(cmapEntry + 8);
+  const table = font.subarray(offset, offset + length);
+  const cmap = length < font.readUInt32BE(cmapEntry + 12) ? inflateSync(table) : table;
+  const records = Array.from({ length: cmap.readUInt16BE(2) }, (_, i) => cmap.readUInt32BE(8 + i * 8));
+  const unicode = records.find(record => cmap.readUInt16BE(record) === 4);
+  assert.notEqual(unicode, undefined);
+  const segments = cmap.readUInt16BE(unicode + 6) / 2;
+  const ends = unicode + 14;
+  const starts = ends + segments * 2 + 2;
+  const deltas = starts + segments * 2;
+  const ranges = deltas + segments * 2;
+  for (const char of byId.get("way/230182600").localName) {
+    const code = char.codePointAt(0);
+    let glyph = 0;
+    for (let i = 0; i < segments; i++) {
+      const start = cmap.readUInt16BE(starts + i * 2);
+      if (code < start || code > cmap.readUInt16BE(ends + i * 2)) continue;
+      const range = ranges + i * 2;
+      const shift = cmap.readUInt16BE(range);
+      glyph = shift ? cmap.readUInt16BE(range + shift + (code - start) * 2) : code;
+      if (glyph) glyph = (glyph + cmap.readInt16BE(deltas + i * 2)) & 0xffff;
+      break;
+    }
+    assert.notEqual(glyph, 0, `missing webfont glyph for ${char}`);
+  }
 });
