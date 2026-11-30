@@ -7,7 +7,7 @@ export const minimumBuildingCoverage = .75;
 
 const landsdTiling: Record<string, readonly string[]> = {
   hkstp: ["hkstp"],
-  cuhk: ["cuhk-north", "cuhk-south"],
+  cuhk: ["hkstp", "cuhk-north", "cuhk-south"],
   combined: ["hkstp", "cuhk-north", "cuhk-south"],
 };
 

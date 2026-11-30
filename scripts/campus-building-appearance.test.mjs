@@ -37,11 +37,30 @@ test("aerial roof caps use the same north-up UV coordinates as the campus ground
   assert.deepEqual(Array.from(uv.array.slice(walls.start * 2)), before);
 });
 
+test("each campus loads every LandsD tile that holds one of its buildings", () => {
+  const tileFeatureIds = tile => {
+    const bytes = readFileSync(new URL(`../public/data/landsd-buildings-${tile}.glb`, import.meta.url));
+    const gltf = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
+    return new Set(gltf.nodes.map(node => node.extras?.featureId).filter(Boolean));
+  };
+  const tiles = Object.fromEntries(["hkstp", "cuhk-north", "cuhk-south"].map(tile => [tile, tileFeatureIds(tile)]));
+  for (const id of ["hkstp", "cuhk"]) {
+    const campus = JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url)));
+    const loaded = landsdBuildingFiles(id).map(path => path.match(/landsd-buildings-(.+)\.glb$/)[1]);
+    for (const feature of campus.features) {
+      if (feature.kind !== "building") continue;
+      for (const [tile, ids] of Object.entries(tiles)) {
+        if (ids.has(feature.id)) assert.ok(loaded.includes(tile), `${id} ${feature.id} needs ${tile}`);
+      }
+    }
+  }
+});
+
 test("each campus loads bundled, photo-textured building geometry within the static host file limit", () => {
   const hkstp = landsdBuildingFiles("hkstp");
   const cuhk = landsdBuildingFiles("cuhk");
   assert.ok(hkstp.length < cuhk.length);
-  assert.deepEqual(landsdBuildingFiles("combined"), [...hkstp, ...cuhk]);
+  assert.deepEqual(landsdBuildingFiles("combined"), cuhk);
   assert.deepEqual(landsdBuildingFiles("csw"), []);
   for (const path of cuhk) {
     const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
