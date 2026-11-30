@@ -87,6 +87,20 @@ test("the print layout separates the braille labels for the closest New Asia foo
   assert.equal(naCollegeArea({ ...campus, features: [] }), null);
 });
 
+test("no building in the snapshot carries a placeholder or non-name label", () => {
+  const placeholders = new Set(["", "none", "null", "unnamed", "unnamed building", "mapped building",
+    "unknown", "n/a", "na", "building", "未命名", "未命名建築", "未命名建築物"]);
+  for (const feature of campus.features) {
+    if (feature.kind !== "building") continue;
+    for (const label of [feature.name, feature.localName]) {
+      if (label === undefined) continue;
+      assert.equal(typeof label, "string", `${feature.id} has a non-string name`);
+      if (!label.trim()) continue;
+      assert.ok(!placeholders.has(label.trim().toLowerCase()), `${feature.id} has placeholder name ${JSON.stringify(label)}`);
+    }
+  }
+});
+
 test("lat/lon conversion lands inside the same area", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
