@@ -94,7 +94,8 @@ function stitchMapxusUnits(features: RawFeature[], zoom: number): RawFeature[] {
     while (parents[index] !== index) index = parents[index];
     return index;
   };
-  const edges = new Map<string, { forward: number[]; reverse: number[] }>();
+  type Edge = { index: number; start: number; end: number };
+  const edges = new Map<string, { forward: Edge[]; reverse: Edge[] }>();
   features.forEach(({ properties, geometry }, index) => {
     if (properties.kind !== "unit") return;
     const identity = JSON.stringify(Object.entries(properties).sort(([a], [b]) => a.localeCompare(b)));
@@ -104,16 +105,24 @@ function stitchMapxusUnits(features: RawFeature[], zoom: number): RawFeature[] {
       const xBoundary = a[0] === b[0] && onTileLine((a[0] + 180) * size / 360);
       const yBoundary = a[1] === b[1] && onTileLine((1 - Math.asinh(Math.tan(a[1] * Math.PI / 180)) / Math.PI) * size / 2);
       if (!xBoundary && !yBoundary) continue;
-      const forward = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
-      const key = forward ? `${identity}:${a}:${b}` : `${identity}:${b}:${a}`;
+      const axis = xBoundary ? 1 : 0;
+      const forward = a[axis] < b[axis];
+      const key = `${identity}:${axis}:${a[1 - axis]}`;
       const edge = edges.get(key) ?? { forward: [], reverse: [] };
-      (forward ? edge.forward : edge.reverse).push(index);
+      (forward ? edge.forward : edge.reverse).push({ index, start: Math.min(a[axis], b[axis]), end: Math.max(a[axis], b[axis]) });
       edges.set(key, edge);
     }
   });
-  // The snapshot has no room IDs for many units; require an unambiguous tile-edge match.
+  // Tile encoders can round endpoints differently. Only join reciprocal, nearly coextensive matches.
+  const matches = (a: Edge, b: Edge) => a.index !== b.index
+    && Math.abs(a.start - b.start) <= 0.0000015 && Math.abs(a.end - b.end) <= 0.0000015
+    && Math.min(a.end, b.end) - Math.max(a.start, b.start) >= 0.95 * Math.max(a.end - a.start, b.end - b.start);
   for (const { forward, reverse } of edges.values()) {
-    if (forward.length === 1 && reverse.length === 1) parents[root(forward[0])] = root(reverse[0]);
+    for (const a of forward) {
+      const candidates = reverse.filter(b => matches(a, b));
+      const b = candidates[0];
+      if (candidates.length === 1 && forward.filter(edge => matches(edge, b)).length === 1) parents[root(a.index)] = root(b.index);
+    }
   }
   const groups = new Map<number, RawFeature[]>();
   features.forEach((feature, index) => {

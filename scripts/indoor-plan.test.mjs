@@ -95,6 +95,20 @@ test("Graduate Law Centre tile cuts dissolve across slabs and matched room fragm
   assert.ok(units.length < floorFeatures.filter(feature => feature.properties.kind === "unit").length);
 });
 
+test("Li Ping Medical Library rejoins a room with slightly unequal tile endpoints", () => {
+  const venue = venues.find(entry => entry.name.startsWith("Li Ping Medical Library"));
+  const floor = venue.floors.find(entry => entry.label === "2F");
+  const { units } = floorPlan(venue, floor.id);
+  const building = libraries.venues.flatMap(entry => entry.buildings).find(entry => floor.id.startsWith(entry.id));
+  const [west, south, east, north] = building.bbox;
+  const refLon = (west + east) / 2, refLat = (south + north) / 2;
+  const seamY = (refLat - 22.3792856) * 111320;
+  const endX = (114.200892 - refLon) * 111320 * Math.cos(refLat * Math.PI / 180);
+  assert.ok(units.some(shape => shape.category === "room" && shape.polygons.some(([ring]) =>
+    ring.some(([x, y]) => Math.abs(x - endX) < 0.001 && Math.abs(y - seamY) < 0.001)
+    && ring.some(([, y]) => y < seamY - 0.01) && ring.some(([, y]) => y > seamY + 0.01))));
+});
+
 test("every floor of every venue produces a plan", () => {
   for (const venue of venues) {
     assert.ok(venue.floors.length > 0, `${venue.name} has no floors`);

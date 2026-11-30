@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { DoorOpen, X } from "lucide-react";
 import { defaultFloorId, floorPlan, indoorCategory, loadIndoorVenues, ringsToPath } from "@/lib/campus-indoor";
 import type { IndoorShape, IndoorVenue } from "@/lib/campus-indoor";
@@ -16,6 +16,7 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
   const [venueId, setVenueId] = useState("");
   const [floorId, setFloorId] = useState("");
   const [selectedFeature, setSelectedFeature] = useState("");
+  const [mapChoices, setMapChoices] = useState<string[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const modal = dialog.current;
@@ -43,6 +44,18 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
   const venue = useMemo(() => venues?.find(entry => entry.id === venueId) ?? null, [venues, venueId]);
   const plan = useMemo(() => (venue && floorId ? floorPlan(venue, floorId) : null), [venue, floorId]);
   const features = useMemo(() => plan ? [...plan.units, ...plan.gates, ...plan.places].filter(shape => shape.name || shape.localName) : [], [plan]);
+  const featureLabels = useMemo(() => {
+    const counts = new Map<string, number>();
+    const labels = features.map(featureLabel);
+    for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+    const seen = new Map<string, number>();
+    return labels.map(label => {
+      if (counts.get(label) === 1) return label;
+      const index = (seen.get(label) ?? 0) + 1;
+      seen.set(label, index);
+      return `${label} (${index} of ${counts.get(label)})`;
+    });
+  }, [features]);
   const highlighted = selectedFeature === "" ? null : features[Number(selectedFeature)];
   const legend = useMemo(() => {
     if (!plan) return [];
@@ -57,7 +70,7 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
 
   function selectFloor(id: string) {
     setFloorId(id);
-    setSelectedFeature("");
+    chooseFeature("");
   }
 
   function navigateFloors(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -77,11 +90,28 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
   }
 
   function featureAttrs(shape: IndoorShape) {
+    const index = features.indexOf(shape);
     return {
       "data-selected": shape === highlighted || undefined,
-      "data-named": Boolean(shape.name || shape.localName) || undefined,
-      onClick: shape.name || shape.localName ? () => setSelectedFeature(String(features.indexOf(shape))) : undefined,
+      "data-feature": index < 0 ? undefined : index,
     };
+  }
+
+  function chooseFeature(id: string) {
+    setSelectedFeature(id);
+    setMapChoices([]);
+  }
+
+  function handleMapClick(event: MouseEvent<SVGSVGElement>) {
+    const hits = new Set<string>();
+    for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+      const feature = element.closest("[data-feature]");
+      const id = feature?.getAttribute("data-feature");
+      if (id != null && event.currentTarget.contains(feature)) hits.add(id);
+    }
+    const choices = [...hits];
+    if (choices.length < 2) chooseFeature(choices[0] ?? "");
+    else setMapChoices(choices);
   }
 
   return <dialog ref={dialog} className="indoor-panel" aria-label="Indoor plan viewer" onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -110,13 +140,17 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
       {venue && <div id="indoor-floor-plan" role="tabpanel" aria-labelledby={`indoor-floor-${venue.floors.findIndex(floor => floor.id === floorId)}`} tabIndex={features.length ? undefined : 0}>
         {features.length > 0 && <div className="indoor-controls indoor-features">
           <label htmlFor="indoor-feature">Room or amenity</label>
-          <select id="indoor-feature" value={selectedFeature} onChange={event => setSelectedFeature(event.target.value)}>
+          <select id="indoor-feature" value={selectedFeature} onChange={event => chooseFeature(event.target.value)}>
             <option value="">Choose a feature</option>
-            {features.map((shape, index) => <option key={index} value={index}>{featureLabel(shape)}</option>)}
+            {featureLabels.map((label, index) => <option key={index} value={index}>{label}</option>)}
           </select>
         </div>}
-        {highlighted && <p className="indoor-feature-label">{featureLabel(highlighted)}</p>}
-        {plan && <svg className="indoor-svg" viewBox={plan.viewBox.join(" ")} role="img" aria-label={`${venue.name} ${plan.floor.label} floor plan`} preserveAspectRatio="xMidYMid meet">
+        {highlighted && <p className="indoor-feature-label">{featureLabels[Number(selectedFeature)]}</p>}
+        {mapChoices.length > 0 && <div className="indoor-map-choices" role="group" aria-label="Features at this spot">
+          <span>Features at this spot:</span>
+          {mapChoices.map(id => <button key={id} type="button" onClick={() => chooseFeature(id)}>{featureLabels[Number(id)]}</button>)}
+        </div>}
+        {plan && <svg className="indoor-svg" viewBox={plan.viewBox.join(" ")} role="img" aria-label={`${venue.name} ${plan.floor.label} floor plan`} preserveAspectRatio="xMidYMid meet" onClick={handleMapClick}>
           {plan.outline.map((polygon, index) => <path key={index} className="indoor-floor-outline" fillRule="evenodd" d={ringsToPath(polygon)}/>)}
           {plan.units.map((shape, index) => <g key={index} className="indoor-unit" fill={indoorCategory(shape.category).color} fillOpacity={0.45} {...featureAttrs(shape)}>
             <title>{featureLabel(shape)}</title>
