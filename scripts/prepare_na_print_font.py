@@ -1,0 +1,40 @@
+"""Extend the New Asia print subset from the upstream Noto Sans TC variable TTF."""
+
+import argparse
+import json
+from pathlib import Path
+
+from fontTools import subset
+from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("font", type=Path, help="Path to NotoSansTC-VF.ttf")
+    args = parser.parse_args()
+
+    root = Path(__file__).resolve().parents[1]
+    output = root / "public/fonts/na-print-chinese.woff"
+    with TTFont(output) as previous:
+        codepoints = set(previous.getBestCmap())
+
+    campus = json.loads((root / "public/data/cuhk.json").read_text(encoding="utf-8"))
+    names = (feature.get(key) or "" for feature in campus["features"] if feature["kind"] == "building"
+             for key in ("name", "localName"))
+    print_ui = (root / "components/na-college-print.tsx").read_text(encoding="utf-8")
+    codepoints.update(ord(char) for char in "".join(names) + print_ui + "涼亭" if ord(char) > 127)
+
+    with TTFont(args.font, recalcTimestamp=False) as font:
+        if missing := codepoints - font.getBestCmap().keys():
+            parser.error("Missing glyphs in source font: " + "".join(map(chr, sorted(missing))))
+        instantiateVariableFont(font, {"wght": 500}, inplace=True)
+        subsetter = subset.Subsetter()
+        subsetter.populate(unicodes=codepoints)
+        subsetter.subset(font)
+        font.flavor = "woff"
+        font.save(output)
+
+
+if __name__ == "__main__":
+    main()

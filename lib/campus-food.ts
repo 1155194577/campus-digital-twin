@@ -52,7 +52,7 @@ export function foodLabel(place: Pick<FoodPlace, "kind" | "name">) {
 
 export function foodFacts(place: FoodPlace) {
   const facts: [string, string][] = [];
-  if (place.tags.cuisine) facts.push(["Cuisine", place.tags.cuisine.split(";").join(", ")]);
+  if (place.tags.cuisine) facts.push(["Cuisine", place.tags.cuisine.split(";").map(c => c.trim().replace(/_/g, " ")).join(", ")]);
   if (place.tags.opening_hours) facts.push(["Hours", place.tags.opening_hours]);
   if (place.tags.takeaway === "yes") facts.push(["Takeaway", "Yes"]);
   else if (place.tags.takeaway === "no") facts.push(["Takeaway", "No"]);
