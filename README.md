@@ -38,6 +38,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - GeoJSON export and responsive building directory.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
 - Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices and bus stops when those snapshots exist.
+- Student hostels for all nine CUHK colleges, audited against each college's official website: mapped hostel buildings carry their official place counts when selected.
 
 ## Data provenance and limitations
 
@@ -46,6 +47,8 @@ The compact snapshots in `public/data` were retrieved from the OpenStreetMap map
 Buildings without a mapped OSM name in `public/data/cuhk.json` carry names from the Lands Department "Building" open-data dataset, matched by footprint with `scripts/supplement_cuhk_names.py`; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
 Famous campus landmarks that the building/water/road classification skips are appended to `public/data/cuhk.json` by `scripts/supplement_cuhk_landmarks.py` (run it after `prepare_campuses.py`; see [DATA-LICENSE.md](DATA-LICENSE.md)): the New Asia and United College water towers 君子塔 and 淑女塔 (rendered from their real Lands Department photogrammetric meshes in the Real appearance), the Gate of Wisdom 仲門 on the Beacon in front of the University Library, the Shaw College sign sculpture nicknamed Woman's Leg 女人腳, the Sir Charles Kao statue 高錕銅像 by the Ho Sin-Hang Engineering Building podium, and the New Asia Concourse 圓形廣場 amphitheatre, mapped as a low plaza platform from its OpenStreetMap square polygon.
+
+Student hostels for the nine CUHK colleges are audited in `public/data/cuhk-hostels.json` by `scripts/scrape_cuhk_hostels.py` from the colleges' official hostel pages (hostel names, place counts and source page per college; each scrape re-verifies the pages). `scripts/supplement_cuhk_hostels.py` applies the audit to `public/data/cuhk.json`: the C.W. Chu College premises are a dormitory, and mapped hostel buildings carry their official place counts as location notes shown in the building panel. The Wu Yee Sun East/West hostel blocks and Morningside's Tower Block are not separately mapped in OpenStreetMap (Morningside's Maurice R. Greenberg Building is mapped), so their college features carry a hostel locationNote instead; 如日坊 House of Sunny Living and Shaw College's Wen Lan Tang 文瀾堂 are non-hostel college facilities buildings. See [DATA-LICENSE.md](DATA-LICENSE.md).
 
 `public/data/cuhk-indoor.json` is a snapshot of the CUHK Library indoor floor plans (per-floor rooms, gates and places for ten CUHK indoor venues), scraped by `scripts/scrape_cuhk_indoor.py` from the Mapxus-powered library viewer. Indoor geometry and labels are © Mapxus / The Chinese University of Hong Kong; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
