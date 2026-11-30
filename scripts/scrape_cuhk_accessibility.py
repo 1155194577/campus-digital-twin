@@ -130,7 +130,7 @@ def main():
         "buildings": buildings,
     }
     try:
-        previous = json.loads(output.read_text(encoding="utf-8"))
+        previous = json.loads(output.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         previous = {}
     except (json.JSONDecodeError, UnicodeDecodeError) as error:

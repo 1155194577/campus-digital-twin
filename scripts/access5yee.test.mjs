@@ -164,16 +164,21 @@ with TemporaryDirectory() as folder:
         initial = json.loads(path.read_text(encoding="utf-8"))
         assert [device["id"] for device in initial["devices"]] == ["node/2"]
         assert not any(key in initial for key in provenance)
-        path.write_text(json.dumps({
+        existing = json.dumps({
             "devices": [{"id": "node/1", "kind": "lift"}, community],
             "buildings": {"way/1": "yes"},
             **provenance,
-        }), encoding="utf-8")
-        scraper.main()
-        refreshed = json.loads(path.read_text(encoding="utf-8"))
-        assert refreshed["devices"] == initial["devices"] + [community]
-        assert refreshed["buildings"] == {}
-        assert {key: refreshed[key] for key in provenance} == provenance
+        })
+        for encoding in ("utf-8", "utf-8-sig"):
+            path.write_text(existing, encoding=encoding)
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                scraper.main()
+            refreshed = json.loads(path.read_text(encoding="utf-8"))
+            assert refreshed["devices"] == initial["devices"] + [community]
+            assert refreshed["buildings"] == {}
+            assert {key: refreshed[key] for key in provenance} == provenance
+            assert not stderr.getvalue()
         for invalid in (b"", b"{invalid", bytes([255])):
             path.write_bytes(invalid)
             stderr = io.StringIO()
