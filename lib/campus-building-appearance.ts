@@ -9,6 +9,7 @@ const landsdTiling: Record<string, readonly string[]> = {
   hkstp: ["hkstp"],
   cuhk: ["hkstp", "cuhk-north", "cuhk-south"],
   combined: ["hkstp", "cuhk-north", "cuhk-south"],
+  csw: ["csw-a", "csw-b", "csw-c", "csw-d"],
 };
 
 export function landsdBuildingFiles(campusId: string) {

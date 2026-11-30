@@ -28,6 +28,7 @@ import xml.etree.ElementTree as ET
 CAMPUSES = {
     "cuhk": (114.198, 22.410, 114.21515, 22.42845),
     "hkstp": (114.205, 22.421, 114.216, 22.431),
+    "csw": (114.136, 22.331, 114.158, 22.344),
 }
 MAP_API = "https://api.openstreetmap.org/api/0.6/map?bbox={bbox}"
 USER_AGENT = "campus-digital-twin/1.0 (github.com/1155194577/campus-digital-twin)"

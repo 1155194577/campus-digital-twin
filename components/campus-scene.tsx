@@ -7,7 +7,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BusFront, ChevronsUp, Coffee, DoorOpen, Footprints, IceCreamCone, MoveHorizontal, MoveVertical, Toilet, TrainFront, TrendingUp, Utensils, UtensilsCrossed, Wine } from "lucide-react";
 import { accessibilityKinds, deviceLabel, projectDevice } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind } from "@/lib/campus-accessibility";
-import { isTransitPlace, projectPlace, universityStation } from "@/lib/campus-places";
+import { isTransitPlace, projectPlace, stationFor } from "@/lib/campus-places";
 import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
 import { projectStop, stopLabel } from "@/lib/campus-bus";
 import type { BusStop } from "@/lib/campus-bus";
@@ -306,8 +306,8 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
   const lastAction = useRef<ViewerAction | null>(null);
   const callbacks = useRef({ onSelect, onMapPoint, onError, onModelError, onReady, onModelInfo, onHeadingChange });
   const upAxisRef = useRef(upAxis);
-  const showTransitMarker = showTransit && campus.id === "cuhk" && !modelFiles.length;
-  const marker = showTransitMarker ? (selected?.kind === "exit" ? selected : universityStation) : null;
+  const showTransitMarker = showTransit && !modelFiles.length;
+  const marker = showTransitMarker ? (selected && isTransitPlace(selected) ? selected : stationFor(campus.id)) : null;
   useEffect(() => { callbacks.current = { onSelect, onMapPoint, onError, onModelError, onReady, onModelInfo, onHeadingChange }; }, [onSelect, onMapPoint, onError, onModelError, onReady, onModelInfo, onHeadingChange]);
 
   useEffect(() => {

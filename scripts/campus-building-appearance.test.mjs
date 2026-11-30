@@ -43,8 +43,8 @@ test("each campus loads every LandsD tile that holds one of its buildings", () =
     const gltf = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
     return new Set(gltf.nodes.map(node => node.extras?.featureId).filter(Boolean));
   };
-  const tiles = Object.fromEntries(["hkstp", "cuhk-north", "cuhk-south"].map(tile => [tile, tileFeatureIds(tile)]));
-  for (const id of ["hkstp", "cuhk"]) {
+  const tiles = Object.fromEntries(["hkstp", "cuhk-north", "cuhk-south", "csw-a", "csw-b", "csw-c", "csw-d"].map(tile => [tile, tileFeatureIds(tile)]));
+  for (const id of ["hkstp", "cuhk", "csw"]) {
     const campus = JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url)));
     const loaded = landsdBuildingFiles(id).map(path => path.match(/landsd-buildings-(.+)\.glb$/)[1]);
     for (const feature of campus.features) {
@@ -59,10 +59,11 @@ test("each campus loads every LandsD tile that holds one of its buildings", () =
 test("each campus loads bundled, photo-textured building geometry within the static host file limit", () => {
   const hkstp = landsdBuildingFiles("hkstp");
   const cuhk = landsdBuildingFiles("cuhk");
+  const csw = landsdBuildingFiles("csw");
   assert.ok(hkstp.length < cuhk.length);
   assert.deepEqual(landsdBuildingFiles("combined"), cuhk);
-  assert.deepEqual(landsdBuildingFiles("csw"), []);
-  for (const path of cuhk) {
+  assert.deepEqual(csw, ["/data/landsd-buildings-csw-a.glb", "/data/landsd-buildings-csw-b.glb", "/data/landsd-buildings-csw-c.glb", "/data/landsd-buildings-csw-d.glb"]);
+  for (const path of [...cuhk, ...csw]) {
     const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
     assert.equal(bytes.toString("ascii", 0, 4), "glTF");
     assert.ok(bytes.length < 25 * 1024 * 1024);
