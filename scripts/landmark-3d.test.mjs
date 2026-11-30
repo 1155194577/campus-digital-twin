@@ -4,7 +4,8 @@ import test from "node:test";
 import { inflateSync } from "node:zlib";
 import { cuhkBuildingRegion } from "../lib/cuhk-regions.ts";
 import { naCollegeArea } from "../lib/na-college-map.ts";
-import { pathSegmentsInRing } from "../lib/path-polygon.ts";
+import { pathOnPlatforms, pathSurfaceSegments } from "../lib/path-polygon.ts";
+import { decodeCampusTerrain, terrainHeight, terrainSegment } from "../lib/campus-terrain.ts";
 
 const campus = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url), "utf8"));
 const byId = new Map(campus.features.map(feature => [feature.id, feature]));
@@ -81,6 +82,9 @@ test("the plaza stays out of the NA tactile sheet building list", () => {
   assert.ok(!area.buildings.some(b => b.name.includes("廣場")), "plaza must not appear under any name");
 });
 
+const liftedSegments = (path, points) =>
+  pathSurfaceSegments(path, [{ points, height: 3.1 }]).filter(({ height }) => height !== undefined).map(({ start, end }) => [start, end]);
+
 test("both mapped ways have segments that can be drawn on top of the New Asia plaza", () => {
   const plaza = byId.get("way/230182600").points;
   for (const [id, category, start, end] of [
@@ -89,16 +93,35 @@ test("both mapped ways have segments that can be drawn on top of the New Asia pl
   ]) {
     const road = byId.get(id);
     assert.equal(road.category, category);
-    const segments = pathSegmentsInRing(road.points, plaza);
+    const segments = liftedSegments(road.points, plaza);
     assert.ok(segments.some(segment => JSON.stringify(segment) === JSON.stringify([start, end])), id);
   }
 });
 
 test("only the interior parts of a path crossing a concave plaza are lifted", () => {
   const plaza = [[0, 0], [3, 0], [3, 3], [2, 3], [2, 1], [1, 1], [1, 3], [0, 3], [0, 0]];
-  assert.deepEqual(pathSegmentsInRing([[-1, 2], [4, 2]], plaza), [
+  assert.deepEqual(liftedSegments([[-1, 2], [4, 2]], plaza), [
     [[0, 2], [1, 2]], [[2, 2], [3, 2]],
   ]);
+});
+
+test("New Asia stairs connect to the platform at the same vertex in flat and terrain modes", () => {
+  const plaza = byId.get("way/230182600");
+  const stairs = byId.get("way/230286886");
+  const bin = readFileSync(new URL("../public/data/cuhk-terrain.bin", import.meta.url));
+  const terrain = decodeCampusTerrain(campus.width, campus.depth, bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength));
+  const [start, crossing, end] = stairs.points;
+  for (const grid of [undefined, terrain]) {
+    const sample = (a, b) => grid ? terrainSegment(grid, a, b) : [a, b];
+    const ground = ([x, z]) => (grid ? terrainHeight(grid, x, z) : 0) + .9;
+    const roof = (grid ? Math.max(...plaza.points.slice(1).flatMap((point, i) =>
+      sample(plaza.points[i], point).map(([x, z]) => terrainHeight(grid, x, z)))) : 1) + plaza.height + .1;
+    const vertices = pathOnPlatforms(stairs.points, [{ points: plaza.points, height: roof }], ground, sample);
+    assert.deepEqual(vertices[0], [start[0], ground(start), start[1]]);
+    assert.deepEqual(vertices.filter(([x, , z]) => x === crossing[0] && z === crossing[1]), [[crossing[0], roof, crossing[1]]]);
+    assert.deepEqual(vertices.slice(-2), [[crossing[0], roof, crossing[1]], [end[0], roof, end[1]]]);
+    assert.ok(vertices.at(-3)[2] < crossing[1] && vertices.at(-3)[1] < roof);
+  }
 });
 
 test("the bundled Chinese webfont covers the plaza's local name", () => {
