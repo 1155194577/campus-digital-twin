@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
 import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Check, ChevronDown, ChevronRight, Crosshair, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, Waves, X } from "lucide-react";
-import { accessibilityKinds, buildingWheelchair, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
+import { accessibilityKinds, buildingWheelchair, deviceAttribution, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
 import { loadBusStops, stopFacts, stopLabel } from "@/lib/campus-bus";
 import type { BusStop } from "@/lib/campus-bus";
@@ -18,7 +18,7 @@ import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/comb
 import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { buildWalkingGraph, distance, findWalkingRoute, formatEndpoint, parseEndpoint } from "@/lib/walking-route";
-import { campusAttributions, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
+import { campusGeoJson, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
 import RoutePlanner, { type EndpointSlot } from "./route-planner";
 import NaCollegePrint from "./na-college-print";
 import CourseTimetable from "./course-timetable";
@@ -41,6 +41,7 @@ const photoCovered = new Set<string>(["park","water"]);
 const transitPlaces = [universityStation,...universityExits];
 const regionKeys = Object.keys(cuhkRegions) as CuhkRegion[];
 const accessibilityKindKeys = Object.keys(accessibilityKinds) as AccessibilityKind[];
+const charlesKaoStatueSource = "https://www.cpr.cuhk.edu.hk/en/press/the-chinese-university-unveils-statue-of-professor-sir-charles-kao/";
 
 function normalizeBuildingName(name: string) {
   return name.normalize("NFKC").toLowerCase().replace(/['‘’ʼ.]/g,"").replace(/[\p{P}\s]+/gu," ").trim();
@@ -203,6 +204,7 @@ export default function CampusApp() {
   },[accessibilityDevices]);
   const selectedDevice=useMemo(()=>deviceId?accessibilityDevices.find(device=>device.id===deviceId)??null:null,[accessibilityDevices,deviceId]);
   const selectedDeviceBuilding=selectedDevice&&activeCampus?deviceBuilding(selectedDevice,activeCampus):null;
+  const selectedDeviceAttribution=selectedDevice?deviceAttribution(selectedDevice):null;
   const buildings=useMemo(()=>campus?.features.filter(f=>f.kind==="building")??[],[campus]);
   const named=useMemo(()=>buildings.filter(f=>f.name).sort((a,b)=>a.name.localeCompare(b.name)),[buildings]);
   const footprintsByName=useMemo(()=>{
@@ -316,7 +318,7 @@ export default function CampusApp() {
   const modelName=modelFiles.length>1?`${modelFiles.length} parts`:modelFiles[0]?.name;
   const exportData=()=>{
     if(!campus)return;
-    const file=new Blob([JSON.stringify({type:"FeatureCollection",attribution:campusAttributions(campus.features).join(" "),snapshot:campus.fetchedAt,features:campus.features.map(f=>({type:"Feature",id:f.id,properties:{name:f.name,nameSource:f.nameSource,kind:f.kind,height:f.height,heightEstimated:f.heightEstimated},geometry:{type:f.kind==="road"?"LineString":"Polygon",coordinates:f.kind==="road"?f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320]):[f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320])]}}))})],{type:"application/geo+json"});
+    const file=new Blob([JSON.stringify(campusGeoJson(campus))],{type:"application/geo+json"});
     const url=URL.createObjectURL(file);const link=document.createElement("a");link.href=url;link.download=`${campus.id}-campus.geojson`;link.click();URL.revokeObjectURL(url);
   };
   const exportTactileArea=()=>{
@@ -460,20 +462,23 @@ export default function CampusApp() {
                 {showRegions&&selected.kind==="building"&&<p className="building-region-label">{cuhkRegions[cuhkBuildingRegion(selected)].name}</p>}
                 {selected.kind==="building"&&buildingWheelchair(accessibility?.buildings,selected.id)&&<p className="height-note">{wheelchairLabels[buildingWheelchair(accessibility?.buildings,selected.id) as keyof typeof wheelchairLabels]??`Wheelchair: ${buildingWheelchair(accessibility?.buildings,selected.id)}`}</p>}
                 <div className="feature-facts"><div><span>Height {selected.heightEstimated?"(estimated)":"(mapped)"}</span><strong>{selected.height.toFixed(1)}<small> m</small></strong></div><div><span>Footprint</span><strong>{selected.area?.toLocaleString()}<small> m²</small></strong></div></div>
-                <p className="height-note">{selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
+                <p className="height-note">{selected.category==="water_tower"?"Height estimated from the Lands Department 3D mesh. Not survey-grade.":selected.category==="artwork"?"Approximate height. Not survey-grade.":selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
                 <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus building</button>
                 {isCuhk&&!showTimetable&&<button className="osm-link" type="button" onClick={()=>{setTimetableOpen(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#cuhk-timetable input")?.focus());}}>View building courses<ChevronRight size={12}/></button>}
-                <a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
+                {selected.id==="landmark/charles-kao-statue"?<>
+                  {selected.locationNote&&<p className="height-note">{selected.locationNote}</p>}
+                  <a className="osm-link" href={charlesKaoStatueSource} target="_blank" rel="noreferrer">About the statue (CUHK)<ArrowUpRight size={12}/></a>
+                </>:<a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
               </>}
             </article>}
-            {selectedDevice&&showRegions&&!planning&&<article className="feature-card accessibility-card">
+            {selectedDevice&&selectedDeviceAttribution&&showRegions&&!planning&&<article className="feature-card accessibility-card">
               <div className="feature-card-top"><span><Accessibility size={15}/>ACCESSIBILITY · {accessibilityKinds[selectedDevice.kind].label.toUpperCase()}</span><button className="icon-button" aria-label="Close accessibility details" onClick={()=>setDeviceId(null)}><X size={16}/></button></div>
               <h3>{deviceLabel(selectedDevice)}</h3>
               {selectedDevice.localName&&selectedDevice.localName!==selectedDevice.name&&<p className="local-name">{selectedDevice.localName}</p>}
               {selectedDeviceBuilding&&<p className="building-region-label">In {selectedDeviceBuilding.name||"Mapped building"}</p>}
               {deviceFacts(selectedDevice).length>0&&<div className="feature-facts">{deviceFacts(selectedDevice).map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>}
-              <p className="height-note">Mapped by OpenStreetMap contributors; verify on site before relying on it for access planning.</p>
-              <a className="osm-link" href={`https://www.openstreetmap.org/${selectedDevice.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
+              <p className="height-note">{selectedDeviceAttribution.note}</p>
+              <a className="osm-link" href={selectedDeviceAttribution.href} target="_blank" rel="noreferrer">{selectedDeviceAttribution.linkLabel}<ArrowUpRight size={12}/></a>
             </article>}
             {selectedStop&&busStops&&<article className="feature-card bus-card">
               <div className="feature-card-top"><span><BusFront size={15}/>BUS · {selectedStop.kind==="station"?"INTERCHANGE":"STOP"}</span><button className="icon-button" aria-label="Close bus stop details" onClick={()=>selectStop(null)}><X size={16}/></button></div>
@@ -481,7 +486,7 @@ export default function CampusApp() {
               {selectedStop.localName&&selectedStop.localName!==selectedStop.name&&<p className="local-name">{selectedStop.localName}</p>}
               {stopFacts(selectedStop).length>0&&<div className="feature-facts">{stopFacts(selectedStop).map(([term,definition])=><div key={term}><span>{term}</span><strong>{definition}</strong></div>)}</div>}
               <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus stop</button>
-              <a className="osm-link" href={`https://www.openstreetmap.org/${selectedStop.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
+              {/^(node|way|relation)\//.test(selectedStop.id)&&<a className="osm-link" href={`https://www.openstreetmap.org/${selectedStop.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
             </article>}
             </div>
           </div>

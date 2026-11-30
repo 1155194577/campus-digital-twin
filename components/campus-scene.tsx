@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { BusFront, ChevronsUp, DoorOpen, Footprints, MoveHorizontal, MoveVertical, Toilet, TrainFront } from "lucide-react";
+import { BusFront, ChevronsUp, DoorOpen, Footprints, MoveHorizontal, MoveVertical, Toilet, TrainFront, TrendingUp } from "lucide-react";
 import { accessibilityKinds, deviceLabel, projectDevice } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind } from "@/lib/campus-accessibility";
 import { isTransitPlace, projectPlace, universityStation } from "@/lib/campus-places";
@@ -268,7 +268,7 @@ function fitModel(s: SceneState, upAxis: UpAxis): ModelInfo | null {
 }
 
 const deviceIcons: Record<AccessibilityKind, typeof MoveVertical> = {
-  lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
+  lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, ramp: TrendingUp, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
 };
 
 export default function CampusScene({ campus, terrain, groundImage, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {

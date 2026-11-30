@@ -4,6 +4,8 @@ export type Feature = {
   name: string; localName?: string; nameSource?: "landsd"; points: Point[]; height: number;
   heightEstimated: boolean; levels?: string; category: string; area?: number;
   lat: number; lon: number;
+  syntheticFootprint?: true;
+  locationNote?: string;
   walkNodes?: string[];
   crossing?: boolean;
   tactilePaving?: string;

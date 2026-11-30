@@ -36,9 +36,9 @@ test("optional print markers accept valid records and tolerate empty and failed 
 test("the NA College selection captures every named New Asia building and skips unnamed footprints", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
-  assert.equal(area.buildings.length, 10);
-  assert.equal(placeNaBuildingLabels(area, 273, 126).length, 10);
-  assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 10 }, (_, i) => i + 1));
+  assert.equal(area.buildings.length, 11);
+  assert.equal(placeNaBuildingLabels(area, 273, 126).length, 11);
+  assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 11 }, (_, i) => i + 1));
   for (const { feature } of area.buildings) {
     assert.ok((feature.name || feature.localName || "").trim(), `${feature.id} has no name`);
   }
@@ -48,12 +48,13 @@ test("the NA College selection captures every named New Asia building and skips 
   const names = new Set(area.buildings.map(b => b.feature.name));
   for (const name of ["Cheng Ming Building", "Humanities Building", "Ch'ien Mu Library",
     "Staff Student Centre - Leung Hung Kee Building", "Chih Hsing Hall", "Friendship Lodge",
-    "Xuesi Hall", "Grace Tien Hall", "Daisy Li Hall", "Mei Yun Tang"]) {
+    "Xuesi Hall", "Grace Tien Hall", "Daisy Li Hall", "Mei Yun Tang", "NA Water Tower"]) {
     assert.ok(names.has(name), `missing ${name}`);
   }
   const hostels = area.buildings.filter(b => b.facility === "hostel");
   assert.equal(hostels.length, 6);
   assert.ok(area.buildings.some(b => b.facility === "library" && b.feature.name === "Ch'ien Mu Library"));
+  assert.ok(area.buildings.some(b => b.englishName === "NA Water Tower" && b.name === "君子塔"));
 });
 
 test("a Chinese-only New Asia building keeps its map name and braille index without an English placeholder", () => {

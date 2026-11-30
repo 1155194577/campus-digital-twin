@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { railwayEntranceSource, universityExits, universityStation } from "../lib/campus-places.ts";
 import { combineCampuses } from "../lib/combined-campus.ts";
-import { campusAttributions, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "../lib/tactile-area.ts";
+import { campusAttributions, campusGeoJson, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "../lib/tactile-area.ts";
 import { parseEndpoint } from "../lib/walking-route.ts";
 
 const center = [22.42, 114.21];
@@ -143,4 +143,24 @@ test("credits supplemental CUHK building names in campus and tactile exports", (
   assert.equal(lakeside.exported.properties.name, "Lakeside 2");
   assert.equal(lakeside.exported.properties.nameSource, "landsd");
   assert.equal(lakeside.data.attribution, credits.join(" "));
+});
+
+test("campus and tactile exports identify synthetic artwork footprints and approximate locations", () => {
+  const campus = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url)));
+  const full = campusGeoJson(campus);
+  const fixtures = [
+    ["node/1716392602", true, undefined],
+    ["landmark/charles-kao-statue", true, "Approximate location on the Ho Sin-Hang Engineering Building podium."],
+    ["way/1072300298", undefined, undefined],
+  ];
+  for (const [id, syntheticFootprint, locationNote] of fixtures) {
+    const feature = campus.features.find(f => f.id === id);
+    const area = tactileGeoJson(campus, tactileArea(campus.center, feature.points), [null, null], null);
+    for (const data of [full, area]) {
+      const exported = data.features.find(f => f.id === id);
+      assert.equal(exported.geometry.type, "Polygon");
+      assert.equal(exported.properties.syntheticFootprint, syntheticFootprint);
+      assert.equal(exported.properties.locationNote, locationNote);
+    }
+  }
 });

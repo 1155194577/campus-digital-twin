@@ -150,6 +150,14 @@ test("audit every bundled LandsD match against current footprints, including the
     rejectedByCampus.set(campus.id, new Map(rejected));
     t.diagnostic(`${campus.id}: ${matches.length - rejected.length}/${matches.length} accepted; fallback ${rejected.map(([id, coverage]) => `${id} (${(coverage * 100).toFixed(1)}%)`).join(", ")}`);
     assert.ok(matches.length > rejected.length, `${campus.id} should retain well-covered models`);
+    if (campus.id !== "hkstp") {
+      const coverageById = new Map(coverages);
+      for (const [name, id] of [["君子塔", "way/134408692"], ["淑女塔", "way/135193162"]]) {
+        const coverage = coverageById.get(id);
+        t.diagnostic(`${campus.id}: ${name} mesh coverage ${(coverage * 100).toFixed(1)}%`);
+        assert.ok(coverage >= minimumBuildingCoverage, `${name} should use its LandsD mesh in ${campus.id}`);
+      }
+    }
     if (campus.id === "cuhk") {
       const fixtures = [
         ["Wu Yee Sun College", "way/194547401", 2, 25],
