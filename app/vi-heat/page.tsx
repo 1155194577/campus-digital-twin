@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Eye, Info, MapPin, Users } from "lucide-react";
 
@@ -74,6 +74,15 @@ export default function ViHeatPage() {
   const [error, setError] = useState<string | null>(null);
   const [metric, setMetric] = useState<"count" | "rate">("count");
   const [selectedDc, setSelectedDc] = useState<number | null>(null);
+  const overviewHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusOverviewRef = useRef(false);
+
+  useEffect(() => {
+    if (selectedDc === null && focusOverviewRef.current) {
+      focusOverviewRef.current = false;
+      overviewHeadingRef.current?.focus();
+    }
+  }, [selectedDc]);
 
   useEffect(() => {
     let cancelled = false;
@@ -266,7 +275,16 @@ export default function ViHeatPage() {
             <div className="vh-scroll">
               {selected ? (
                 <article className="vh-district-detail" aria-live="polite">
-                  <button type="button" className="vh-back" onClick={() => setSelectedDc(null)}>← All Hong Kong</button>
+                  <button
+                    type="button"
+                    className="vh-back"
+                    onClick={() => {
+                      focusOverviewRef.current = true;
+                      setSelectedDc(null);
+                    }}
+                  >
+                    ← All Hong Kong
+                  </button>
                   <h2>{selected.en} <span lang="zh">{selected.zh}</span></h2>
                   <p className="vh-sub">{selected.broadArea} {selected.broadAreaZh} · District Council district {selected.dc}</p>
                   <dl className="vh-stats">
@@ -311,7 +329,7 @@ export default function ViHeatPage() {
                 </article>
               ) : (
                 <article>
-                  <h2>Where are visually impaired people?</h2>
+                  <h2 ref={overviewHeadingRef} tabIndex={-1}>Where are visually impaired people?</h2>
                   <p className="vh-sub">
                     No government publishes district-level counts. District figures are model estimates
                     (age-band prevalence from C&amp;SD Report No. 63 applied to 2021 Census districts, rescaled
