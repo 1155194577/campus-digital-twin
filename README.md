@@ -51,7 +51,7 @@ The bounds include surrounding buildings. The snapshot has no terrain or slope m
 
 The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) is a static snapshot from the Lands Department 3D Indoor MTR Station Map, retrieved by `scripts/scrape_mtr_indoor.py`. Map from Lands Department, © Government of the Hong Kong SAR, subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC); see [DATA-LICENSE.md](DATA-LICENSE.md).
 
-CUHK bus stops and interchanges (`public/data/cuhk-bus.json`) come from the same OpenStreetMap snapshot area, extracted by `scripts/scrape_bus_stops.py` with the ODbL attribution above. They include mapped routes, operators and stop facilities, not live arrival data.
+CUHK and HKSTP bus stops and interchanges (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) come from the same OpenStreetMap snapshot areas, extracted by `scripts/scrape_bus_stops.py` with the ODbL attribution above. They include mapped routes, operators and stop facilities, not live arrival data.
 
 Unit tests (Node.js 22.18+): `node --test scripts/*.test.mjs`.
 
