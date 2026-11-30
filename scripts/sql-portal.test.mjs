@@ -78,6 +78,30 @@ test("runSelect rejects non-read-only and multi-statement input", async () => {
     }
     assert.equal(runSelect(db, "SELECT 1 AS one").rows[0][0], 1);
     assert.throws(() => runSelect(db, "-- just a comment"));
+    const [before] = runSelect(db, "SELECT COUNT(*), MAX(name) FROM buildings").rows;
+    for (const sql of [
+      "WITH x AS (SELECT 1) DELETE FROM buildings",
+      "WITH x AS (SELECT 1) UPDATE buildings SET name = 'x'",
+      "WITH x AS (SELECT 1) INSERT INTO campus (id) VALUES ('x')",
+    ]) {
+      assert.throws(() => runSelect(db, sql), undefined, `should reject: ${sql}`);
+    }
+    assert.deepEqual(runSelect(db, "SELECT COUNT(*), MAX(name) FROM buildings").rows[0], before);
+  } finally {
+    db.close();
+  }
+});
+
+test("runSelect keeps quoted semicolons and comment markers intact", async () => {
+  const db = await createCampusDb({ campus, food: null, stops: null, devices: null });
+  try {
+    assert.deepEqual(
+      runSelect(db, "SELECT 'cantonese;western' AS a, '--x' AS b, '/*y*/' AS c, \"a;b\" FROM (SELECT 1 AS \"a;b\");").rows[0],
+      ["cantonese;western", "--x", "/*y*/", 1],
+    );
+    assert.equal(runSelect(db, "SELECT 'it''s;' AS v -- trailing ; comment").rows[0][0], "it's;");
+    assert.equal(runSelect(db, "/* lead; */ SELECT 2").rows[0][0], 2);
+    assert.throws(() => runSelect(db, "SELECT 'a;b'; DELETE FROM buildings"));
   } finally {
     db.close();
   }

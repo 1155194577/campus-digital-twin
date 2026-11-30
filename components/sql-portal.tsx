@@ -22,13 +22,25 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
   const [running, setRunning] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null);
   const sqlInput = useRef<HTMLTextAreaElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const focused = document.activeElement;
     closeButton.current?.focus();
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    document.addEventListener("keydown", escape);
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { onClose(); return; }
+      if (event.key !== "Tab" || !overlay.current) return;
+      const focusable = Array.from(overlay.current.querySelectorAll<HTMLElement>("button:not([disabled]), textarea, [tabindex]:not([tabindex='-1'])"));
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const inside = active instanceof Node && overlay.current.contains(active);
+      if (event.shiftKey && (!inside || active === first)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (!inside || active === last)) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", keydown);
     return () => {
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", keydown);
       if (focused instanceof HTMLElement) focused.focus();
     };
   }, [onClose]);
@@ -65,7 +77,7 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
     anchor.click();
     URL.revokeObjectURL(url);
   };
-  return <div className="sql-overlay" role="dialog" aria-label="SQL portal">
+  return <div ref={overlay} className="sql-overlay" role="dialog" aria-modal="true" aria-label="SQL portal">
     <button ref={closeButton} className="icon-button sql-close" aria-label="Close SQL portal" onClick={onClose}><X size={18}/></button>
     <div className="sql-portal">
       <header className="sql-header">

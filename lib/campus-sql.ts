@@ -106,19 +106,55 @@ export async function createCampusDb(input: {
         deviceBuilding(device, campus)?.name || null, device.lat, device.lon,
       ]));
   }
+  db.run("PRAGMA query_only = ON");
   return db;
 }
 
+function scanSql(sql: string) {
+  let code = "";
+  let separators = 0;
+  let index = 0;
+  while (index < sql.length) {
+    const char = sql[index];
+    if (char === "-" && sql[index + 1] === "-") {
+      const end = sql.indexOf("\n", index);
+      index = end === -1 ? sql.length : end;
+      code += " ";
+    } else if (char === "/" && sql[index + 1] === "*") {
+      const end = sql.indexOf("*/", index + 2);
+      index = end === -1 ? sql.length : end + 2;
+      code += " ";
+    } else if (char === "'" || char === '"' || char === "`" || char === "[") {
+      const close = char === "[" ? "]" : char;
+      let end = index + 1;
+      while (end < sql.length) {
+        if (sql[end] === close) {
+          if (close !== "]" && sql[end + 1] === close) { end += 2; continue; }
+          break;
+        }
+        end++;
+      }
+      code += sql.slice(index, end + 1);
+      index = end + 1;
+    } else {
+      if (char === ";") separators++;
+      code += char;
+      index++;
+    }
+  }
+  return { code: code.trim(), separators };
+}
+
 export function runSelect(db: Database, sql: string, rowLimit = SQL_ROW_LIMIT): SqlQueryResult {
-  const cleaned = sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").trim();
-  if (!cleaned) throw new Error("Enter a SQL query.");
-  if (/;/.test(cleaned.replace(/;\s*$/, ""))) throw new Error("Only a single statement is allowed.");
-  if (!/^(select|with)\b/i.test(cleaned)) throw new Error("Read-only portal: queries must start with SELECT or WITH.");
+  const { code, separators } = scanSql(sql);
+  if (!code) throw new Error("Enter a SQL query.");
+  if (separators > (code.endsWith(";") ? 1 : 0)) throw new Error("Only a single statement is allowed.");
+  if (!/^(select|with)\b/i.test(code)) throw new Error("Read-only portal: queries must start with SELECT or WITH.");
   const started = performance.now();
   const ms = () => performance.now() - started;
-  const results = db.exec(cleaned);
+  const results = db.exec(sql);
   if (!results.length) {
-    const statement = db.prepare(cleaned);
+    const statement = db.prepare(sql);
     try {
       return { columns: statement.getColumnNames(), rows: [], rowCount: 0, truncated: false, ms: ms() };
     } finally {
