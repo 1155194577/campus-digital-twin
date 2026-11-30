@@ -33,11 +33,17 @@ test("optional print markers accept valid records and tolerate empty and failed 
   assert.deepEqual(await loadNaMarkers("/bus.json", "stops", signal), []);
 });
 
-test("the NA College selection captures every mapped New Asia building", () => {
+test("the NA College selection captures every named New Asia building and skips unnamed footprints", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
-  assert.equal(area.buildings.length, 13);
-  assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 13 }, (_, i) => i + 1));
+  assert.equal(area.buildings.length, 10);
+  assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 10 }, (_, i) => i + 1));
+  for (const { feature } of area.buildings) {
+    assert.ok((feature.name || feature.localName || "").trim(), `${feature.id} has no name`);
+  }
+  assert.ok(!area.buildings.some(b => b.feature.id === "way/1021573535"));
+  assert.ok(!area.buildings.some(b => b.feature.id === "way/1021573537"));
+  assert.ok(!area.buildings.some(b => b.feature.id === "way/1021573538"));
   const names = new Set(area.buildings.map(b => b.feature.name));
   for (const name of ["Cheng Ming Building", "Humanities Building", "Ch'ien Mu Library",
     "Staff Student Centre - Leung Hung Kee Building", "Chih Hsing Hall", "Friendship Lodge",
@@ -64,8 +70,19 @@ test("the print layout separates the braille labels for the closest New Asia foo
   assert.ok(area);
   const labels = placeNaBuildingLabels(area, 273, 126);
   assert.equal(labels.length, area.buildings.length);
-  const [a, b] = labels.slice(-2);
-  assert.ok(Math.hypot(a.anchor[0] - b.anchor[0], a.anchor[1] - b.anchor[1]) < 5);
+  let pair = null;
+  let closest = Infinity;
+  for (let i = 0; i < labels.length; i++) {
+    for (let j = i + 1; j < labels.length; j++) {
+      const distance = Math.hypot(labels[i].anchor[0] - labels[j].anchor[0], labels[i].anchor[1] - labels[j].anchor[1]);
+      if (distance < closest) {
+        closest = distance;
+        pair = [labels[i], labels[j]];
+      }
+    }
+  }
+  assert.ok(pair && closest < 60, `closest anchors ${closest}`);
+  const [a, b] = pair;
   assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 13);
   assert.equal(naCollegeArea({ ...campus, features: [] }), null);
 });

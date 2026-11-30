@@ -49,7 +49,8 @@ function centroidOf(points: Point[]): Point {
 
 export function naCollegeArea(campus: Campus): NaMapArea | null {
   const buildings = campus.features
-    .filter(feature => feature.kind === "building" && cuhkBuildingRegion(feature) === "new-asia")
+    .filter(feature => feature.kind === "building" && cuhkBuildingRegion(feature) === "new-asia" &&
+      ((feature.name || "").trim() || (feature.localName || "").trim()))
     .map(feature => ({ feature, facility: facilityOf(feature), index: 0, centroid: centroidOf(feature.points) }))
     .sort((a, b) => {
       if (!a.feature.name !== !b.feature.name) return a.feature.name ? -1 : 1;
