@@ -99,7 +99,7 @@ function slug(value) {
 
 export function buildDictionary(campus) {
   const buildings = campus.features
-    .filter(feature => feature.kind === "building" && feature.name && feature.localName)
+    .filter(feature => feature.kind === "building" && feature.category !== "plaza" && feature.name && feature.localName)
     .filter(feature => isNaCollege(feature))
     .sort((a, b) => a.name.localeCompare(b.name));
   const entries = [

@@ -23,7 +23,9 @@ def main():
     names = (feature.get(key) or "" for feature in campus["features"] if feature["kind"] == "building"
              for key in ("name", "localName"))
     print_ui = (root / "components/na-college-print.tsx").read_text(encoding="utf-8")
-    codepoints.update(ord(char) for char in "".join(names) + print_ui + "涼亭" if ord(char) > 127)
+    landing_zh = json.loads((root / "app/i18n/zh.json").read_text(encoding="utf-8"))
+    printing_agent_label = landing_zh["hero"]["printingAgent"]
+    codepoints.update(ord(char) for char in "".join(names) + print_ui + "涼亭" + printing_agent_label if ord(char) > 127)
 
     with TTFont(args.font, recalcTimestamp=False) as font:
         if missing := codepoints - font.getBestCmap().keys():

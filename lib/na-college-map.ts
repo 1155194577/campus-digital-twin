@@ -72,7 +72,7 @@ function centroidOf(points: Point[]): Point {
 export function naCollegeArea(campus: Campus): NaMapArea | null {
   const buildings: NaMapBuilding[] = campus.features
     .flatMap(feature => {
-      if (feature.kind !== "building" || cuhkBuildingRegion(feature) !== "new-asia") return [];
+      if (feature.kind !== "building" || feature.category === "plaza" || cuhkBuildingRegion(feature) !== "new-asia") return [];
       const englishName = feature.name?.trim() || "";
       const name = feature.localName?.trim() || englishName;
       return name ? [{ feature, name, englishName, facility: facilityOf(feature), index: 0, centroid: centroidOf(feature.points) }] : [];

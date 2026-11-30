@@ -19,7 +19,12 @@ snapshot and cannot be labelled or receive Lands Department photogrammetric
 - the Sir Charles Kao statue 高錕銅像 on the podium of the Ho Sin-Hang
   Engineering Building, unveiled 27 September 2010 (CUHK CPR press release),
   which has no OSM feature; its anchor sits on the podium side of the
-  building's footprint and is approximate.
+  building's footprint and is approximate;
+- way/230182600 圓形廣場 New Asia Concourse, the fan-shaped amphitheatre
+  plaza between the New Asia dormitories (place=square, operator New Asia
+  College). It is paved ground, not a structure, so it has no Lands
+  Department mesh; it is added as a low platform feature with category
+  "plaza" so the plaza shape is rendered, labelled and pickable in 3D.
 
 This script fetches the OSM ways/nodes from the OpenStreetMap API and appends
 them as building features using the exact same schema and campus projection
@@ -49,6 +54,7 @@ LANDMARK_WAYS = {
     "134408692": {"height": 37},
     "135193162": {"height": 37},
     "1072300298": {"name": "Gate of Wisdom", "category": "artwork", "height": 5},
+    "230182600": {"category": "plaza", "height": 2},
 }
 LANDMARK_NODES = {
     "1716392602": {"name": "Woman's Leg College Sign", "category": "artwork",
