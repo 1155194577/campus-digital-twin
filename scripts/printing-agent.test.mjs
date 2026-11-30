@@ -170,6 +170,23 @@ test("buildCampusSTL follows terrain heights when a grid is provided", async () 
   assertPrintable(raised);
 });
 
+test("STL keeps east at +X and north at +Y while the base remains at Z=0", async () => {
+  const bounds = { minX: -60, minZ: -60, maxX: 70, maxZ: 70 };
+  const model = await buildCampusSTL(synthetic, bounds, { targetSize: 130 });
+  const view = new DataView(model.data.buffer, model.data.byteOffset, model.data.byteLength);
+  const roof = new Set();
+  for (let face = 0; face < model.stats.triangles; face++) {
+    for (let corner = 0; corner < 3; corner++) {
+      const position = 96 + face * 50 + corner * 12;
+      if (view.getFloat32(position + 8, true) === model.stats.height) {
+        roof.add(`${view.getFloat32(position, true)},${view.getFloat32(position + 4, true)}`);
+      }
+    }
+  }
+  assert.deepEqual(roof, new Set(["10,80", "50,80", "10,120", "50,120"]));
+  assertPrintable(model);
+});
+
 test("tiny structures below the printable floor are skipped and reported", async () => {
   const tiny = {
     ...synthetic,

@@ -182,7 +182,7 @@ async function exactSTL(terrain: HeightGrid | null, buildings: Building[], width
     const model = Manifold.union(parts);
     try {
       if (model.status() !== "NoError" || model.isEmpty()) return null;
-      return exportSTL(model.getMesh());
+      return exportSTL(model.getMesh(), depth);
     } finally {
       model.delete();
     }
@@ -191,10 +191,15 @@ async function exactSTL(terrain: HeightGrid | null, buildings: Building[], width
   }
 }
 
-function exportSTL({ vertProperties, triVerts }: SolidMesh) {
+function exportSTL({ vertProperties, triVerts }: SolidMesh, depth: number) {
   const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(vertProperties, 3));
-  geometry.setIndex(Array.from(triVerts));
+  const positions = new Float32BufferAttribute(vertProperties, 3);
+  const southEdge = Math.fround(depth);
+  for (let i = 0; i < positions.count; i++) positions.setY(i, southEdge - positions.getY(i));
+  geometry.setAttribute("position", positions);
+  const indices = Array.from(triVerts);
+  for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+  geometry.setIndex(indices);
   try {
     const parsed = new STLExporter().parse(new Mesh(geometry), { binary: true }) as DataView;
     return new Uint8Array(parsed.buffer, parsed.byteOffset, parsed.byteLength);
@@ -318,7 +323,7 @@ export async function buildCampusSTL(campus: Campus, bounds: PrintBounds, option
       skipped += omitted;
       notes.push(`${omitted} structure${omitted === 1 ? " was" : "s were"} too narrow to capture in the simplified mesh.`);
     }
-    data = exportSTL(raster.mesh);
+    data = exportSTL(raster.mesh, depth);
     stats = inspectSTL(data);
   }
   if (!data || !stats) throw new Error("Could not build a solid model. Try a different area or model size.");
