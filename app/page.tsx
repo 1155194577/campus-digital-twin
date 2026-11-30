@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Box, FlaskConical, Globe2, Phone, Share2 } from "lucide-react";
+import BookDemoButton from "@/components/book-demo";
 import LegacyExplorerLink from "@/components/legacy-explorer-link";
 import styles from "./showcase.module.css";
 
@@ -104,7 +105,10 @@ export default function Home() {
               <a href="#work">Selected work</a>
               <a href="#sustainability">Sustainability</a>
             </nav>
-            <a href="tel:+85295165785" className={styles.headerLink}>Get in touch <Phone size={15} aria-hidden="true" /></a>
+            <div className={styles.headerActions}>
+              <BookDemoButton variant="primary" />
+              <a href="tel:+85295165785" className={styles.headerLink}>Get in touch <Phone size={15} aria-hidden="true" /></a>
+            </div>
           </div>
         </div>
       </header>
@@ -117,6 +121,7 @@ export default function Home() {
             <p className={styles.heroLead}>We build 3D models, print-ready parts and digital twins, and research more resource-efficient designs and materials.</p>
             <div className={styles.heroActions}>
               <a className={styles.primaryLink} href="#work">Explore our work <ArrowDown size={17} aria-hidden="true" /></a>
+              <BookDemoButton />
               <a className={styles.textLink} href="#sustainability">Our commitment <ArrowRight size={16} aria-hidden="true" /></a>
             </div>
           </div>
