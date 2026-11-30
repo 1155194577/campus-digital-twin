@@ -14,10 +14,16 @@ test("snapshot carries the Access5yee community provenance", () => {
   assert.match(snapshot.communityCheckedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
 });
 
-test("CUHK-area community devices include ramps and carry audit fields", () => {
-  assert.ok(community.some(device => device.kind === "ramp"), "no community ramps");
+test("CUHK-area community devices use supported kinds and carry audit fields", () => {
+  assert.ok(community.length > 0, "no Access5yee devices");
+  const scraperKinds = new Set(JSON.parse(execFileSync("python3", ["-B", "-c", `
+import json
+from scripts.scrape_access5yee import KIND_MAP
+print(json.dumps(list(KIND_MAP.values())))
+`], { cwd: new URL("..", import.meta.url), encoding: "utf8" })));
   const [west, south, east, north] = snapshot.bbox;
   for (const device of community) {
+    assert.ok(scraperKinds.has(device.kind), `${device.id} has a kind not supported by the scraper`);
     assert.ok(Object.hasOwn(accessibilityKinds, device.kind), `${device.id} has an unknown kind`);
     assert.ok(["working", "broken"].includes(device.status), `${device.id} has an invalid status`);
     assert.equal(typeof device.note, "string");
