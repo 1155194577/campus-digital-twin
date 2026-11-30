@@ -70,6 +70,14 @@ test("the bundled font covers Chinese landing translations and the language togg
   assert.deepEqual(missing, [], `Missing Chinese landing glyphs: ${missing.join("")}`);
 });
 
+test("the bundled font covers Chinese traffic camera names", () => {
+  const cmap = fontCmap(readFileSync(new URL("../public/fonts/na-print-chinese.woff", import.meta.url)));
+  const { cameras } = JSON.parse(readFileSync(new URL("../public/data/td-cctv.json", import.meta.url), "utf8"));
+  const chars = new Set(cameras.map(camera => camera.localName ?? "").join(""));
+  const missing = [...chars].filter(char => char.codePointAt(0) > 127 && !hasGlyph(cmap, char.codePointAt(0)));
+  assert.deepEqual(missing, [], `Missing Chinese traffic camera glyphs: ${missing.join("")}`);
+});
+
 test("en and zh dictionaries share the same key structure", () => {
   assert.deepEqual(
     leaves(en).map(([key]) => key),
