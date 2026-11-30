@@ -330,6 +330,11 @@ export function indoorFeatureSelections(plan: IndoorFloorPlan): IndoorShape[][] 
   return selections;
 }
 
+export function indoorFeatureLabel(shape: IndoorShape, linked?: IndoorShape): string {
+  return [shape.name ?? linked?.name, shape.localName ?? linked?.localName].filter(Boolean).join(" · ")
+    || (shape.kind === "gate" ? "Gate" : indoorCategory(shape.category).label);
+}
+
 export function floorPlan(venue: IndoorVenue, floorId: string): IndoorFloorPlan | null {
   const floor = venue.floors.find(entry => entry.id === floorId);
   if (!floor) return null;

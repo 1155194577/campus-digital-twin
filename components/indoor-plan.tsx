@@ -3,12 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { DoorOpen, X } from "lucide-react";
-import { defaultFloorId, floorPlan, indoorCategory, indoorFeatureSelections, loadIndoorVenues, ringsToPath } from "@/lib/campus-indoor";
+import { defaultFloorId, floorPlan, indoorCategory, indoorFeatureLabel, indoorFeatureSelections, loadIndoorVenues, ringsToPath } from "@/lib/campus-indoor";
 import type { IndoorShape, IndoorVenue } from "@/lib/campus-indoor";
-
-function featureLabel(shape: IndoorShape) {
-  return [shape.name, shape.localName].filter(Boolean).join(" · ") || (shape.kind === "gate" ? "Gate" : indoorCategory(shape.category).label);
-}
 
 export default function IndoorPlan({ onClose }: { onClose: () => void }) {
   const [venues, setVenues] = useState<IndoorVenue[] | null>(null);
@@ -49,7 +45,7 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
     group.map(shape => [shape, String(index)] as const))), [features]);
   const featureLabels = useMemo(() => {
     const counts = new Map<string, number>();
-    const labels = features.map(([shape]) => featureLabel(shape));
+    const labels = features.map(([shape, linked]) => indoorFeatureLabel(shape, linked));
     for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
     const seen = new Map<string, number>();
     return labels.map(label => {
@@ -158,15 +154,15 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
         {plan && <svg className="indoor-svg" viewBox={plan.viewBox.join(" ")} role="img" aria-label={`${venue.name} ${plan.floor.label} floor plan`} preserveAspectRatio="xMidYMid meet" onClick={handleMapClick}>
           {plan.outline.map((polygon, index) => <path key={index} className="indoor-floor-outline" fillRule="evenodd" d={ringsToPath(polygon)}/>)}
           {plan.units.map((shape, index) => <g key={index} className="indoor-unit" fill={indoorCategory(shape.category).color} fillOpacity={0.45} {...featureAttrs(shape)}>
-            <title>{featureLabel(shape)}</title>
+            <title>{indoorFeatureLabel(shape)}</title>
             {shape.polygons?.map((polygon, part) => <path key={part} fillRule="evenodd" d={ringsToPath(polygon)}/>)}
           </g>)}
           {plan.gates.map((shape, index) => shape.line && <polyline key={index} className="indoor-gate" points={shape.line.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} {...featureAttrs(shape)}>
-            <title>{featureLabel(shape)}</title>
+            <title>{indoorFeatureLabel(shape)}</title>
           </polyline>)}
           {plan.places.map((shape, index) => shape.point && <g key={index} transform={`translate(${shape.point[0].toFixed(1)} ${shape.point[1].toFixed(1)})`}>
             <circle r={plan.dotRadius} fill={indoorCategory(shape.category).color} stroke="#fff" strokeWidth={plan.dotRadius * 0.4} {...featureAttrs(shape)}>
-              <title>{featureLabel(shape)}</title>
+              <title>{indoorFeatureLabel(shape)}</title>
             </circle>
           </g>)}
         </svg>}

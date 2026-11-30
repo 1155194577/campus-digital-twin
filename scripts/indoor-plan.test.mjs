@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { defaultFloorId, floorPlan, indoorCategory, indoorFeatureSelections, loadIndoorVenues, normalizeIndoorVenues, ringsToPath } from "../lib/campus-indoor.ts";
+import { defaultFloorId, floorPlan, indoorCategory, indoorFeatureLabel, indoorFeatureSelections, loadIndoorVenues, normalizeIndoorVenues, ringsToPath } from "../lib/campus-indoor.ts";
 
 const libraries = JSON.parse(readFileSync(new URL("../public/data/cuhk-indoor.json", import.meta.url), "utf8"));
 const mtr = JSON.parse(readFileSync(new URL("../public/data/cuhk-mtr-indoor.json", import.meta.url), "utf8"));
@@ -89,6 +89,10 @@ test("one-to-one station amenity markers and outlines share choices even when th
   const concourseSelections = indoorFeatureSelections(floorPlan(station, concourse.id));
   const washroom = concourseSelections.find(([shape]) => shape.category === "restroom.wheelchair");
   assert.deepEqual(washroom.map(shape => shape.name), ["Accessible Toilet", "Disable Toilet"]);
+  const ramps = [...selections, ...concourseSelections].filter(([shape, linked]) =>
+    shape.category === "ramp" && !shape.localName && linked?.localName);
+  assert.equal(ramps.length, 3);
+  for (const [shape, linked] of ramps) assert.equal(indoorFeatureLabel(shape, linked), "RAMP · 斜道");
   assert.ok(selections.some(([shape]) => shape.name === "Platform 2 East Rail Line to Admiralty"));
   assert.ok(selections.some(([shape]) => shape.name === "Platform 2"));
   assert.equal(selections.find(([shape]) => shape.name === "Exit D").length, 1);
