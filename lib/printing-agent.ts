@@ -52,16 +52,22 @@ function affirmativeClauses(text: string) {
   const clauses: string[] = [];
   let start = 0;
   let excludedFrom: number | undefined;
-  const markers = /(\b(?:instead\s+of|rather\s+than|(?:do\s+)?not(?!\s+only\b))\b|除了|不要)|(\bbut\b|而是|而要|但是?|以外|之外)|\b(?:print|make|model)\b|打印|列印/gi;
+  let excludesObject = false;
+  const markers = /(\b(?:instead\s+of|rather\s+than)\b|除了)|(\b(?:do\s+)?not\b(?!\s+only\b)|不要)|(\bbut\b|而是|而要|但是?|以外|之外)|\b(?:(?:3d\s+)?print|make|model(?!\s+of\b))\b|打印|列印/gi;
   for (const match of prompt.matchAll(markers)) {
-    const [marker, exclusion, contrast] = match;
+    const [marker, objectExclusion, prohibition, contrast] = match;
     const end = match.index + marker.length;
-    if (exclusion) {
+    if (objectExclusion || prohibition) {
       if (excludedFrom === undefined) clauses.push(prompt.slice(start, match.index));
       excludedFrom = end;
-    } else if (excludedFrom !== undefined && (contrast || prompt.slice(excludedFrom, match.index).trim())) {
-      start = end;
-      excludedFrom = undefined;
+      excludesObject = Boolean(objectExclusion);
+    } else if (excludedFrom !== undefined) {
+      const beforeRequest = prompt.slice(excludedFrom, match.index);
+      if (contrast || /[,.。]\s*(?:please\s+)?$/i.test(beforeRequest) || (excludesObject && beforeRequest.trim())) {
+        start = end;
+        excludedFrom = undefined;
+      }
+      excludesObject = false;
     }
   }
   if (excludedFrom === undefined) clauses.push(prompt.slice(start));

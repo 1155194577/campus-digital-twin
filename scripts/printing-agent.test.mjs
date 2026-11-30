@@ -139,6 +139,22 @@ test("negation covers a building name containing a comma and a college alias", (
   assert.equal(resolveRequest("Do not print North Block, Lee Woo Sing College", cuhk), null);
 });
 
+test("model of in a negated print request does not start a new clause", () => {
+  assert.equal(resolveRequest("Do not print a model of University Library", cuhk), null);
+});
+
+test("3D print in a negated request does not start a new clause", () => {
+  assert.equal(resolveRequest("Do not 3D print University Library", cuhk), null);
+});
+
+test("a new print clause after punctuation or contrast ends a prohibition", () => {
+  const area = resolveRequest("Print the area around University Library", cuhk);
+  for (const separator of [", ", ". Please ", " but "]) {
+    const prompt = `Do not print Shaw College${separator}print the area around University Library`;
+    assert.deepEqual(resolveRequest(prompt, cuhk), area, prompt);
+  }
+});
+
 test("a positive print command ends a preceding exclusion without punctuation", () => {
   const area = resolveRequest("Print the area around University Library", cuhk);
   assert.equal(area?.summary, "area within 150 m of the building");
