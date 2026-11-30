@@ -305,12 +305,21 @@ export function defaultFloorId(venue: IndoorVenue): string {
 
 export function indoorFeatureSelections(plan: IndoorFloorPlan): IndoorShape[][] {
   const units = new Map<string, IndoorShape[]>();
+  const markersByUnit = new Map<string, Map<string, number>>();
+  for (const { unitRef, category, name, localName } of plan.places) {
+    if (!unitRef || (!name && !localName)) continue;
+    const counts = markersByUnit.get(unitRef) ?? new Map<string, number>();
+    counts.set(category, (counts.get(category) ?? 0) + 1);
+    markersByUnit.set(unitRef, counts);
+  }
   const selections: IndoorShape[][] = [];
   for (const shape of [...plan.units, ...plan.gates, ...plan.places]) {
     if (!shape.name && !shape.localName) continue;
     const linked = shape.unitRef ? units.get(shape.unitRef) : undefined;
     const unit = linked?.[0];
-    if (linked && unit && unit.category === shape.category && unit.name === shape.name && unit.localName === shape.localName) {
+    // Multiple markers can identify separate features within one unit (e.g. platform signs).
+    if (linked && unit?.category === shape.category && shape.unitRef &&
+      markersByUnit.get(shape.unitRef)?.get(shape.category) === 1) {
       linked.push(shape);
       continue;
     }

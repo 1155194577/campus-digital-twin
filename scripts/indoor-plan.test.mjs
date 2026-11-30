@@ -76,13 +76,21 @@ test("station floors retain openings as rings of their own slab polygons", () =>
   }
 });
 
-test("linked station lift marker and outline are one choice, other amenities stay separate", () => {
+test("one-to-one station amenity markers and outlines share choices even when their labels differ", () => {
   const station = venues.find(venue => venue.source === "mtr");
   const floor = station.floors.find(entry => entry.label === "Platform Level");
   const selections = indoorFeatureSelections(floorPlan(station, floor.id));
   const lift = selections.find(([shape]) => shape.sourceId === "742ee5f1-5224-409f-9581-9fc5d90fc583");
   assert.deepEqual(lift.map(shape => shape.kind), ["unit", "place"]);
   assert.equal(lift[1].unitRef, lift[0].sourceId);
+  const stairs = selections.find(([shape]) => shape.sourceId === "4b120abe-258a-417a-8d88-67cf7a26f2cc");
+  assert.deepEqual(stairs.map(shape => shape.name), ["Stairs", "Stair"]);
+  const concourse = station.floors.find(entry => entry.label === "Concourse Level");
+  const concourseSelections = indoorFeatureSelections(floorPlan(station, concourse.id));
+  const washroom = concourseSelections.find(([shape]) => shape.category === "restroom.wheelchair");
+  assert.deepEqual(washroom.map(shape => shape.name), ["Accessible Toilet", "Disable Toilet"]);
+  assert.ok(selections.some(([shape]) => shape.name === "Platform 2 East Rail Line to Admiralty"));
+  assert.ok(selections.some(([shape]) => shape.name === "Platform 2"));
   assert.equal(selections.find(([shape]) => shape.name === "Exit D").length, 1);
   assert.equal(selections.filter(([shape]) => shape.name === "Step").length, 2);
 });
