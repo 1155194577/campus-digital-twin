@@ -13,6 +13,7 @@ import { cuhkCampusMap, isTransitPlace, placeAliases, projectPlace, railwayEntra
 import type { CampusPlace } from "@/lib/campus-places";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
+import { featureLabel } from "@/lib/feature-label";
 import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/combined-campus";
 import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
@@ -192,7 +193,7 @@ export default function CampusApp() {
   const endpointLabel=(endpoint:typeof start)=>{
     if (!endpoint) return null;
     const feature = (isCuhk?transitPlaces.find(f=>f.id===endpoint.featureId):null)??activeCampus?.features.find(f => f.id === endpoint.featureId);
-    return feature?.name || feature?.localName || (feature?.kind === "building" ? "Mapped building" : "Map point");
+    return featureLabel(feature);
   };
   const accessibilityDevices=useMemo(()=>accessibility?.devices??[],[accessibility]);
   const visibleDevices=useMemo(()=>accessibilityDevices.filter(device=>deviceKinds.has(device.kind)),[accessibilityDevices,deviceKinds]);
@@ -448,7 +449,7 @@ export default function CampusApp() {
               </div>
               {selected&&!planning&&!modelFiles.length&&<article className={isTransitPlace(selected)?"feature-card transit-card":"feature-card"}>
               <div className="feature-card-top"><span>{isTransitPlace(selected)?<><TrainFront size={15}/>MTR · EAST RAIL LINE</>:<><Building2 size={15}/>BUILDING DETAILS</>}</span><button className="icon-button" aria-label={isTransitPlace(selected)?"Close place details":"Close building details"} onClick={closeDetails}><X size={16}/></button></div>
-              <h3 ref={detailsHeading} tabIndex={-1}>{selected.name||"Mapped building"}</h3>
+              <h3 ref={detailsHeading} tabIndex={-1}>{featureLabel(selected)}</h3>
               {selected.localName&&selected.localName!==selected.name&&<p className="local-name">{selected.localName}</p>}
               {isTransitPlace(selected)?<>
                 <div className="station-exits" aria-label="University Station exits">

@@ -33,11 +33,18 @@ test("optional print markers accept valid records and tolerate empty and failed 
   assert.deepEqual(await loadNaMarkers("/bus.json", "stops", signal), []);
 });
 
-test("the NA College selection captures every mapped New Asia building", () => {
+test("the NA College selection captures every named New Asia building and skips unnamed footprints", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
-  assert.equal(area.buildings.length, 14);
-  assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 14 }, (_, i) => i + 1));
+  assert.equal(area.buildings.length, 11);
+  assert.equal(placeNaBuildingLabels(area, 273, 126).length, 11);
+  assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 11 }, (_, i) => i + 1));
+  for (const { feature } of area.buildings) {
+    assert.ok((feature.name || feature.localName || "").trim(), `${feature.id} has no name`);
+  }
+  assert.ok(!area.buildings.some(b => b.feature.id === "way/1021573535"));
+  assert.ok(!area.buildings.some(b => b.feature.id === "way/1021573537"));
+  assert.ok(!area.buildings.some(b => b.feature.id === "way/1021573538"));
   const names = new Set(area.buildings.map(b => b.feature.name));
   for (const name of ["Cheng Ming Building", "Humanities Building", "Ch'ien Mu Library",
     "Staff Student Centre - Leung Hung Kee Building", "Chih Hsing Hall", "Friendship Lodge",
@@ -47,6 +54,20 @@ test("the NA College selection captures every mapped New Asia building", () => {
   const hostels = area.buildings.filter(b => b.facility === "hostel");
   assert.equal(hostels.length, 6);
   assert.ok(area.buildings.some(b => b.facility === "library" && b.feature.name === "Ch'ien Mu Library"));
+  assert.ok(area.buildings.some(b => b.englishName === "NA Water Tower" && b.name === "君子塔"));
+});
+
+test("a Chinese-only New Asia building keeps its map name and braille index without an English placeholder", () => {
+  const footprint = campus.features.find(feature => feature.id === "way/1021573535");
+  assert.equal(naCollegeArea({ ...campus, features: [footprint] }), null);
+
+  const area = naCollegeArea({ ...campus, features: [{ ...footprint, name: "  ", localName: " 涼亭 " }] });
+  assert.ok(area);
+  const [{ name, englishName, index }] = placeNaBuildingLabels(area, 273, 126);
+  assert.equal(name, "涼亭");
+  assert.equal(englishName, "");
+  assert.equal(toBraille(englishName), "");
+  assert.equal(toBraille(String(index)), "⠼⠁");
 });
 
 test("the padded NA area contains every selected building footprint", () => {
@@ -59,15 +80,29 @@ test("the padded NA area contains every selected building footprint", () => {
   }
 });
 
-test("the print layout separates the braille labels for the closest New Asia footprints", () => {
+test("the print layout separates braille labels with coincident anchors", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
-  const labels = placeNaBuildingLabels(area, 273, 126);
-  assert.equal(labels.length, area.buildings.length);
-  const [a, b] = labels.slice(-2);
-  assert.ok(Math.hypot(a.anchor[0] - b.anchor[0], a.anchor[1] - b.anchor[1]) < 5);
-  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 13);
-  assert.equal(naCollegeArea({ ...campus, features: [] }), null);
+  const [first, second] = area.buildings;
+  const { minX, minZ } = area.bounds;
+  const centroid = [minX + area.width / 2, minZ + area.depth / 2];
+  const [a, b] = placeNaBuildingLabels({ ...area, buildings: [{ ...first, centroid }, { ...second, centroid }] }, 273, 126);
+  assert.deepEqual(a.anchor, b.anchor);
+  assert.ok(Math.abs(a.y - b.y) >= 13);
+});
+
+test("no building in the snapshot carries a placeholder or non-name label", () => {
+  const placeholders = new Set(["", "none", "null", "unnamed", "unnamed building", "mapped building",
+    "unknown", "n/a", "na", "building", "未命名", "未命名建築", "未命名建築物"]);
+  for (const feature of campus.features) {
+    if (feature.kind !== "building") continue;
+    for (const label of [feature.name, feature.localName]) {
+      if (label === undefined) continue;
+      assert.equal(typeof label, "string", `${feature.id} has a non-string name`);
+      if (!label.trim()) continue;
+      assert.ok(!placeholders.has(label.trim().toLowerCase()), `${feature.id} has placeholder name ${JSON.stringify(label)}`);
+    }
+  }
 });
 
 test("lat/lon conversion lands inside the same area", () => {
