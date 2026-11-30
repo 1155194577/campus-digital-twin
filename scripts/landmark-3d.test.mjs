@@ -74,6 +74,7 @@ test("the New Asia Concourse 圓形廣場 is mapped as a low plaza platform", ()
 test("the plaza stays out of the NA tactile sheet building list", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
-  assert.equal(area.buildings.length, 14);
+  assert.equal(area.buildings.length, 11, "named New Asia buildings only");
   assert.ok(!area.buildings.some(b => b.feature.id === "way/230182600"));
+  assert.ok(!area.buildings.some(b => b.name.includes("廣場")), "plaza must not appear under any name");
 });
