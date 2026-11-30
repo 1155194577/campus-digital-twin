@@ -285,6 +285,41 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
   body.na-printing .na-landmark-notes small{margin-top:.5mm;font-size:5.5pt;line-height:1.1}
   body.na-printing .na-print-close{display:none}
 }
+
+/* Indoor plan viewer */
+@font-face{font-family:"Indoor Plan Chinese";src:url("/fonts/indoor-plan-chinese.woff") format("woff");font-display:swap}
+.indoor-panel{width:min(1020px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 32px);background:#fff;color:var(--text);border:0;border-radius:9px;box-shadow:0 10px 44px #0007;padding:16px 22px;margin:16px auto;overscroll-behavior:contain}
+.indoor-panel::backdrop{background:#0009}
+.indoor-close{margin-left:auto}
+.indoor-header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.indoor-header h2{display:flex;align-items:center;gap:8px;font-family:Manrope,var(--font);font-size:18px;font-weight:650;margin:0}
+.indoor-controls{display:flex;align-items:center;gap:8px;min-width:0}
+.indoor-header .indoor-controls{width:100%}
+.indoor-controls label{font-size:9px;font-weight:650;letter-spacing:1.2px;color:#89938e;text-transform:uppercase}
+.indoor-controls select{border:1px solid var(--border);border-radius:var(--radius);padding:7px 9px;font-size:12px;font-weight:600;background:#fff;min-width:0;max-width:min(430px,100%)}
+.indoor-features{margin-bottom:8px}
+.indoor-feature-label{font-size:12px;font-weight:600;margin:0 0 8px}
+.indoor-map-choices{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px}
+.indoor-map-choices button{padding:4px 8px}
+.indoor-status{font-size:12px;color:var(--text-muted);margin:14px 0 0}
+.indoor-floors{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 12px}
+.indoor-floor-tab{border:1px solid var(--border);border-radius:6px;background:#f7f9f6;padding:6px 11px;font-size:11.5px;font-weight:600;color:#3c5946;flex-direction:column;gap:1px}
+.indoor-floor-tab small{font-size:9px;font-weight:500;color:#7a867e}
+.indoor-floor-tab.selected{background:#edf3ff;border-color:#a9c8ff;color:#205bc4}
+.indoor-svg{display:block;width:100%;height:auto;max-height:62vh;border:1px solid var(--border);border-radius:6px;background:#fbfcfa}
+.indoor-floor-outline{fill:#f5f6f3;stroke:#22354f;stroke-width:0.8;stroke-linejoin:round}
+.indoor-unit{stroke:#78716c;stroke-width:0.35;stroke-linejoin:round}
+.indoor-gate{fill:none;stroke:#15803d;stroke-width:1.1;stroke-linecap:round;stroke-dasharray:2.4 1.4}
+.indoor-svg [data-feature]{cursor:pointer}
+.indoor-svg [data-selected]{stroke:#173a76;stroke-width:1.25;fill-opacity:0.85}
+.indoor-footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;align-items:flex-start}
+.indoor-legend{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:10px;color:#4d5952;max-width:70%}
+.indoor-legend-item{display:flex;align-items:center;gap:5px}
+.indoor-legend-item i{width:9px;height:9px;border-radius:2px;flex-shrink:0}
+.indoor-legend-item .indoor-gate-symbol{width:14px;height:0;border-top:2px dashed #15803d;border-radius:0}
+.indoor-attribution{font-size:9.5px;color:#7c9087;margin:0;text-align:right;max-width:28%}
+.indoor-controls select,.indoor-floor-tab,.indoor-feature-label,.indoor-map-choices button,.indoor-svg{font-family:"Indoor Plan Chinese",var(--font)}
+
 .pa-page{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#101318;color:#e8ebf0}
 .pa-header{display:flex;flex:none;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid #232833}
 .pa-home{color:#9aa4b5;text-decoration:none;font-size:13px;font-weight:700}
