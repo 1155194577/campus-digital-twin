@@ -267,3 +267,30 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
   body.na-printing .na-print-footer{margin-top:2mm;line-height:1.15}
   body.na-printing .na-print-close{display:none}
 }
+.pa-page{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#101318;color:#e8ebf0}
+.pa-header{display:flex;flex:none;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid #232833}
+.pa-home{color:#9aa4b5;text-decoration:none;font-size:13px;font-weight:700}
+.pa-home:hover{color:#e8ebf0}
+.pa-title h1{display:flex;align-items:center;gap:8px;margin:0;font-size:17px}
+.pa-title p{margin:2px 0 0;font-size:12px;color:#9aa4b5}
+.pa-panel{flex:1;min-height:0;width:min(720px,100%);margin:0 auto;display:flex;flex-direction:column;gap:10px;padding:16px 16px 20px}
+.pa-transcript{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding:6px 2px}
+.pa-transcript:focus-visible{outline:2px solid #8eafff;outline-offset:2px;border-radius:4px}
+.pa-row{display:flex;flex:none;gap:9px;align-items:flex-start;max-width:88%}
+.pa-row p{margin:0;padding:9px 12px;border-radius:12px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.pa-agent{align-self:flex-start}
+.pa-agent p{background:#1b212c;border:1px solid #2a3140}
+.pa-agent .pa-avatar{background:#1b212c;border:1px solid #2a3140}
+.pa-user{align-self:flex-end;flex-direction:row-reverse}
+.pa-user p{background:#2b4c8c}
+.pa-user .pa-avatar{background:#2b4c8c}
+.pa-avatar{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;flex:none}
+.pa-chips{display:flex;flex:none;flex-wrap:wrap;gap:8px}
+.pa-chips button{background:#1b212c;border:1px solid #2a3140;color:#c7cfdb;border-radius:999px;padding:6px 12px;font-size:12.5px;cursor:pointer}
+.pa-chips button:hover{border-color:#4a5a78;color:#fff}
+.pa-composer{display:flex;flex:none;gap:8px}
+.pa-transcript,.pa-composer input{font-family:'DM Sans',Inter,"NA Print Chinese",system-ui,sans-serif}
+.pa-composer input{flex:1;min-width:0;background:#1b212c;border:1px solid #2a3140;border-radius:10px;color:#e8ebf0;padding:10px 12px;font-size:16px}
+.pa-composer input:focus{outline:none;border-color:#4a5a78}
+.pa-composer button{display:inline-flex;align-items:center;gap:7px;background:#2b4c8c;color:#fff;border:none;border-radius:10px;padding:10px 14px;font-size:13.5px;font-weight:700;cursor:pointer}
+.pa-composer button:hover{background:#35599f}

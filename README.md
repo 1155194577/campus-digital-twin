@@ -39,6 +39,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
 - Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices and bus stops when those snapshots exist.
 - Student hostels for all nine CUHK colleges, audited against each college's official website: mapped hostel buildings carry their official place counts when selected.
+- A [printing agent](/printing-agent) chat preview on the landing page: tell it which part of the CUHK campus to print on the Creality K1C in the University Library; scripted replies for now, with area picking, K1C resizing and printable STL delivery planned.
 
 ## Data provenance and limitations
 
