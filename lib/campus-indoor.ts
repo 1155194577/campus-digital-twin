@@ -17,6 +17,8 @@ export type IndoorShape = {
   category: string;
   name?: string;
   localName?: string;
+  sourceId?: string;
+  unitRef?: string;
   polygons?: IndoorPolygon[];
   line?: number[][];
   point?: [number, number];
@@ -238,6 +240,8 @@ function normalizeSnapshot(snapshot: RawSnapshot, source: IndoorSource): IndoorV
         category,
         name: props.name ? String(props.name) : undefined,
         localName: props.localName ? String(props.localName) : (props["name:zh-Hant"] ? String(props["name:zh-Hant"]) : undefined),
+        sourceId: kind === "unit" && typeof props.id === "string" ? props.id : undefined,
+        unitRef: kind === "place" && typeof props["ref:unit"] === "string" ? props["ref:unit"] : undefined,
       };
       if (kind === "unit") shape.polygons = projectPolygons(geometryPolygons(feature.geometry), refLat, refLon);
       else if (kind === "gate") shape.line = linePoints(feature.geometry, refLat, refLon);
@@ -297,6 +301,24 @@ export async function loadIndoorVenues(campusId: string, signal?: AbortSignal): 
 
 export function defaultFloorId(venue: IndoorVenue): string {
   return venue.floors.find(floor => floor.ordinal === 0)?.id ?? venue.floors[0]?.id ?? "";
+}
+
+export function indoorFeatureSelections(plan: IndoorFloorPlan): IndoorShape[][] {
+  const units = new Map<string, IndoorShape[]>();
+  const selections: IndoorShape[][] = [];
+  for (const shape of [...plan.units, ...plan.gates, ...plan.places]) {
+    if (!shape.name && !shape.localName) continue;
+    const linked = shape.unitRef ? units.get(shape.unitRef) : undefined;
+    const unit = linked?.[0];
+    if (linked && unit && unit.category === shape.category && unit.name === shape.name && unit.localName === shape.localName) {
+      linked.push(shape);
+      continue;
+    }
+    const selection = [shape];
+    selections.push(selection);
+    if (shape.sourceId) units.set(shape.sourceId, selection);
+  }
+  return selections;
 }
 
 export function floorPlan(venue: IndoorVenue, floorId: string): IndoorFloorPlan | null {

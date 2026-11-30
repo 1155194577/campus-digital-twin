@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { defaultFloorId, floorPlan, indoorCategory, loadIndoorVenues, normalizeIndoorVenues, ringsToPath } from "../lib/campus-indoor.ts";
+import { defaultFloorId, floorPlan, indoorCategory, indoorFeatureSelections, loadIndoorVenues, normalizeIndoorVenues, ringsToPath } from "../lib/campus-indoor.ts";
 
 const libraries = JSON.parse(readFileSync(new URL("../public/data/cuhk-indoor.json", import.meta.url), "utf8"));
 const mtr = JSON.parse(readFileSync(new URL("../public/data/cuhk-mtr-indoor.json", import.meta.url), "utf8"));
@@ -74,6 +74,17 @@ test("station floors retain openings as rings of their own slab polygons", () =>
     assert.ok(slabWithOpening);
     assert.equal(ringsToPath(slabWithOpening).match(/M/g).length, slabWithOpening.length);
   }
+});
+
+test("linked station lift marker and outline are one choice, other amenities stay separate", () => {
+  const station = venues.find(venue => venue.source === "mtr");
+  const floor = station.floors.find(entry => entry.label === "Platform Level");
+  const selections = indoorFeatureSelections(floorPlan(station, floor.id));
+  const lift = selections.find(([shape]) => shape.sourceId === "742ee5f1-5224-409f-9581-9fc5d90fc583");
+  assert.deepEqual(lift.map(shape => shape.kind), ["unit", "place"]);
+  assert.equal(lift[1].unitRef, lift[0].sourceId);
+  assert.equal(selections.find(([shape]) => shape.name === "Exit D").length, 1);
+  assert.equal(selections.filter(([shape]) => shape.name === "Step").length, 2);
 });
 
 test("Graduate Law Centre tile cuts dissolve across slabs and matched room fragments", () => {
