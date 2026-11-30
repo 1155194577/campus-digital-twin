@@ -67,6 +67,18 @@ test("requests resolve colleges by English and Chinese names and named buildings
   assert.match(helpReply(), /New Asia College/);
 });
 
+test("the longest matched place name beats a shorter college or station alias", () => {
+  for (const [prompt, label] of [
+    ["逸夫科學大樓", "Run Run Shaw Science Building"],
+    ["University Station Cycling Entry/Exit Hub", "University Station Cycling Entry/Exit Hub"],
+    ["大學站單車匯合中心", "University Station Cycling Entry/Exit Hub"],
+  ]) {
+    const request = resolveRequest(prompt, cuhk);
+    assert.equal(request?.label, label, prompt);
+    assert.equal(request.summary, "building and its immediate surroundings", prompt);
+  }
+});
+
 const synthetic = {
   id: "test",
   name: "Test",
