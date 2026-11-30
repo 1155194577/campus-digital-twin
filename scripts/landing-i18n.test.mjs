@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { applyLandingLanguage, getLandingLanguage } from "../lib/landing-language.ts";
 
 const i18nDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app", "i18n");
 const en = JSON.parse(readFileSync(path.join(i18nDir, "en.json"), "utf8"));
@@ -62,4 +63,34 @@ test("linked segments keep their hrefs in both languages", () => {
   assert.equal(enLink.href, zhLink.href);
   assert.equal(en.sustainability.introLink.href, zh.sustainability.introLink.href);
   assert.equal(en.sustainability.noteLink.href, zh.sustainability.noteLink.href);
+});
+
+test("a valid stored landing language takes precedence over browser detection", () => {
+  const localStorage = {
+    getItem: key => key === "landing-lang" ? "en" : null,
+    setItem: () => {},
+  };
+  assert.equal(getLandingLanguage({ localStorage, navigator: { language: "zh-HK" } }), "en");
+});
+
+test("landing uses the browser language when access to localStorage is blocked", () => {
+  const browser = {
+    get localStorage() { throw new DOMException("Storage blocked", "SecurityError"); },
+    navigator: { language: "zh-HK" },
+  };
+  assert.equal(getLandingLanguage(browser), "zh");
+  browser.navigator.language = "es-MX";
+  assert.equal(getLandingLanguage(browser), "en");
+});
+
+test("landing restores the prior document language even when persistence fails", () => {
+  const root = { lang: "fr" };
+  const localStorage = {
+    getItem: () => null,
+    setItem: () => { throw new DOMException("Storage blocked", "SecurityError"); },
+  };
+  const restore = applyLandingLanguage(root, { localStorage }, "zh");
+  assert.equal(root.lang, "zh-Hant");
+  restore();
+  assert.equal(root.lang, "fr");
 });

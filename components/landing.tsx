@@ -8,14 +8,12 @@ import LegacyExplorerLink from "@/components/legacy-explorer-link";
 import enJson from "@/app/i18n/en.json";
 import zhJson from "@/app/i18n/zh.json";
 import styles from "@/app/showcase.module.css";
+import { applyLandingLanguage, getLandingLanguage, type LandingLanguage } from "@/lib/landing-language";
 
-type Lang = "en" | "zh";
 type Dict = typeof enJson;
 type DescriptionSegment = { text?: string; link?: { label: string; href: string } };
 
-const STORAGE_KEY = "landing-lang";
-
-const dictionaries: Record<Lang, Dict> = { en: enJson, zh: zhJson as unknown as Dict };
+const dictionaries: Record<LandingLanguage, Dict> = { en: enJson, zh: zhJson as unknown as Dict };
 
 const capabilityIcons = [Box, FlaskConical, Globe2];
 
@@ -73,21 +71,15 @@ function TextWithLink({ text, link }: { text: string; link: { label: string; hre
 }
 
 export default function LandingPage() {
-  const [lang, setLang] = useState<Lang>("en");
-  const t = dictionaries[lang];
+  const [lang, setLang] = useState<LandingLanguage | null>(null);
+  const t = dictionaries[lang ?? "en"];
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored === "en" || stored === "zh") {
-      setLang(stored);
-      return;
-    }
-    if (navigator.language.toLowerCase().startsWith("zh")) setLang("zh");
+    setLang(getLandingLanguage(window));
   }, []);
 
   useEffect(() => {
-    document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
-    window.localStorage.setItem(STORAGE_KEY, lang);
+    if (lang) return applyLandingLanguage(document.documentElement, window, lang);
   }, [lang]);
 
   return (
@@ -107,7 +99,7 @@ export default function LandingPage() {
               <button
                 type="button"
                 className={styles.langSwitch}
-                onClick={() => setLang(current => (current === "en" ? "zh" : "en"))}
+                onClick={() => setLang(current => (current === "zh" ? "en" : "zh"))}
                 aria-label={t.langSwitch.aria}
               >
                 <Languages size={15} aria-hidden="true" />
@@ -212,7 +204,7 @@ export default function LandingPage() {
             <div className={styles.goalGrid}>
               {t.sustainability.items.map(goal => (
                 <article className={styles.goal} key={goal.number}>
-                  <Image className={styles.goalIcon} src={`/showcase/sdg-${goal.number}.jpg`} alt={`${t.sustainability.goalAlt} ${goal.number}`} width={112} height={112} unoptimized />
+                  <Image className={styles.goalIcon} src={`/showcase/sdg-${goal.number}.jpg`} alt={`${t.sustainability.goalAlt} ${goal.number}${lang === "zh" ? `：${goal.title}` : ""}`} width={112} height={112} unoptimized />
                   <h3><a href={goalHrefs[goal.number]}>{goal.title} <ArrowUpRight size={16} aria-hidden="true" /></a></h3>
                   <p>{goal.description}</p>
                 </article>
