@@ -9,6 +9,7 @@ export type DemoRequest = {
 };
 
 export const meetingLengthMinutes = 45;
+const hongKongOffsetMs = 8 * 60 * 60_000;
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -24,29 +25,25 @@ export function icsEscape(value: string): string {
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
-    .replace(/\r?\n/g, "\\n");
+    .replace(/\r\n?|\n/g, "\\n");
 }
 
-export function icsLocalStamp(date: string, time: string): string {
-  const [year, month, day] = date.split("-").map(Number);
-  const [hours, minutes] = time.split(":").map(Number);
-  return `${year}${pad(month)}${pad(day)}T${pad(hours)}${pad(minutes)}00`;
+export function hongKongDate(now = new Date()): string {
+  return new Date(now.getTime() + hongKongOffsetMs).toISOString().slice(0, 10);
 }
 
-function addMinutes(stamp: string, minutes: number): string {
-  const year = Number(stamp.slice(0, 4));
-  const month = Number(stamp.slice(4, 6));
-  const day = Number(stamp.slice(6, 8));
-  const hours = Number(stamp.slice(9, 11));
-  const mins = Number(stamp.slice(11, 13));
-  const shifted = hours * 60 + mins + minutes;
-  const total = shifted % 1440;
-  const date = new Date(Date.UTC(year, month - 1, day + Math.floor(shifted / 1440)));
-  return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(Math.floor(total / 60))}${pad(total % 60)}00`;
+function hongKongSlot(date: string, time: string): Date {
+  return new Date(Date.parse(`${date}T${time}:00Z`) - hongKongOffsetMs);
+}
+
+export function isUpcomingSlot(date: string, time: string, now = new Date()): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !timeSlots.includes(time)) return false;
+  const start = hongKongSlot(date, time);
+  return start > now && hongKongDate(start) === date;
 }
 
 export function icsUtcNow(now = new Date()): string {
-  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+  return `${now.toISOString().slice(0, 19).replace(/[-:]/g, "")}Z`;
 }
 
 export function demoUid(now = new Date()): string {
@@ -67,7 +64,8 @@ export function buildRequestSummary(request: DemoRequest): string {
 }
 
 export function buildIcs(request: DemoRequest, now = new Date()): string {
-  const start = icsLocalStamp(request.date, request.time);
+  const start = hongKongSlot(request.date, request.time);
+  const end = new Date(start.getTime() + meetingLengthMinutes * 60_000);
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -76,13 +74,29 @@ export function buildIcs(request: DemoRequest, now = new Date()): string {
     "BEGIN:VEVENT",
     `UID:${demoUid(now)}`,
     `DTSTAMP:${icsUtcNow(now)}`,
-    `DTSTART:${start}`,
-    `DTEND:${addMinutes(start, meetingLengthMinutes)}`,
+    `DTSTART:${icsUtcNow(start)}`,
+    `DTEND:${icsUtcNow(end)}`,
     `SUMMARY:${icsEscape(`meshPotato demo: ${request.topic}`)}`,
     `DESCRIPTION:${icsEscape(buildRequestSummary(request))}`,
     "STATUS:TENTATIVE",
     "END:VEVENT",
     "END:VCALENDAR",
   ];
-  return `${lines.join("\r\n")}\r\n`;
+  return `${lines.map(foldIcsLine).join("\r\n")}\r\n`;
+}
+
+function foldIcsLine(line: string): string {
+  const encoder = new TextEncoder();
+  let folded = "";
+  let bytes = 0;
+  for (const character of line) {
+    const size = encoder.encode(character).length;
+    if (bytes + size > 75) {
+      folded += "\r\n ";
+      bytes = 1;
+    }
+    folded += character;
+    bytes += size;
+  }
+  return folded;
 }
