@@ -4,7 +4,9 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { BusFront, TrainFront } from "lucide-react";
+import { BusFront, ChevronsUp, DoorOpen, Footprints, MoveHorizontal, MoveVertical, Toilet, TrainFront } from "lucide-react";
+import { accessibilityKinds, deviceLabel, projectDevice } from "@/lib/campus-accessibility";
+import type { AccessibilityDevice, AccessibilityKind } from "@/lib/campus-accessibility";
 import { isTransitPlace, projectPlace, universityStation } from "@/lib/campus-places";
 import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
 import { projectStop, stopLabel } from "@/lib/campus-bus";
@@ -29,6 +31,7 @@ type SceneState = {
   topSelectionTarget?: THREE.Vector3;
   topTerrainLevels?: (x: number, z: number) => ReturnType<typeof terrainTopLevels>;
   updateTransitMarker?: () => void;
+  updateDeviceMarkers?: () => void;
   updateStopMarkers?: () => void;
   heightAt: (x: number, z: number) => number;
   groundMaterial: THREE.MeshStandardMaterial;
@@ -235,8 +238,13 @@ function fitModel(s: SceneState, upAxis: UpAxis): ModelInfo | null {
   return { parts: pivot.children.length, triangles: Math.round(triangles), size: [size.x, size.z, size.y].map(v => v < maxSize * 1e-9 ? 0 : v) as ModelInfo["size"] };
 }
 
-export default function CampusScene({ campus, terrain, groundImage, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, stops, selectedStop, onSelectStop, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
+const deviceIcons: Record<AccessibilityKind, typeof MoveVertical> = {
+  lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
+};
+
+export default function CampusScene({ campus, terrain, groundImage, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
   campus: Campus; layers: Layers; selected: CampusPlace | null; showTransit: boolean; onSelect: (f: CampusPlace | null) => void;
+  devices?: AccessibilityDevice[]; selectedDevice?: AccessibilityDevice | null; onSelectDevice?: (device: AccessibilityDevice | null) => void;
   stops?: BusStop[]; selectedStop?: BusStop | null; onSelectStop?: (stop: BusStop) => void;
   terrain?: CampusTerrain;
   groundImage?: HTMLImageElement;
@@ -248,6 +256,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
 }) {
   const container = useRef<HTMLDivElement>(null);
   const transitMarker = useRef<HTMLButtonElement>(null);
+  const deviceButtons = useRef(new globalThis.Map<string, HTMLButtonElement>());
   const stopButtons = useRef(new globalThis.Map<string, HTMLButtonElement>());
   const state = useRef<SceneState | null>(null);
   const lastAction = useRef<ViewerAction | null>(null);
@@ -506,6 +515,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
         renderer.render(scene,camera);
         updateNorthHeading();
         sceneState.updateTransitMarker?.();
+        sceneState.updateDeviceMarkers?.();
         sceneState.updateStopMarkers?.();
         if (!ready) { ready = true; callbacks.current.onReady(); }
         dirty = false;
@@ -632,6 +642,29 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     s.invalidate();
     return () => { s.updateTransitMarker = undefined; };
   }, [campus, marker, terrain]);
+  useEffect(() => {
+    const s = state.current;
+    if (!s || !devices?.length) return;
+    const points = devices.map(device => {
+      const [x, z] = projectDevice(device, campus.center);
+      return new THREE.Vector3(x, s.heightAt(x, z) + 2, z);
+    });
+    const screen = new THREE.Vector3();
+    s.updateDeviceMarkers = () => {
+      devices.forEach((device, index) => {
+        const node = deviceButtons.current.get(device.id);
+        if (!node) return;
+        screen.copy(points[index]).project(s.camera);
+        const visible = screen.z >= -1 && screen.z <= 1 && Math.abs(screen.x) < .96 && Math.abs(screen.y) < .94;
+        node.hidden = !visible;
+        if (!visible) return;
+        node.style.left = `${((screen.x + 1) * 50).toFixed(2)}%`;
+        node.style.top = `${((1 - screen.y) * 50).toFixed(2)}%`;
+      });
+    };
+    s.invalidate();
+    return () => { s.updateDeviceMarkers = undefined; };
+  }, [campus, devices, terrain]);
   useEffect(() => {
     const s = state.current;
     if (!s || !stops?.length) return;
@@ -809,5 +842,9 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     <div className="scene-canvas" ref={container}/>
     {marker&&<button key={marker.id} ref={transitMarker} hidden className="map-place-marker" aria-pressed={selected?.id===marker.id} onClick={()=>onSelect(marker)}><TrainFront size={12}/>{marker.kind==="exit"?`Exit ${marker.exit}`:marker.name}</button>}
     {stops?.map(stop=><button key={stop.id} ref={node=>{if(node)stopButtons.current.set(stop.id,node);else stopButtons.current.delete(stop.id);}} hidden className="bus-stop-marker" style={stop.kind==="station"?{background:"#1d4f8f"}:undefined} aria-pressed={selectedStop?.id===stop.id} title={stopLabel(stop)} aria-label={stopLabel(stop)} onClick={()=>onSelectStop?.(stop)}><BusFront size={11}/></button>)}
+    {devices&&devices.length>0&&devices.map(device=>{
+      const Icon=deviceIcons[device.kind];
+      return <button key={device.id} ref={node=>{ if(node)deviceButtons.current.set(device.id,node); else deviceButtons.current.delete(device.id); }} hidden className="accessibility-marker" style={{background:accessibilityKinds[device.kind].color}} aria-pressed={selectedDevice?.id===device.id} aria-label={deviceLabel(device)} title={deviceLabel(device)} onClick={()=>onSelectDevice?.(device)}><Icon size={12} aria-hidden/></button>;
+    })}
   </>;
 }
