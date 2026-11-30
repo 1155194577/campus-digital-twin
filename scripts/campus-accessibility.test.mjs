@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { accessibilityKinds, buildingWheelchair, deviceBuilding, deviceLabel, projectDevice } from "../lib/campus-accessibility.ts";
+import { accessibilityKinds, buildingWheelchair, deviceBuilding, deviceFacts, deviceLabel, projectDevice } from "../lib/campus-accessibility.ts";
 
 const { features, center, width, depth } = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url), "utf8"));
 const snapshot = JSON.parse(readFileSync(new URL("../public/data/cuhk-accessibility.json", import.meta.url), "utf8"));
@@ -38,4 +38,14 @@ test("building wheelchair tags join mapped buildings by OSM id", () => {
   const joined = features.filter(feature => feature.kind === "building" && buildingWheelchair(snapshot.buildings, feature.id));
   assert.ok(joined.length >= 5, `only ${joined.length} buildings joined`);
   assert.equal(buildingWheelchair(snapshot.buildings, "way/999999999"), undefined);
+});
+
+test("escalator direction comes from conveying and incline together", () => {
+  const escalator = tags => ({ id: "way/1", kind: "escalator", name: "", lat: 0, lon: 0, tags });
+  assert.equal(deviceLabel(escalator({ incline: "up", conveying: "forward" })), "Escalator up");
+  assert.equal(deviceLabel(escalator({ incline: "up", conveying: "backward" })), "Escalator down");
+  assert.equal(deviceLabel(escalator({ incline: "down", conveying: "backward" })), "Escalator up");
+  assert.equal(deviceLabel(escalator({ incline: "down", conveying: "yes" })), "Escalator");
+  assert.deepEqual(deviceFacts(escalator({ incline: "down", conveying: "yes" })), []);
+  assert.deepEqual(deviceFacts(escalator({ incline: "up", conveying: "forward" })), [["Direction", "up"]]);
 });

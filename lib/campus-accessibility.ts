@@ -52,15 +52,26 @@ export async function loadAccessibility(campusId: string, signal: AbortSignal): 
 export function deviceLabel(device: Pick<AccessibilityDevice, "kind" | "name" | "tags">) {
   if (device.name) return device.name;
   const label = accessibilityKinds[device.kind].label;
-  if (device.kind === "escalator") return device.tags.incline === "down" ? "Escalator down" : "Escalator up";
+  if (device.kind === "escalator") {
+    const direction = escalatorDirection(device.tags);
+    return direction ? `Escalator ${direction}` : label;
+  }
   if (device.kind === "tactile") return device.tags.kerb ? "Tactile kerb" : label;
   return label;
+}
+
+export function escalatorDirection(tags: Record<string, string>) {
+  const forward = tags.conveying === "forward" ? true : tags.conveying === "backward" ? false : undefined;
+  const up = tags.incline === "up" ? true : tags.incline === "down" ? false : undefined;
+  if (forward === undefined || up === undefined) return undefined;
+  return forward === up ? "up" : "down";
 }
 
 export function deviceFacts(device: AccessibilityDevice) {
   const facts: [string, string][] = [];
   if (device.tags.level) facts.push(["Levels", device.tags.level.replaceAll(";", ", ")]);
-  if (device.tags.incline) facts.push(["Direction", device.tags.incline]);
+  const direction = device.kind === "escalator" ? escalatorDirection(device.tags) : undefined;
+  if (direction) facts.push(["Direction", direction]);
   if (device.tags.wheelchair) facts.push(["Wheelchair", wheelchairLabels[device.tags.wheelchair] ?? device.tags.wheelchair]);
   if (device.tags.kerb) facts.push(["Kerb", device.tags.kerb]);
   if (device.tags.tactile_paving) facts.push(["Tactile paving", device.tags.tactile_paving]);
