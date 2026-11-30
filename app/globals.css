@@ -277,5 +277,10 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
   body.na-printing .na-legend-facility,
   body.na-printing .na-legend-braille{font-size:6pt;line-height:1}
   body.na-printing .na-print-footer{margin-top:2mm;line-height:1.15}
+  body.na-printing .na-print-sheet:has(.na-landmark-notes) .na-print-map{height:80mm}
+  body.na-printing .na-landmark-notes{margin-top:1.5mm;padding:1mm 2mm;font-size:7pt}
+  body.na-printing .na-landmark-notes strong{font-size:8pt}
+  body.na-printing .na-landmark-notes p{margin-top:.5mm;line-height:1.2}
+  body.na-printing .na-landmark-notes small{margin-top:.5mm;font-size:5.5pt;line-height:1.1}
   body.na-printing .na-print-close{display:none}
 }
