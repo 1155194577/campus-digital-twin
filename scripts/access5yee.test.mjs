@@ -14,20 +14,23 @@ test("snapshot carries the Access5yee community provenance", () => {
   assert.match(snapshot.communityCheckedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
 });
 
-test("five CUHK-area community ramps are merged with audit fields", () => {
-  assert.equal(community.length, 5);
+test("CUHK-area community devices use supported kinds and carry audit fields", () => {
+  assert.ok(community.length > 0, "no Access5yee devices");
+  const scraperKinds = new Set(JSON.parse(execFileSync("python3", ["-B", "-c", `
+import json
+from scripts.scrape_access5yee import KIND_MAP
+print(json.dumps(list(KIND_MAP.values())))
+`], { cwd: new URL("..", import.meta.url), encoding: "utf8" })));
+  const [west, south, east, north] = snapshot.bbox;
   for (const device of community) {
-    assert.equal(device.kind, "ramp");
-    assert.equal(device.status, "working");
-    assert.ok(device.note, `${device.id} missing note`);
-    assert.match(device.reportedAt, /^\d{4}-\d{2}-\d{2}T/);
-    assert.ok(accessibilityKinds[device.kind]);
-    assert.match(device.id, /^access5yee\//);
-    assert.ok(device.lat > 21 && device.lat < 23 && device.lon > 113 && device.lon < 115, `${device.id} not Hong Kong`);
+    assert.ok(scraperKinds.has(device.kind), `${device.id} has a kind not supported by the scraper`);
+    assert.ok(Object.hasOwn(accessibilityKinds, device.kind), `${device.id} has an unknown kind`);
+    assert.ok(["working", "broken"].includes(device.status), `${device.id} has an invalid status`);
+    assert.equal(typeof device.note, "string");
+    assert.match(device.reportedAt, /^(?:\d{4}-\d{2}-\d{2}T.*)?$/);
+    assert.match(device.id, /^access5yee\/.+$/);
+    assert.ok(device.lat >= south && device.lat <= north && device.lon >= west && device.lon <= east, `${device.id} outside CUHK bounds`);
   }
-  const names = community.map(device => device.name);
-  assert.ok(names.some(name => name.includes("圖書館")), "library ramp missing");
-  assert.ok(names.some(name => name.includes("大學站")), "University Station ramp missing");
 });
 
 test("community devices sit inside the campus frame and are not duplicated", () => {
@@ -36,8 +39,9 @@ test("community devices sit inside the campus frame and are not duplicated", () 
     const [x, z] = projectDevice(device, campus.center);
     assert.ok(Math.abs(x) <= halfWidth && Math.abs(z) <= halfDepth, `${device.id} outside campus frame`);
   }
-  const keys = community.map(device => `${device.name}|${device.kind}|${device.status}`);
+  const keys = community.map(device => JSON.stringify([device.name, device.lat, device.lon, device.kind]));
   assert.equal(new Set(keys).size, keys.length);
+  assert.equal(new Set(community.map(device => device.id)).size, community.length);
 });
 
 test("OSM devices are untouched by the community merge", () => {
@@ -107,5 +111,83 @@ with patch.object(scraper.urllib.request, "urlopen", side_effect=ValueError(url)
         assert "fixture-api-key" not in str(error)
     else:
         raise AssertionError("fetch should fail")
+`], { cwd: new URL("..", import.meta.url) });
+});
+
+test("the scraper merges reports from every Firestore page", () => {
+  execFileSync("python3", ["-B", "-c", `
+import json
+from urllib.parse import parse_qs, urlsplit
+from unittest.mock import patch
+from scripts import scrape_access5yee as scraper
+
+def report(id, name):
+    return {"name": f"facilities/{id}", "fields": {
+        key: {"stringValue": value}
+        for key, value in dict(name=name, type="ramp", status="working",
+                               latitude="22.42", longitude="114.205").items()
+    }}
+
+pages = [
+    {"documents": [report("first", "First Ramp")], "nextPageToken": "cursor+/="},
+    {"nextPageToken": "last"},
+    {"documents": [report("last", "Last Ramp")]},
+]
+with patch.object(scraper, "firestore_key", return_value="fixture") as get_key, \\
+     patch.object(scraper, "fetch", side_effect=[json.dumps(page).encode() for page in pages]) as fetch:
+    assert [device["id"] for device in scraper.community_devices()] == ["access5yee/first", "access5yee/last"]
+    queries = [parse_qs(urlsplit(call.args[0]).query) for call in fetch.call_args_list]
+    assert [query.get("pageToken", []) for query in queries] == [[], ["cursor+/="], ["last"]]
+    assert all(query["key"] == ["fixture"] and query["pageSize"] == ["200"] for query in queries)
+    get_key.assert_called_once()
+`], { cwd: new URL("..", import.meta.url) });
+});
+
+test("refreshing OpenStreetMap preserves Access5yee devices and provenance", () => {
+  execFileSync("python3", ["-B", "-c", `
+import io
+import json
+import sys
+from contextlib import redirect_stderr
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from scripts import scrape_cuhk_accessibility as scraper
+
+osm = b'<osm><node id="2" lat="22.42" lon="114.205"><tag k="highway" v="elevator"/></node></osm>'
+community = {"id": "access5yee/ramp", "kind": "ramp", "source": "access5yee", "note": "斜坡"}
+provenance = {"communitySource": "Access5yee", "communityCheckedAt": "2025-11-28T06:00:00Z"}
+with TemporaryDirectory() as folder:
+    path = Path(folder) / "accessibility.json"
+    with patch.object(scraper, "fetch", return_value=osm), patch.object(sys, "argv", ["scraper", str(path)]):
+        scraper.main()
+        initial = json.loads(path.read_text(encoding="utf-8"))
+        assert [device["id"] for device in initial["devices"]] == ["node/2"]
+        assert not any(key in initial for key in provenance)
+        existing = json.dumps({
+            "devices": [{"id": "node/1", "kind": "lift"}, community],
+            "buildings": {"way/1": "yes"},
+            **provenance,
+        })
+        for encoding in ("utf-8", "utf-8-sig"):
+            path.write_text(existing, encoding=encoding)
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                scraper.main()
+            refreshed = json.loads(path.read_text(encoding="utf-8"))
+            assert refreshed["devices"] == initial["devices"] + [community]
+            assert refreshed["buildings"] == {}
+            assert {key: refreshed[key] for key in provenance} == provenance
+            assert not stderr.getvalue()
+        for invalid in (b"", b"{invalid", bytes([255])):
+            path.write_bytes(invalid)
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                scraper.main()
+            rebuilt = json.loads(path.read_text(encoding="utf-8"))
+            assert rebuilt["devices"] == initial["devices"]
+            assert not any(key in rebuilt for key in provenance)
+            assert "warning:" in stderr.getvalue()
+            assert "rebuilding without preserved community data" in stderr.getvalue()
 `], { cwd: new URL("..", import.meta.url) });
 });
