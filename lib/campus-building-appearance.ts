@@ -57,6 +57,7 @@ export function createLandsdPlinth(model: Object3D, groundY: number, material: M
   const geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
   const plinth = new Mesh(geometry, material);
+  plinth.raycast = () => undefined;
   plinth.userData.feature = feature;
   return plinth;
 }

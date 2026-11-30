@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Raycaster, Shape, Texture, Vector2, Vector3 } from "three";
+import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Plane, PlaneGeometry, Raycaster, Shape, Texture, Vector2, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "../lib/campus-building-appearance.ts";
@@ -82,7 +82,7 @@ test("LandsD terrain roof bounds use the campus frame before the first render", 
   assert.deepEqual(max.toArray(), [122.5, 50, -225]);
 });
 
-test("a raised LandsD section gets a selectable facade down to grade without filling its concavity", () => {
+test("a raised LandsD section gets a visual facade down to grade that lets clicks through to the ground", () => {
   const frame = new Group();
   frame.position.set(50, 0, 70);
   frame.scale.x = 1.25;
@@ -100,9 +100,13 @@ test("a raised LandsD section gets a selectable facade down to grade without fil
   const bounds = landsdBuildingBounds(plinth);
   assert.deepEqual(bounds.min.toArray(), [50, 0, 70]);
   assert.deepEqual(bounds.max.toArray(), [61.25, 8, 79]);
-  const facadeHit = pickCampusSurface(new Raycaster(new Vector3(56, 4, 65), new Vector3(0, 0, 1)), [plinth], []);
-  assert.equal(facadeHit.object.userData.feature, feature);
-  const notchHit = pickCampusSurface(new Raycaster(new Vector3(56, 15, 76), new Vector3(0, -1, 0)), [plinth], []);
+  const solid = new Mesh(plinth.geometry, facade);
+  const click = new Raycaster(new Vector3(56, 4, 65), new Vector3(0, -1, 2).normalize());
+  assert.equal(pickCampusSurface(click, [solid], []).object, solid);
+  assert.equal(pickCampusSurface(click, [plinth], []), undefined);
+  const groundPoint = click.ray.intersectPlane(new Plane(new Vector3(0, 1, 0)), new Vector3());
+  assert.deepEqual(groundPoint.toArray(), [56, 0, 73]);
+  const notchHit = pickCampusSurface(new Raycaster(new Vector3(56, 15, 76), new Vector3(0, -1, 0)), [solid], []);
   assert.equal(notchHit, undefined);
   section.position.y = -8;
   assert.equal(createLandsdPlinth(section, 0, facade, feature), null);
