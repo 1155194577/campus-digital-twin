@@ -37,6 +37,7 @@ test("the NA College selection captures every named New Asia building and skips 
   const area = naCollegeArea(campus);
   assert.ok(area);
   assert.equal(area.buildings.length, 10);
+  assert.equal(placeNaBuildingLabels(area, 273, 126).length, 10);
   assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 10 }, (_, i) => i + 1));
   for (const { feature } of area.buildings) {
     assert.ok((feature.name || feature.localName || "").trim(), `${feature.id} has no name`);
@@ -55,6 +56,19 @@ test("the NA College selection captures every named New Asia building and skips 
   assert.ok(area.buildings.some(b => b.facility === "library" && b.feature.name === "Ch'ien Mu Library"));
 });
 
+test("a Chinese-only New Asia building keeps its map name and braille index without an English placeholder", () => {
+  const footprint = campus.features.find(feature => feature.id === "way/1021573535");
+  assert.equal(naCollegeArea({ ...campus, features: [footprint] }), null);
+
+  const area = naCollegeArea({ ...campus, features: [{ ...footprint, name: "  ", localName: " 涼亭 " }] });
+  assert.ok(area);
+  const [{ name, englishName, index }] = placeNaBuildingLabels(area, 273, 126);
+  assert.equal(name, "涼亭");
+  assert.equal(englishName, "");
+  assert.equal(toBraille(englishName), "");
+  assert.equal(toBraille(String(index)), "⠼⠁");
+});
+
 test("the padded NA area contains every selected building footprint", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
@@ -65,26 +79,15 @@ test("the padded NA area contains every selected building footprint", () => {
   }
 });
 
-test("the print layout separates the braille labels for the closest New Asia footprints", () => {
+test("the print layout separates braille labels with coincident anchors", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
-  const labels = placeNaBuildingLabels(area, 273, 126);
-  assert.equal(labels.length, area.buildings.length);
-  let pair = null;
-  let closest = Infinity;
-  for (let i = 0; i < labels.length; i++) {
-    for (let j = i + 1; j < labels.length; j++) {
-      const distance = Math.hypot(labels[i].anchor[0] - labels[j].anchor[0], labels[i].anchor[1] - labels[j].anchor[1]);
-      if (distance < closest) {
-        closest = distance;
-        pair = [labels[i], labels[j]];
-      }
-    }
-  }
-  assert.ok(pair && closest < 60, `closest anchors ${closest}`);
-  const [a, b] = pair;
-  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 13);
-  assert.equal(naCollegeArea({ ...campus, features: [] }), null);
+  const [first, second] = area.buildings;
+  const { minX, minZ } = area.bounds;
+  const centroid = [minX + area.width / 2, minZ + area.depth / 2];
+  const [a, b] = placeNaBuildingLabels({ ...area, buildings: [{ ...first, centroid }, { ...second, centroid }] }, 273, 126);
+  assert.deepEqual(a.anchor, b.anchor);
+  assert.ok(Math.abs(a.y - b.y) >= 13);
 });
 
 test("no building in the snapshot carries a placeholder or non-name label", () => {
