@@ -14,6 +14,7 @@ import type { BusStop } from "@/lib/campus-bus";
 import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { campusFramePlanes, projectCampusFramePlane } from "@/lib/campus-frame";
+import { pathSegmentsInRing } from "@/lib/path-polygon";
 import { pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, terrainTopLevels, terrainTopStep, type CampusTerrain, type TerrainRoof } from "@/lib/campus-terrain";
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
@@ -27,6 +28,7 @@ type BuildingMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial 
 type SceneState = {
   scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer;
   controls: OrbitControls; groups: Record<keyof Layers, THREE.Group>; buildings: BuildingMesh[];
+  plazaRoads: THREE.Group;
   model: THREE.Group; span: number; flight?: Flight; maxDistance: number; initial: THREE.Vector3; invalidate: () => void;
   route: THREE.Group;
   setActive: (active: boolean) => void;
@@ -50,6 +52,7 @@ type SceneState = {
 const groundColor = "#dce8dc";
 const groundTop = -1;
 const aerialTint = "#c4c4c4";
+const roadColor = ({ category }: Feature) => category === "footway" || category === "path" ? "#fefcf4" : "#bdc8c7";
 
 function getCameraPose(s: SceneState): CameraPose {
   return { position: s.camera.position.clone(), target: s.controls.target.clone() };
@@ -388,6 +391,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     }
     const buildings: BuildingMesh[] = [];
     const terrainRoofs: TerrainRoof[] = [];
+    const plazaSurfaces: { points: Point[]; roof: number }[] = [];
     const roads = new Map<string, THREE.BufferGeometry[]>();
     const outlines: THREE.BufferGeometry[] = [];
     const surfaces = { park: [] as THREE.BufferGeometry[], water: [] as THREE.BufferGeometry[] };
@@ -402,7 +406,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
         campusBounds.max.z = Math.max(campusBounds.max.z, z);
       }
       if (feature.kind === "road") {
-        const color = feature.category === "footway" || feature.category === "path" ? "#fefcf4" : "#bdc8c7";
+        const color = roadColor(feature);
         const positions: number[] = [];
         for (let i = 1; i < points.length; i++) {
           const edge = terrain ? terrainSegment(terrain, points[i - 1], points[i]) : [points[i - 1], points[i]];
@@ -446,6 +450,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       clipToTerrain(mesh.material);
       mesh.position.y = base;
       const roof = height + foundation + base;
+      if (feature.category === "plaza") plazaSurfaces.push({ points, roof });
       campusBounds.max.y = Math.max(campusBounds.max.y, roof);
       if (terrain) {
         geometry.computeBoundingBox();
@@ -462,6 +467,24 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     for (const [color, segments] of roads) {
       groups.road.add(new THREE.LineSegments(mergeGeometries(segments), new THREE.LineBasicMaterial({ color, clippingPlanes })));
       segments.forEach(geometry => geometry.dispose());
+    }
+    const plazaRoads = new THREE.Group();
+    groups.road.add(plazaRoads);
+    if (plazaSurfaces.length) {
+      for (const road of campus.features) {
+        if (road.kind !== "road") continue;
+        const positions: number[] = [];
+        for (const { points, roof } of plazaSurfaces) {
+          for (const [[x, z], [endX, endZ]] of pathSegmentsInRing(road.points, points)) {
+            positions.push(x, roof + .1, z, endX, roof + .1, endZ);
+          }
+        }
+        if (!positions.length) continue;
+        const geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+        const material = new THREE.LineBasicMaterial({ color: roadColor(road), clippingPlanes });
+        clipToTerrain(material);
+        plazaRoads.add(new THREE.LineSegments(geometry, material));
+      }
     }
     let buildingOutlines: THREE.LineSegments | undefined;
     if (outlines.length) {
@@ -502,7 +525,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       }
     };
     const topTerrainLevelsAt = terrain && ((x: number, z: number) => terrainTopLevels(terrain, terrainRoofs.concat(sceneState.realisticRoofs), x, z, controls.minDistance));
-    const sceneState: SceneState = { scene, camera, renderer, controls, groups, buildings, model, route, span, initial, invalidate, setActive, view: "perspective", campusBounds, maxDistance: controls.maxDistance, heightAt, topTerrainLevels: topTerrainLevelsAt, groundMaterial, roofMaterial, buildingOutlines, buildingClippingPlanes: clippingPlanes,
+    const sceneState: SceneState = { scene, camera, renderer, controls, groups, buildings, plazaRoads, model, route, span, initial, invalidate, setActive, view: "perspective", campusBounds, maxDistance: controls.maxDistance, heightAt, topTerrainLevels: topTerrainLevelsAt, groundMaterial, roofMaterial, buildingOutlines, buildingClippingPlanes: clippingPlanes,
       clipBuildingMaterial: material => {
         clipToTerrain(material);
         material.stencilWrite = terrainOutlineClipped;
@@ -759,6 +782,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
   useEffect(() => {
     const s=state.current; if(!s)return;
     for(const key of Object.keys(layers) as (keyof Layers)[]) s.groups[key].visible=layers[key] && !modelFiles.length;
+    s.plazaRoads.visible=layers.building;
     s.invalidate();
   }, [layers, campus, modelFiles, terrain]);
   useEffect(() => {

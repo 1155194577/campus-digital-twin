@@ -4,6 +4,7 @@ import test from "node:test";
 import { inflateSync } from "node:zlib";
 import { cuhkBuildingRegion } from "../lib/cuhk-regions.ts";
 import { naCollegeArea } from "../lib/na-college-map.ts";
+import { pathSegmentsInRing } from "../lib/path-polygon.ts";
 
 const campus = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url), "utf8"));
 const byId = new Map(campus.features.map(feature => [feature.id, feature]));
@@ -78,6 +79,26 @@ test("the plaza stays out of the NA tactile sheet building list", () => {
   assert.equal(area.buildings.length, 11, "named New Asia buildings only");
   assert.ok(!area.buildings.some(b => b.feature.id === "way/230182600"));
   assert.ok(!area.buildings.some(b => b.name.includes("廣場")), "plaza must not appear under any name");
+});
+
+test("both mapped ways have segments that can be drawn on top of the New Asia plaza", () => {
+  const plaza = byId.get("way/230182600").points;
+  for (const [id, category, start, end] of [
+    ["way/230286886", "steps", [175.53, -223.02], [175.47, -216.97]],
+    ["way/1021573536", "footway", [195.7, -204.75], [195.72, -203.37]],
+  ]) {
+    const road = byId.get(id);
+    assert.equal(road.category, category);
+    const segments = pathSegmentsInRing(road.points, plaza);
+    assert.ok(segments.some(segment => JSON.stringify(segment) === JSON.stringify([start, end])), id);
+  }
+});
+
+test("only the interior parts of a path crossing a concave plaza are lifted", () => {
+  const plaza = [[0, 0], [3, 0], [3, 3], [2, 3], [2, 1], [1, 1], [1, 3], [0, 3], [0, 0]];
+  assert.deepEqual(pathSegmentsInRing([[-1, 2], [4, 2]], plaza), [
+    [[0, 2], [1, 2]], [[2, 2], [3, 2]],
+  ]);
 });
 
 test("the bundled Chinese webfont covers the plaza's local name", () => {
