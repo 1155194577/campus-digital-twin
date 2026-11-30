@@ -212,6 +212,7 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
 /* NA College printable map (Save as PDF) */
 @font-face{font-family:"NA Print Chinese";src:url("/fonts/na-print-chinese.woff") format("woff");font-display:swap}
 @font-face{font-family:"NA Print Braille";src:url("/fonts/na-print-braille.woff") format("woff");font-display:swap}
+.feature-card .local-name{font-family:"NA Print Chinese",var(--font)}
 .na-print-overlay{position:fixed;inset:0;z-index:80;background:#0009;padding:24px 16px;overflow:auto}
 .na-print-close{position:fixed;top:14px;right:16px;z-index:81;background:#fff}
 .na-print-sheet{width:297mm;background:#fff;color:#111;padding:10mm 12mm 8mm;margin:0 auto;font-family:"NA Print Chinese",var(--font);box-shadow:0 10px 44px #0007}
