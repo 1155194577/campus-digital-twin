@@ -37,7 +37,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - Local STL and self-contained GLB viewing, with a 50 MB file limit.
 - GeoJSON export and responsive building directory.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
-- Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices and bus stops when those snapshots exist.
+- Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices, bus stops and canteens when those snapshots exist, and a note on the Pavilion of Harmony (合一亭) lookout.
 
 ## Data provenance and limitations
 
@@ -59,6 +59,8 @@ Accessibility devices mapped around CUHK (lifts, escalators, accessible toilets 
 The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) is a static snapshot from the Lands Department 3D Indoor MTR Station Map, retrieved by `scripts/scrape_mtr_indoor.py`. Map from Lands Department, © Government of the Hong Kong SAR, subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC); see [DATA-LICENSE.md](DATA-LICENSE.md).
 
 CUHK and HKSTP bus stops and interchanges (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) come from the same OpenStreetMap snapshot areas, extracted by `scripts/scrape_bus_stops.py` with the ODbL attribution above. They include mapped routes, operators and stop facilities, not live arrival data.
+
+CUHK and HKSTP canteens, restaurants, cafés and other food places (`public/data/cuhk-food.json`, `public/data/hkstp-food.json`) are extracted from the same OpenStreetMap snapshot areas by `scripts/scrape_cuhk_food.py` with the ODbL attribution above. Each place records its OSM identifier, kind (restaurant, fast food, café, food court, bar, pub, ice cream) and descriptive tags such as cuisine, opening hours, takeaway and wheelchair access; opening hours are mapper-entered and may change. The New Asia College print sheet also marks the college canteens and the Pavilion of Harmony (合一亭, OSM way/230177223) lookout, whose view description was derived from Wikimedia Commons photos (CC BY 4.0 / CC BY-SA 4.0, credited on the sheet).
 
 The braille dictionary (`public/data/braille-dictionary.json`) is a standalone resource for New Asia College building names and shared campus terms; the app does not load it. It maps English labels to Traditional Chinese and uncontracted UEB braille. Run `node scripts/build_braille_dictionary.mjs` to regenerate it; `scripts/braille-dictionary.test.mjs` compares the entries, rule descriptions and audit metadata against the generated values. Braille transcribes the English label, not the Traditional Chinese name, which is provided for visual reference. Building names come from the OpenStreetMap snapshot under the ODbL attribution above.
 

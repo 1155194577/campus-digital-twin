@@ -102,6 +102,10 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
 .bus-stop-marker[hidden]{display:none}
 .bus-stop-marker[aria-pressed=true]{outline:2px solid #2759b0;outline-offset:1px}
 .bus-stop-marker:hover{filter:brightness(1.12)}
+.food-marker{position:absolute;left:0;top:0;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;width:22px;height:22px;border:none;border-radius:50%;color:#fff;box-shadow:0 2px 5px #0002;padding:0;cursor:pointer}
+.food-marker[hidden]{display:none}
+.food-marker[aria-pressed=true]{outline:2px solid #2759b0;outline-offset:1px}
+.food-marker:hover{filter:brightness(1.12)}
 .viewer:has(.print-comparison){container-type:inline-size}
 .campus-map-view{position:absolute;inset:0}
 .print-comparison{position:absolute;inset:0;overflow:auto;display:grid;grid-template-rows:auto minmax(160px,1fr) auto;gap:16px;padding:20px;background:#f6f8f5}
@@ -238,6 +242,10 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
 .na-legend-markers{display:flex;flex-wrap:wrap;gap:3mm 6mm;margin-top:2.5mm;font-size:8pt}
 .na-marker-dot{display:inline-block;width:2.6mm;height:2.6mm;border-radius:50%;margin-right:1mm;vertical-align:-.3mm}
 .na-legend-markers .na-braille{font-size:7.5pt;margin-left:1mm;color:#333}
+.na-landmark-notes{margin-top:2.5mm;padding:2mm 2.5mm;border:.2mm solid #0f766e;border-radius:1.5mm;background:#f0f7f6;font-size:8pt}
+.na-landmark-notes strong{font-size:9pt}
+.na-landmark-notes p{margin:1mm 0 0;line-height:1.4;color:#333}
+.na-landmark-notes small{display:block;margin-top:1.5mm;color:#556;font-size:6.5pt}
 .na-print-footer{display:grid;gap:1mm;margin-top:3mm;font-size:6.8pt;color:#555;border-top:.2mm solid #ccc;padding-top:1.5mm}
 @media print{
   @page na-college{size:A4 landscape;margin:8mm}

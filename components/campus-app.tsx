@@ -4,11 +4,13 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
-import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Check, ChevronDown, ChevronRight, Crosshair, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, Waves, X } from "lucide-react";
+import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Check, ChevronDown, ChevronRight, Crosshair, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
 import { accessibilityKinds, buildingWheelchair, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
 import { loadBusStops, stopFacts, stopLabel } from "@/lib/campus-bus";
 import type { BusStop } from "@/lib/campus-bus";
+import { foodFacts, foodKind, foodLabel, loadFood } from "@/lib/campus-food";
+import type { FoodPlace } from "@/lib/campus-food";
 import { cuhkCampusMap, isTransitPlace, placeAliases, projectPlace, railwayEntranceSource, searchPlaces, universityExits, universityStation, universityStationMap } from "@/lib/campus-places";
 import type { CampusPlace } from "@/lib/campus-places";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
@@ -86,6 +88,9 @@ export default function CampusApp() {
   const [bus,setBus]=useState<BusStop[] | null>(null);
   const [showBus,setShowBus]=useState(true);
   const [selectedStop,setSelectedStop]=useState<BusStop|null>(null);
+  const [food,setFood]=useState<FoodPlace[] | null>(null);
+  const [showFood,setShowFood]=useState(true);
+  const [selectedFoodPlace,setSelectedFoodPlace]=useState<FoodPlace|null>(null);
   const upload=useRef<HTMLInputElement>(null);
   const viewer=useRef<HTMLDivElement>(null);
   const mapSurface=useRef<HTMLDivElement>(null);
@@ -135,6 +140,7 @@ export default function CampusApp() {
     const controller=new AbortController();
     setBus(null);setSelectedStop(null);
     loadBusStops(campusId,controller.signal).then(snapshot=>setBus(snapshot?.stops??null)).catch(()=>{});
+    loadFood(campusId,controller.signal).then(snapshot=>setFood(snapshot?.places??null)).catch(()=>{});
     return ()=>controller.abort();
   },[campusId]);
   const activeCampus = campus?.id === campusId ? campus : null;
@@ -202,6 +208,7 @@ export default function CampusApp() {
   },[accessibilityDevices]);
   const selectedDevice=useMemo(()=>deviceId?accessibilityDevices.find(device=>device.id===deviceId)??null:null,[accessibilityDevices,deviceId]);
   const selectedDeviceBuilding=selectedDevice&&activeCampus?deviceBuilding(selectedDevice,activeCampus):null;
+  const selectedFoodBuilding=selectedFoodPlace&&activeCampus?deviceBuilding(selectedFoodPlace,activeCampus):null;
   const buildings=useMemo(()=>campus?.features.filter(f=>f.kind==="building")??[],[campus]);
   const named=useMemo(()=>buildings.filter(f=>f.name).sort((a,b)=>a.name.localeCompare(b.name)),[buildings]);
   const footprintsByName=useMemo(()=>{
@@ -242,12 +249,14 @@ export default function CampusApp() {
     setSelectedStop(stop);
     setSelectedId(null);
     setDeviceId(null);
+    setSelectedFoodPlace(null);
   },[]);
   const select=useCallback((feature:CampusPlace|null)=>{
     detailsTrigger.current=null;
     focusDetailsOnOpen.current=false;
     setDeviceId(null);
     setSelectedStop(null);
+    setSelectedFoodPlace(null);
     const transit = feature && isTransitPlace(feature);
     if (transit) setComparePrint(false);
     if (planning && tab === "explore" && (!comparePrint || transit) && feature) putEndpoint(feature.id);
@@ -257,7 +266,15 @@ export default function CampusApp() {
   const selectDevice=useCallback((device:AccessibilityDevice|null)=>{
     setSelectedId(null);
     setSelectedStop(null);
+    setSelectedFoodPlace(null);
     setDeviceId(device?.id??null);
+    setMobileDirectory(false);
+  },[]);
+  const selectFood=useCallback((place:FoodPlace|null)=>{
+    setSelectedId(null);
+    setSelectedStop(null);
+    setDeviceId(null);
+    setSelectedFoodPlace(place);
     setMobileDirectory(false);
   },[]);
   const toggleDeviceKind=useCallback((kind:AccessibilityKind)=>{
@@ -338,6 +355,11 @@ export default function CampusApp() {
     setShowBus(checked);
     if(!checked)setSelectedStop(null);
   };
+  const foodPlaces=showFood&&food?.length&&tab==="explore"&&!planning&&!printMode&&!modelFiles.length?food:undefined;
+  const toggleFood=(checked:boolean)=>{
+    setShowFood(checked);
+    if(!checked)setSelectedFoodPlace(null);
+  };
   const highlightRegion=(region:CuhkRegion|null)=>{
     setHighlightedRegion(current=>current===region?null:region);
     setLayers(previous=>({...previous,building:true}));
@@ -367,7 +389,7 @@ export default function CampusApp() {
           <div className="directory-tabs"><button className={tab==="explore"?"selected":""} aria-pressed={tab==="explore"} onClick={()=>{setTab("explore");setModelFiles([]);}}>Explore campus</button><button className={tab==="models"?"selected":""} aria-pressed={tab==="models"} onClick={()=>setTab("models")}>My models</button></div>
           {tab==="explore"?<>
             <div className="layer-heading"><h2>Map layers</h2><SlidersHorizontal size={15}/></div>
-            <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>toggleBusStops(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}</div>
+            <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>toggleBusStops(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}{food&&food.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#b45309"}}><UtensilsCrossed size={17}/></span><span>Canteens</span><input type="checkbox" checked={showFood} onChange={e=>toggleFood(e.target.checked)}/><span className="custom-check">{showFood&&<Check size={12}/>}</span></label>}</div>
             <div className="directory-rule"/>
             <div className="layer-heading"><h2>{isCuhk?"Places directory":"Building directory"}</h2><span className="count">{places.length}</span></div>
             <div className="search-field"><Search size={15}/><input ref={search} value={query} onChange={e=>setQuery(e.target.value)} placeholder={`${searchLabel}…`} aria-label={searchLabel}/>{query&&<button onClick={()=>{setQuery("");search.current?.focus();}} aria-label="Clear search"><X size={13}/></button>}</div>
@@ -434,7 +456,7 @@ export default function CampusApp() {
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
                 <div className="map-title"><span className="map-kicker">{modelFiles.length?"LOCAL MODEL":"CAMPUS DIGITAL TWIN"}</span><h2 id="map-title">{modelName??current.name}</h2><p className="map-subtitle">{modelFiles.length?"Your geometry. A different perspective.":campus?.subtitle}</p><p className="touch-hint">{view==="top"?"Drag to pan · Pinch to zoom · Double-tap to zoom in":modelFiles.length?"Drag to orbit · Pinch to zoom · Two fingers to pan":"Drag to pan · Pinch to zoom · Two fingers to rotate"}</p></div>
@@ -481,6 +503,16 @@ export default function CampusApp() {
               {stopFacts(selectedStop).length>0&&<div className="feature-facts">{stopFacts(selectedStop).map(([term,definition])=><div key={term}><span>{term}</span><strong>{definition}</strong></div>)}</div>}
               <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus stop</button>
               <a className="osm-link" href={`https://www.openstreetmap.org/${selectedStop.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
+            </article>}
+            {selectedFoodPlace&&foodPlaces&&<article className="feature-card food-card">
+              <div className="feature-card-top"><span><UtensilsCrossed size={15}/>FOOD · {foodKind(selectedFoodPlace.kind).label.toUpperCase()}</span><button className="icon-button" aria-label="Close food place details" onClick={()=>selectFood(null)}><X size={16}/></button></div>
+              <h3>{foodLabel(selectedFoodPlace)}</h3>
+              {selectedFoodPlace.localName&&selectedFoodPlace.localName!==selectedFoodPlace.name&&<p className="local-name">{selectedFoodPlace.localName}</p>}
+              {selectedFoodBuilding&&<p className="building-region-label">In {selectedFoodBuilding.name||"Mapped building"}</p>}
+              {foodFacts(selectedFoodPlace).length>0&&<div className="feature-facts">{foodFacts(selectedFoodPlace).map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>}
+              <p className="height-note">Mapped by OpenStreetMap contributors; opening hours may change — check with the canteen.</p>
+              <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus place</button>
+              <a className="osm-link" href={`https://www.openstreetmap.org/${selectedFoodPlace.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
             </article>}
             </div>
           </div>

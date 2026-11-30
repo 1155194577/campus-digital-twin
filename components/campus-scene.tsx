@@ -4,13 +4,15 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { BusFront, ChevronsUp, DoorOpen, Footprints, MoveHorizontal, MoveVertical, Toilet, TrainFront } from "lucide-react";
+import { BusFront, ChevronsUp, Coffee, DoorOpen, Footprints, IceCreamCone, MoveHorizontal, MoveVertical, Toilet, TrainFront, Utensils, UtensilsCrossed, Wine } from "lucide-react";
 import { accessibilityKinds, deviceLabel, projectDevice } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind } from "@/lib/campus-accessibility";
 import { isTransitPlace, projectPlace, universityStation } from "@/lib/campus-places";
 import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
 import { projectStop, stopLabel } from "@/lib/campus-bus";
 import type { BusStop } from "@/lib/campus-bus";
+import { foodKind, foodLabel, projectFood } from "@/lib/campus-food";
+import type { FoodKind, FoodPlace } from "@/lib/campus-food";
 import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { campusFramePlanes, projectCampusFramePlane } from "@/lib/campus-frame";
@@ -36,6 +38,7 @@ type SceneState = {
   updateTransitMarker?: () => void;
   updateDeviceMarkers?: () => void;
   updateStopMarkers?: () => void;
+  updateFoodMarkers?: () => void;
   heightAt: (x: number, z: number) => number;
   groundMaterial: THREE.MeshStandardMaterial;
   roofMaterial: THREE.MeshStandardMaterial;
@@ -202,6 +205,13 @@ function stopFrame(s: SceneState, stop: BusStop, campus: Campus) {
   const [x, z] = projectStop(stop, campus.center);
   return { center: new THREE.Vector3(x, s.heightAt(x, z), z), radius: 45 };
 }
+function foodFrame(s: SceneState, place: FoodPlace, campus: Campus) {
+  const [x, z] = projectFood(place, campus.center);
+  return { center: new THREE.Vector3(x, s.heightAt(x, z), z), radius: 45 };
+}
+const foodIcons: Record<FoodKind, typeof Utensils> = {
+  restaurant: UtensilsCrossed, fast_food: Utensils, cafe: Coffee, food_court: Utensils, bar: Wine, pub: Wine, ice_cream: IceCreamCone,
+};
 function disposeObject(object: THREE.Object3D) {
   object.traverse(child => {
     if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.Sprite) {
@@ -271,10 +281,11 @@ const deviceIcons: Record<AccessibilityKind, typeof MoveVertical> = {
   lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
 };
 
-export default function CampusScene({ campus, terrain, groundImage, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
+export default function CampusScene({ campus, terrain, groundImage, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
   campus: Campus; layers: Layers; selected: CampusPlace | null; showTransit: boolean; onSelect: (f: CampusPlace | null) => void;
   devices?: AccessibilityDevice[]; selectedDevice?: AccessibilityDevice | null; onSelectDevice?: (device: AccessibilityDevice | null) => void;
   stops?: BusStop[]; selectedStop?: BusStop | null; onSelectStop?: (stop: BusStop) => void;
+  food?: FoodPlace[]; selectedFood?: FoodPlace | null; onSelectFood?: (place: FoodPlace) => void;
   terrain?: CampusTerrain;
   groundImage?: HTMLImageElement;
   scheduledBuildings?: ReadonlySet<string>;
@@ -287,6 +298,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
   const transitMarker = useRef<HTMLButtonElement>(null);
   const deviceButtons = useRef(new globalThis.Map<string, HTMLButtonElement>());
   const stopButtons = useRef(new globalThis.Map<string, HTMLButtonElement>());
+  const foodButtons = useRef(new globalThis.Map<string, HTMLButtonElement>());
   const state = useRef<SceneState | null>(null);
   const lastAction = useRef<ViewerAction | null>(null);
   const callbacks = useRef({ onSelect, onMapPoint, onError, onModelError, onReady, onModelInfo, onHeadingChange });
@@ -560,6 +572,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
         sceneState.updateTransitMarker?.();
         sceneState.updateDeviceMarkers?.();
         sceneState.updateStopMarkers?.();
+        sceneState.updateFoodMarkers?.();
         if (!ready) { ready = true; callbacks.current.onReady(); }
         dirty = false;
       }
@@ -825,6 +838,29 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     return () => { s.updateStopMarkers = undefined; };
   }, [campus, stops, terrain]);
   useEffect(() => {
+    const s = state.current;
+    if (!s || !food?.length) return;
+    const projected = food.map(place => {
+      const [x, z] = projectFood(place, campus.center);
+      return { id: place.id, x, y: s.heightAt(x, z) + 2, z };
+    });
+    const screen = new THREE.Vector3();
+    s.updateFoodMarkers = () => {
+      for (const { id, x, y, z } of projected) {
+        const node = foodButtons.current.get(id);
+        if (!node) continue;
+        screen.set(x, y, z).project(s.camera);
+        const visible = screen.z >= -1 && screen.z <= 1 && Math.abs(screen.x) < .96 && Math.abs(screen.y) < .94;
+        node.hidden = !visible;
+        if (!visible) continue;
+        node.style.left = `${((screen.x + 1) * 50).toFixed(2)}%`;
+        node.style.top = `${((1 - screen.y) * 50).toFixed(2)}%`;
+      }
+    };
+    s.invalidate();
+    return () => { s.updateFoodMarkers = undefined; };
+  }, [campus, food, terrain]);
+  useEffect(() => {
     const s = state.current; if(!s)return;
     for(const mesh of s.buildings) {
       const isSelected = mesh.userData.feature.id === selected?.id;
@@ -937,9 +973,9 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       const offset=base.position.clone().sub(base.target).multiplyScalar(action.type==="zoomIn"?.6:1.6).clampLength(s.controls.minDistance,s.maxDistance);
       flyTo(s,{target:base.target,position:base.target.clone().add(offset)},300);
     }
-    const place=action.type==="focus"?(selectedStop?stopFrame(s,selectedStop,campus):selected?placeFrame(s,selected,campus):null):null;
+    const place=action.type==="focus"?(selectedFood?foodFrame(s,selectedFood,campus):selectedStop?stopFrame(s,selectedStop,campus):selected?placeFrame(s,selected,campus):null):null;
     if(place) frame(s,place.center,place.radius,"fit");
-  },[action,selected,selectedStop,campus]);
+  },[action,selected,selectedStop,selectedFood,campus]);
   useEffect(()=>{
     const s=state.current; if(!s)return;
     let cancelled=false;
@@ -986,6 +1022,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     <div className="scene-canvas" ref={container}/>
     {marker&&<button key={marker.id} ref={transitMarker} hidden className="map-place-marker" aria-pressed={selected?.id===marker.id} onClick={()=>onSelect(marker)}><TrainFront size={12}/>{marker.kind==="exit"?`Exit ${marker.exit}`:marker.name}</button>}
     {stops?.map(stop=><button key={stop.id} ref={node=>{if(node)stopButtons.current.set(stop.id,node);else stopButtons.current.delete(stop.id);}} hidden className="bus-stop-marker" style={stop.kind==="station"?{background:"#1d4f8f"}:undefined} aria-pressed={selectedStop?.id===stop.id} title={stopLabel(stop)} aria-label={stopLabel(stop)} onClick={()=>onSelectStop?.(stop)}><BusFront size={11}/></button>)}
+    {food?.map(place=>{ const Icon=foodIcons[place.kind]??Utensils; return <button key={place.id} ref={node=>{if(node)foodButtons.current.set(place.id,node);else foodButtons.current.delete(place.id);}} hidden className="food-marker" style={{background:foodKind(place.kind).color}} aria-pressed={selectedFood?.id===place.id} title={foodLabel(place)} aria-label={foodLabel(place)} onClick={()=>onSelectFood?.(place)}><Icon size={11} aria-hidden/></button>; })}
     {devices&&devices.length>0&&devices.map(device=>{
       const Icon=deviceIcons[device.kind];
       return <button key={device.id} ref={node=>{ if(node)deviceButtons.current.set(device.id,node); else deviceButtons.current.delete(device.id); }} hidden className="accessibility-marker" style={{background:accessibilityKinds[device.kind].color}} aria-pressed={selectedDevice?.id===device.id} aria-label={deviceLabel(device)} title={deviceLabel(device)} onClick={()=>onSelectDevice?.(device)}><Icon size={12} aria-hidden/></button>;

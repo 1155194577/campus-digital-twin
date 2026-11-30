@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { toBraille } from "../lib/braille.ts";
-import { inNaArea, loadNaMarkers, localFromLatLon, naCollegeArea, placeNaBuildingLabels } from "../lib/na-college-map.ts";
+import { inNaArea, loadNaMarkers, localFromLatLon, naCollegeArea, naLandmarks, placeNaBuildingLabels } from "../lib/na-college-map.ts";
 
 const campus = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url), "utf8"));
+const food = JSON.parse(readFileSync(new URL("../public/data/cuhk-food.json", import.meta.url), "utf8"));
 
 test("braille transcription covers letters, capitals, digits and punctuation", () => {
   assert.equal(toBraille("New Asia College"), "⠠⠝⠑⠺ ⠠⠁⠎⠊⠁ ⠠⠉⠕⠇⠇⠑⠛⠑");
@@ -79,4 +80,33 @@ test("lat/lon conversion lands inside the same area", () => {
   assert.equal(z, 0);
   const chienMu = area.buildings.find(b => b.feature.name === "Ch'ien Mu Library").feature;
   assert.ok(inNaArea(area, ...localFromLatLon(chienMu.lat, chienMu.lon, campus.center)));
+});
+
+test("food places load for the print sheet and include the NA canteens", async t => {
+  const signal = new AbortController().signal;
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ places: food.places }));
+  assert.deepEqual(await loadNaMarkers("/food.json", "places", signal), food.places);
+  fetch.mock.mockImplementationOnce(async () => Response.json({ places: [{ id: "node/1", lat: 22.42, lon: 114.20 }] }));
+  assert.deepEqual(await loadNaMarkers("/food.json", "places", signal), [], "kindless places are rejected");
+  const area = naCollegeArea(campus);
+  assert.ok(area);
+  const areaFood = food.places.filter(place => inNaArea(area, ...localFromLatLon(place.lat, place.lon, campus.center)));
+  const names = new Set(areaFood.map(place => place.name));
+  assert.ok(names.has("New Asia College Student Canteen"), "student canteen missing from NA sheet");
+  assert.ok(names.has("New Asia College Staff Canteen"), "staff canteen missing from NA sheet");
+});
+
+test("the Pavilion of Harmony (天人合一) viewpoint sits on the NA sheet with a described view", () => {
+  const area = naCollegeArea(campus);
+  assert.ok(area);
+  assert.equal(naLandmarks.length, 1);
+  const [pavilion] = naLandmarks;
+  assert.equal(pavilion.id, "way/230177223");
+  assert.equal(pavilion.name, "Pavilion of Harmony");
+  assert.equal(pavilion.localName, "合一亭");
+  assert.ok(inNaArea(area, ...localFromLatLon(pavilion.lat, pavilion.lon, campus.center)), "pavilion outside NA sheet");
+  for (const note of [pavilion.note, pavilion.noteLocal]) {
+    assert.ok(note.includes("吐露港") || note.includes("Tolo Harbour"), `note lacks harbour: ${note.slice(0, 30)}`);
+    assert.ok(note.includes("八仙嶺") || note.includes("Pat Sin Leng"), `note lacks ridge: ${note.slice(0, 30)}`);
+  }
 });

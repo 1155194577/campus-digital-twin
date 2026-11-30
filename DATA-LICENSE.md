@@ -38,6 +38,10 @@ The Real appearance uses building geometry and photo textures from the Lands Dep
 
 The CUHK and HKSTP bus stop and interchange snapshots (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) are extracted from the same OpenStreetMap areas as the campus snapshots with `scripts/scrape_bus_stops.py`, so they carry the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
 
+## Canteens and food places
+
+The CUHK and HKSTP canteen and food place snapshots (`public/data/cuhk-food.json`, `public/data/hkstp-food.json`) are extracted from the same OpenStreetMap areas with `scripts/scrape_cuhk_food.py`, so they carry the ODbL attribution above. Each place records its OSM identifier, food amenity kind and descriptive tags (cuisine, opening hours, takeaway, outdoor seating, operator, brand, wheelchair, level). The New Asia College print sheet marks the college canteens and the Pavilion of Harmony (合一亭, OSM way/230177223); the view description printed there is derived from Wikimedia Commons photographs of the pavilion ("Pavilion of Harmony 201607.jpg", © Wpcpey, CC BY 4.0; "HK CUHK ... 天人合一 Infinity edge pool ... ZR2 09.jpg", © Zhim woods Tian, CC BY-SA 4.0). Opening hours and access details are mapper-entered, not live data; verify on site.
+
 ## MTR station indoor map
 
 The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) comes from the Lands Department [3D Indoor MTR Station Map](https://portal.csdi.gov.hk/csdi-webpage/apidoc/3d-indoor-mtr-station-map) on the CSDI Portal, retrieved with `scripts/scrape_mtr_indoor.py`. Map from Lands Department. © Government of the Hong Kong SAR and the relevant organisations. The source and snapshot are subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC). It is a static snapshot of station levels, units, openings, amenities and occupants, not live data.
