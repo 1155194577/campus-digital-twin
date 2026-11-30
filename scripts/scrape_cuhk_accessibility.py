@@ -15,8 +15,9 @@ It also records the wheelchair=* tag of mapped buildings so building details
 can show accessibility status. Devices carry the raw OSM tags that describe
 them (level, incline, kerb); names fall back to the device kind in the app.
 
-The result is a static snapshot, not live data. © OpenStreetMap contributors,
-ODbL; see DATA-LICENSE.md.
+Existing Access5yee reports and provenance are preserved on refresh. The result
+is a static snapshot, not live data. © OpenStreetMap contributors, ODbL; see
+DATA-LICENSE.md.
 """
 import json
 import sys
@@ -119,7 +120,7 @@ def main():
         kinds[device["kind"]] = kinds.get(device["kind"], 0) + 1
     print(f"{len(devices)} devices: {kinds}; {len(buildings)} wheelchair-tagged ways")
 
-    output.write_text(json.dumps({
+    snapshot = {
         "id": "cuhk",
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
         "source": MAP_API,
@@ -127,7 +128,16 @@ def main():
         "attribution": "© OpenStreetMap contributors (ODbL)",
         "devices": devices,
         "buildings": buildings,
-    }, ensure_ascii=False, separators=(",", ":")))
+    }
+    try:
+        previous = json.loads(output.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        previous = {}
+    devices.extend(device for device in previous.get("devices", []) if device.get("source") == "access5yee")
+    for key in ("communitySource", "communityCheckedAt"):
+        if key in previous:
+            snapshot[key] = previous[key]
+    output.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 if __name__ == "__main__":

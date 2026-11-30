@@ -136,3 +136,35 @@ with patch.object(scraper, "firestore_key", return_value="fixture") as get_key, 
     get_key.assert_called_once()
 `], { cwd: new URL("..", import.meta.url) });
 });
+
+test("refreshing OpenStreetMap preserves Access5yee devices and provenance", () => {
+  execFileSync("python3", ["-B", "-c", `
+import json
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from scripts import scrape_cuhk_accessibility as scraper
+
+osm = b'<osm><node id="2" lat="22.42" lon="114.205"><tag k="highway" v="elevator"/></node></osm>'
+community = {"id": "access5yee/ramp", "kind": "ramp", "source": "access5yee", "note": "斜坡"}
+provenance = {"communitySource": "Access5yee", "communityCheckedAt": "2025-11-28T06:00:00Z"}
+with TemporaryDirectory() as folder:
+    path = Path(folder) / "accessibility.json"
+    with patch.object(scraper, "fetch", return_value=osm), patch.object(sys, "argv", ["scraper", str(path)]):
+        scraper.main()
+        initial = json.loads(path.read_text(encoding="utf-8"))
+        assert [device["id"] for device in initial["devices"]] == ["node/2"]
+        assert not any(key in initial for key in provenance)
+        path.write_text(json.dumps({
+            "devices": [{"id": "node/1", "kind": "lift"}, community],
+            "buildings": {"way/1": "yes"},
+            **provenance,
+        }), encoding="utf-8")
+        scraper.main()
+        refreshed = json.loads(path.read_text(encoding="utf-8"))
+        assert refreshed["devices"] == initial["devices"] + [community]
+        assert refreshed["buildings"] == {}
+        assert {key: refreshed[key] for key in provenance} == provenance
+`], { cwd: new URL("..", import.meta.url) });
+});
