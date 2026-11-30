@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Plane, PlaneGeometry, Raycaster, Shape, Texture, Vector2, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { pickCampusSurface } from "../lib/campus-terrain.ts";
+import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
+
+test("LandsD models in the combined frame translate to a campus's own origin", () => {
+  const [west, south, east, north] = combinedBounds;
+  const centre = [(south + north) / 2, (west + east) / 2];
+  assert.deepEqual(landsdBuildingFrame(centre), { x: 0, z: 0, scaleX: 1 });
+  const [lat, lon] = [22.426, 114.2105];
+  const x = (lon - centre[1]) * 111320 * Math.cos(centre[0] * Math.PI / 180);
+  const z = (centre[0] - lat) * 111320;
+  const frame = landsdBuildingFrame([lat, lon]);
+  assert.ok(Math.abs(x * frame.scaleX + frame.x) < 1e-8);
+  assert.equal(z + frame.z, 0);
+});
+
+test("aerial roof caps use the same north-up UV coordinates as the campus ground", () => {
+  const geometry = new ExtrudeGeometry(new Shape([
+    new Vector2(-20, -10), new Vector2(20, -10), new Vector2(20, 10), new Vector2(-20, 10),
+  ]), { depth: 5, bevelEnabled: false }).rotateX(-Math.PI / 2);
+  const uv = geometry.getAttribute("uv");
+  const walls = geometry.groups.find(group => group.materialIndex === 1);
+  const before = Array.from(uv.array.slice(walls.start * 2));
+  projectRoofUVs(geometry, 80, 40);
+  const caps = geometry.groups.find(group => group.materialIndex === 0);
+  const positions = geometry.getAttribute("position");
+  for (let i = caps.start; i < caps.start + caps.count; i++) {
+    assert.equal(uv.getX(i), positions.getX(i) < 0 ? .25 : .75);
+    assert.equal(uv.getY(i), positions.getZ(i) < 0 ? .75 : .25);
+  }
+  assert.deepEqual(Array.from(uv.array.slice(walls.start * 2)), before);
+});
+
+test("each campus loads bundled, photo-textured building geometry within the static host file limit", () => {
+  const hkstp = landsdBuildingFiles("hkstp");
+  const cuhk = landsdBuildingFiles("cuhk");
+  assert.ok(hkstp.length < cuhk.length);
+  assert.deepEqual(landsdBuildingFiles("combined"), cuhk);
+  for (const path of cuhk) {
+    const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
+    assert.equal(bytes.toString("ascii", 0, 4), "glTF");
+    assert.ok(bytes.length < 25 * 1024 * 1024);
+    const model = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
+    assert.ok(model.extensionsRequired.includes("EXT_meshopt_compression"));
+    assert.ok(model.materials.some(material => material.pbrMetallicRoughness?.baseColorTexture));
+    for (const index of model.scenes[0].nodes) {
+      assert.match(model.nodes[index].extras.featureId, /^(?:way|relation)\//);
+    }
+  }
+});
+
+test("coverage uses the union of model geometry, not its bounding box or repeated area", () => {
+  const footprint = [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]];
+  const roof = (width, depth, x, z) => {
+    const mesh = new Mesh(new PlaneGeometry(width, depth).rotateX(-Math.PI / 2));
+    mesh.position.set(x, 4, z);
+    return mesh;
+  };
+  const annex = roof(4, 4, 2, 2);
+  const repeatedAnnex = annex.clone();
+  const corner = roof(1, 1, 3.5, 9.5);
+  const farCorner = roof(1, 1, 9.5, 3.5);
+  assert.ok(landsdBuildingCoverage(footprint, [annex, repeatedAnnex, corner, farCorner]) < minimumBuildingCoverage);
+  assert.equal(landsdBuildingCoverage(footprint, [annex, roof(6, 4, 7, 2), roof(4, 6, 2, 7)]), 1);
+});
+
+test("LandsD terrain roof bounds use the campus frame before the first render", () => {
+  const scene = new Group();
+  scene.position.set(100, 0, -300);
+  scene.scale.x = 1.5;
+  const roof = new Mesh(new BoxGeometry(10, 20, 30));
+  roof.position.set(10, 40, 60);
+  scene.add(roof);
+  const { min, max } = landsdBuildingBounds(roof);
+  assert.deepEqual(min.toArray(), [107.5, 30, -255]);
+  assert.deepEqual(max.toArray(), [122.5, 50, -225]);
+});
+
+test("a LandsD plinth selects its building normally and lets route endpoint clicks through to the ground", () => {
+  const frame = new Group();
+  frame.position.set(50, 0, 70);
+  frame.scale.x = 1.25;
+  const section = new Group();
+  const row = new Mesh(new BoxGeometry(9, 4, 3));
+  row.position.set(4.5, 10, 1.5);
+  const wing = new Mesh(new BoxGeometry(3, 4, 6));
+  wing.position.set(1.5, 10, 6);
+  section.add(row, wing);
+  frame.add(section);
+  const feature = { id: "way/example" };
+  const facade = new MeshStandardMaterial();
+  const plinth = createLandsdPlinth(section, 0, facade, feature);
+  assert.equal(plinth.material, facade);
+  const bounds = landsdBuildingBounds(plinth);
+  assert.deepEqual(bounds.min.toArray(), [50, 0, 70]);
+  assert.deepEqual(bounds.max.toArray(), [61.25, 8, 79]);
+  const parts = [row, wing, plinth];
+  const click = new Raycaster(new Vector3(56, 4, 65), new Vector3(0, -1, 2).normalize());
+  const normalHit = pickCampusSurface(click, pickableBuildingParts(parts, false), []);
+  assert.equal(normalHit.object, plinth);
+  assert.equal(normalHit.object.userData.feature, feature);
+  const routeParts = pickableBuildingParts(parts, true);
+  assert.equal(pickCampusSurface(click, routeParts, []), undefined);
+  const groundPoint = click.ray.intersectPlane(new Plane(new Vector3(0, 1, 0)), new Vector3());
+  assert.deepEqual(groundPoint.toArray(), [56, 0, 73]);
+  const roofClick = new Raycaster(new Vector3(56, 15, 71), new Vector3(0, -1, 0));
+  assert.equal(pickCampusSurface(roofClick, routeParts, []).object, row);
+  const notchHit = pickCampusSurface(new Raycaster(new Vector3(56, 15, 76), new Vector3(0, -1, 0)), [plinth], []);
+  assert.equal(notchHit, undefined);
+  section.position.y = -8;
+  assert.equal(createLandsdPlinth(section, 0, facade, feature), null);
+});
+
+test("audit every bundled LandsD match against current footprints, including the 12W annex", async t => {
+  const source = id => JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url), "utf8"));
+  const hkstp = source("hkstp"), cuhk = source("cuhk");
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(() => ({
+    name: "CoverageTestTextures",
+    loadTexture: () => Promise.resolve(new Texture()),
+  }));
+  const tiles = new Map(await Promise.all(landsdBuildingFiles("combined").map(async path => {
+    const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
+    const { scene } = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
+    return [path, scene.children];
+  })));
+  const rejectedByCampus = new Map();
+  for (const campus of [hkstp, cuhk, combineCampuses([hkstp, cuhk])]) {
+    const { x, z, scaleX } = landsdBuildingFrame(campus.center);
+    const scene = new Group();
+    scene.position.set(x, 0, z);
+    scene.scale.x = scaleX;
+    const models = new Map();
+    for (const path of landsdBuildingFiles(campus.id)) {
+      for (const original of tiles.get(path)) {
+        const model = original.clone();
+        scene.add(model);
+        const id = model.userData.featureId;
+        models.set(id, [...models.get(id) ?? [], model]);
+      }
+    }
+    const matches = campus.features.filter(feature => feature.kind === "building" && models.has(feature.id));
+    const coverages = matches.map(feature => [feature.id, landsdBuildingCoverage(feature.points, models.get(feature.id))]);
+    const rejected = coverages.filter(([, coverage]) => coverage < minimumBuildingCoverage);
+    rejectedByCampus.set(campus.id, new Map(rejected));
+    t.diagnostic(`${campus.id}: ${matches.length - rejected.length}/${matches.length} accepted; fallback ${rejected.map(([id, coverage]) => `${id} (${(coverage * 100).toFixed(1)}%)`).join(", ")}`);
+    assert.ok(matches.length > rejected.length, `${campus.id} should retain well-covered models`);
+    if (campus.id === "cuhk") {
+      const fixtures = [
+        ["Wu Yee Sun College", "way/194547401", 2, 25],
+        ["Lee Shau Kee Building", "way/188010216", 2, 10],
+        ["Benjamin Franklin Centre", "way/135265606", 4, 6],
+      ];
+      for (const [name, id, count, minimumBaseDifference] of fixtures) {
+        const sections = models.get(id);
+        assert.equal(sections.length, count, name);
+        const before = sections.map(landsdBuildingBounds);
+        const bases = before.map(box => box.min.y);
+        const base = Math.min(...bases);
+        assert.ok(Math.max(...bases) - base > minimumBaseDifference, name);
+        if (name === "Benjamin Franklin Centre") {
+          assert.ok(before.some((one, i) => before.slice(i + 1).some(other =>
+            Math.abs(one.max.y - other.max.y) < .01 && Math.abs(one.min.y - other.min.y) > 6)));
+        }
+        flattenLandsdBuilding(sections);
+        sections.map(landsdBuildingBounds).forEach((after, i) => {
+          assert.ok(Math.abs(after.min.y - (before[i].min.y - base - 1)) < 1e-8, name);
+          assert.ok(Math.abs(after.max.y - (before[i].max.y - base - 1)) < 1e-8, name);
+        });
+        if (name === "Lee Shau Kee Building") {
+          const facade = new MeshStandardMaterial();
+          const feature = matches.find(feature => feature.id === id);
+          const foundations = sections.map(section => createLandsdPlinth(section, -1, facade, feature)).filter(Boolean);
+          assert.equal(foundations.length, 1);
+          const groundToBase = landsdBuildingBounds(foundations[0]);
+          assert.equal(groundToBase.min.y, -1);
+          assert.ok(Math.abs(groundToBase.max.y - (Math.max(...bases) - base - 1)) < 1e-5);
+        }
+      }
+    }
+  }
+  for (const id of ["hkstp", "combined"]) {
+    const coverage = rejectedByCampus.get(id).get("way/323784937");
+    assert.ok(coverage > 0 && coverage < minimumBuildingCoverage, `12W should keep its full footprint in ${id}`);
+  }
+});

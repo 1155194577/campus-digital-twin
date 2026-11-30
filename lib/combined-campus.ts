@@ -8,14 +8,24 @@ export const combinedBounds = [114.198, 22.410, 114.216, 22.431] as const;
 const metresPerDegree = 111320;
 const round = (value: number) => Math.round(value * 100) / 100;
 const hasName = (feature: Feature) => Boolean(feature.name.trim() || feature.localName?.trim());
+const [west, south, east, north] = combinedBounds;
+const combinedLat = (south + north) / 2, combinedLon = (west + east) / 2;
+
+export function landsdBuildingFrame([lat, lon]: Campus["center"]) {
+  const metresPerLon = metresPerDegree * Math.cos(lat * Math.PI / 180);
+  return {
+    scaleX: metresPerLon / (metresPerDegree * Math.cos(combinedLat * Math.PI / 180)),
+    x: (combinedLon - lon) * metresPerLon,
+    z: (lat - combinedLat) * metresPerDegree,
+  };
+}
 
 // Both snapshots fetch whole OSM coastline ways, so the overlap strip repeats some ways.
 const sameLine = (a: Point[], b: Point[]) =>
   a.length === b.length && a.every(([x, y], i) => Math.abs(x - b[i][0]) < 0.1 && Math.abs(y - b[i][1]) < 0.1);
 
 export function combineCampuses(sources: readonly Campus[]): Campus {
-  const [west, south, east, north] = combinedBounds;
-  const lat = (south + north) / 2, lon = (west + east) / 2;
+  const lat = combinedLat, lon = combinedLon;
   const factor = metresPerDegree * Math.cos(lat * Math.PI / 180);
   const features = new Map<string, Feature>();
   const coastline: Point[][] = [];

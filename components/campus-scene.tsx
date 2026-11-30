@@ -18,12 +18,15 @@ import { pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, 
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
+import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "@/lib/campus-building-appearance";
+import { landsdBuildingFrame } from "@/lib/combined-campus";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
+type BuildingMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[]>;
 
 type SceneState = {
   scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer;
-  controls: OrbitControls; groups: Record<keyof Layers, THREE.Group>; buildings: THREE.Mesh[];
+  controls: OrbitControls; groups: Record<keyof Layers, THREE.Group>; buildings: BuildingMesh[];
   model: THREE.Group; span: number; flight?: Flight; maxDistance: number; initial: THREE.Vector3; invalidate: () => void;
   route: THREE.Group;
   setActive: (active: boolean) => void;
@@ -35,9 +38,17 @@ type SceneState = {
   updateStopMarkers?: () => void;
   heightAt: (x: number, z: number) => number;
   groundMaterial: THREE.MeshStandardMaterial;
+  roofMaterial: THREE.MeshStandardMaterial;
+  buildingOutlines?: THREE.LineSegments;
+  buildingClippingPlanes: THREE.Plane[];
+  clipBuildingMaterial: (material: THREE.Material) => void;
+  unclipBuildingMaterial: (material: THREE.Material) => void;
+  realisticBuildings: Map<string, THREE.Mesh[]>;
+  realisticRoofs: TerrainRoof[];
 };
 
 const groundColor = "#dce8dc";
+const groundTop = -1;
 const aerialTint = "#c4c4c4";
 
 function getCameraPose(s: SceneState): CameraPose {
@@ -166,9 +177,27 @@ function placeFrame(s: SceneState, place: CampusPlace, campus: Campus) {
   if (isTransitPlace(place)) return { center: transitPosition(place, campus, s.heightAt), radius: 45 };
   const mesh = s.buildings.find(m => m.userData.feature.id === place.id);
   if (!mesh) return null;
-  const box = new THREE.Box3().setFromObject(mesh);
+  const models = s.realisticBuildings.get(place.id);
+  const box = models?.length ? models.reduce((bounds, model) => bounds.expandByObject(model), new THREE.Box3())
+    : new THREE.Box3().setFromObject(mesh);
   return { center: box.getCenter(new THREE.Vector3()), radius: Math.max(25, box.getSize(new THREE.Vector3()).length() / 2) };
 }
+
+function buildingMaterial(mesh: BuildingMesh) {
+  return Array.isArray(mesh.material) ? mesh.material[1] : mesh.material;
+}
+
+function tintRealisticBuilding(mesh: BuildingMesh, realistic: THREE.Mesh[], highlighted: boolean) {
+  const facade = buildingMaterial(mesh);
+  const { color, emissive } = facade;
+  for (const part of realistic) {
+    const material = part.material as THREE.MeshStandardMaterial;
+    if (material === facade) continue;
+    material.color.set(highlighted ? color : 0xffffff);
+    material.emissive.copy(emissive);
+  }
+}
+
 function stopFrame(s: SceneState, stop: BusStop, campus: Campus) {
   const [x, z] = projectStop(stop, campus.center);
   return { center: new THREE.Vector3(x, s.heightAt(x, z), z), radius: 45 };
@@ -326,7 +355,6 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     const framePlanes = campusFramePlanes(campus.width, campus.depth);
     const projectedPlanes = framePlanes.map(() => new THREE.Plane());
     const clippingPlanes = [...framePlanes];
-    const groundTop = -1;
     const groundThickness = 8;
     const relief = terrain && terrainGeometry(terrain);
     const groundMaterial = new THREE.MeshStandardMaterial({ color: groundColor, roughness: 1 });
@@ -348,6 +376,8 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       material.stencilWriteMask = 0;
       terrainClippedMaterials.push(material);
     };
+    const roofMaterial = new THREE.MeshStandardMaterial({ color: aerialTint, roughness: .85, clippingPlanes });
+    clipToTerrain(roofMaterial);
     const campusBounds = new THREE.Box3().setFromObject(ground);
     if (terrain && relief) {
       const skirt = terrainSides(relief, terrain, campusBounds.min.y - groundThickness);
@@ -356,7 +386,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       const groundEdge = new THREE.LineSegments(new THREE.EdgesGeometry(ground.geometry), new THREE.LineBasicMaterial({ color: "#bed0c7", transparent: true, opacity: .6 }));
       groundEdge.position.copy(ground.position); scene.add(groundEdge);
     }
-    const buildings: THREE.Mesh[] = [];
+    const buildings: BuildingMesh[] = [];
     const terrainRoofs: TerrainRoof[] = [];
     const roads = new Map<string, THREE.BufferGeometry[]>();
     const outlines: THREE.BufferGeometry[] = [];
@@ -412,6 +442,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       }
       const color = feature.name ? "#d3dce0" : "#e1e6e4";
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .85, metalness: .02, clippingPlanes }));
+      projectRoofUVs(geometry, campus.width, campus.depth);
       clipToTerrain(mesh.material);
       mesh.position.y = base;
       const roof = height + foundation + base;
@@ -432,10 +463,12 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       groups.road.add(new THREE.LineSegments(mergeGeometries(segments), new THREE.LineBasicMaterial({ color, clippingPlanes })));
       segments.forEach(geometry => geometry.dispose());
     }
+    let buildingOutlines: THREE.LineSegments | undefined;
     if (outlines.length) {
       const material = new THREE.LineBasicMaterial({ color: "#819a9e", transparent: true, opacity: .35, clippingPlanes });
       clipToTerrain(material);
-      groups.building.add(new THREE.LineSegments(mergeGeometries(outlines), material));
+      buildingOutlines = new THREE.LineSegments(mergeGeometries(outlines), material);
+      groups.building.add(buildingOutlines);
       outlines.forEach(geometry => geometry.dispose());
     }
     for (const kind of ["park", "water"] as const) {
@@ -468,8 +501,18 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
         frame = undefined;
       }
     };
-    const topTerrainLevelsAt = terrain && ((x: number, z: number) => terrainTopLevels(terrain, terrainRoofs, x, z, controls.minDistance));
-    const sceneState: SceneState = { scene, camera, renderer, controls, groups, buildings, model, route, span, initial, invalidate, setActive, view: "perspective", campusBounds, maxDistance: controls.maxDistance, heightAt, topTerrainLevels: topTerrainLevelsAt, groundMaterial };
+    const topTerrainLevelsAt = terrain && ((x: number, z: number) => terrainTopLevels(terrain, terrainRoofs.concat(sceneState.realisticRoofs), x, z, controls.minDistance));
+    const sceneState: SceneState = { scene, camera, renderer, controls, groups, buildings, model, route, span, initial, invalidate, setActive, view: "perspective", campusBounds, maxDistance: controls.maxDistance, heightAt, topTerrainLevels: topTerrainLevelsAt, groundMaterial, roofMaterial, buildingOutlines, buildingClippingPlanes: clippingPlanes,
+      clipBuildingMaterial: material => {
+        clipToTerrain(material);
+        material.stencilWrite = terrainOutlineClipped;
+      },
+      unclipBuildingMaterial: material => {
+        const index = terrainClippedMaterials.indexOf(material);
+        if (index !== -1) terrainClippedMaterials.splice(index, 1);
+      },
+      realisticBuildings: new Map(), realisticRoofs: [],
+    };
     const flightPose: CameraPose = { position: new THREE.Vector3(), target: new THREE.Vector3() };
     function render() {
       const flight = sceneState.flight;
@@ -542,10 +585,13 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     const gesture = createMapClickGesture();
     const doubleTap = createDoubleTapDetector();
     let tapPoint: THREE.Vector3 | null = null;
+    const pickableBuildings = (placingRouteEndpoint = false) => groups.building.visible
+      ? buildings.flatMap(mesh => pickableBuildingParts(sceneState.realisticBuildings.get(mesh.userData.feature.id) ?? [mesh], placingRouteEndpoint))
+      : [];
     const zoomPoint = (pointer: THREE.Vector2) => {
       raycaster.setFromCamera(pointer, camera);
       const hit = model.children.length ? raycaster.intersectObject(model, true)[0]
-        : pickCampusSurface(raycaster, groups.building.visible ? buildings : [], clippingPlanes, terrain ? ground : undefined, terrainOutlineClipped);
+        : pickCampusSurface(raycaster, pickableBuildings(), clippingPlanes, terrain ? ground : undefined, terrainOutlineClipped);
       return hit?.point ?? raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     };
     const zoomAt = (hit: THREE.Vector3) => {
@@ -570,7 +616,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       }
       if (model.children.length) return;
       raycaster.setFromCamera(pointer,camera);
-      const hit = pickCampusSurface(raycaster, groups.building.visible ? buildings : [], clippingPlanes, terrain ? ground : undefined, terrainOutlineClipped);
+      const hit = pickCampusSurface(raycaster, pickableBuildings(Boolean(callbacks.current.onMapPoint)), clippingPlanes, terrain ? ground : undefined, terrainOutlineClipped);
       if (hit && hit.object !== ground) callbacks.current.onSelect(hit.object.userData.feature);
       else if (callbacks.current.onMapPoint) {
         const point = terrain ? hit?.point
@@ -594,14 +640,14 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       renderer.domElement.removeEventListener("pointercancel",gesture.cancel);
       renderer.domElement.removeEventListener("pointermove",move);
       renderer.domElement.removeEventListener("webglcontextlost",lost);
-      disposeObject(scene); renderer.dispose(); renderer.forceContextLoss(); host.removeChild(renderer.domElement); state.current=null;
+      disposeObject(scene); roofMaterial.dispose(); renderer.dispose(); renderer.forceContextLoss(); host.removeChild(renderer.domElement); state.current=null;
     };
   }, [campus, terrain]);
 
   useEffect(() => { state.current?.setActive(active); }, [active, campus, terrain]);
   useEffect(() => {
     const s = state.current;
-    if (!s || !groundImage) return;
+    if (!s || !campus || !groundImage) return;
     const material = s.groundMaterial;
     const map = new THREE.Texture(groundImage);
     map.colorSpace = THREE.SRGBColorSpace;
@@ -610,8 +656,98 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     material.map = map;
     material.color.set(aerialTint);
     material.needsUpdate = true;
+    s.roofMaterial.map = map;
+    s.roofMaterial.needsUpdate = true;
+    for (const mesh of s.buildings) mesh.material = [s.roofMaterial, buildingMaterial(mesh)];
+    if (s.buildingOutlines) s.buildingOutlines.visible = false;
     s.invalidate();
+    const controller = new AbortController();
+    const clippingMaterials = new Set<THREE.Material>();
+    const plinths: THREE.Mesh[] = [];
+    let loaded: THREE.Group | undefined;
+    const loadBuildings = async () => {
+      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+        import("three/addons/loaders/GLTFLoader.js"),
+        import("three/addons/libs/meshopt_decoder.module.js"),
+      ]);
+      const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+      const tiles = await Promise.allSettled(landsdBuildingFiles(campus.id).map(async url => {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error("LandsD model request failed");
+        return loader.parseAsync(await response.arrayBuffer(), "");
+      }));
+      const scene = new THREE.Group();
+      for (const tile of tiles) if (tile.status === "fulfilled") scene.add(...tile.value.scene.children);
+      if (controller.signal.aborted) { disposeObject(scene); return; }
+      if (tiles.some(tile => tile.status === "rejected")) {
+        callbacks.current.onError("Some Lands Department building models could not load. Aerial rooftops are still shown for those buildings.");
+      }
+      loaded = scene;
+      const { x, z, scaleX } = landsdBuildingFrame(campus.center);
+      scene.position.set(x, 0, z);
+      scene.scale.x = scaleX;
+      const byId = new Map(s.buildings.map(mesh => [mesh.userData.feature.id, mesh]));
+      const modelsById = new Map<string, THREE.Object3D[]>();
+      for (const model of scene.children) {
+        const id = model.userData.featureId;
+        const models = modelsById.get(id) ?? [];
+        models.push(model);
+        modelsById.set(id, models);
+      }
+      for (const [id, models] of modelsById) {
+        const proxy = byId.get(id);
+        if (!proxy || landsdBuildingCoverage(proxy.userData.feature.points, models) < minimumBuildingCoverage) {
+          models.forEach(model => { model.visible = false; });
+          continue;
+        }
+        if (!terrain) flattenLandsdBuilding(models);
+        const parts: THREE.Mesh[] = [];
+        for (const model of models) {
+          if (terrain) {
+            const box = landsdBuildingBounds(model);
+            s.realisticRoofs.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, height: box.max.y });
+          } else {
+            const plinth = createLandsdPlinth(model, groundTop, buildingMaterial(proxy), proxy.userData.feature);
+            if (plinth) {
+              plinths.push(plinth);
+              parts.push(plinth);
+            }
+          }
+          model.traverse(child => {
+            if (!(child instanceof THREE.Mesh)) return;
+            child.userData.feature = proxy.userData.feature;
+            child.material.clippingPlanes = s.buildingClippingPlanes;
+            if (!clippingMaterials.has(child.material)) {
+              s.clipBuildingMaterial(child.material);
+              clippingMaterials.add(child.material);
+            }
+            parts.push(child);
+          });
+        }
+        s.realisticBuildings.set(id, parts);
+        tintRealisticBuilding(proxy, parts, proxy.userData.highlighted);
+        proxy.visible = false;
+      }
+      s.groups.building.add(scene, ...plinths);
+      scene.updateMatrixWorld(true);
+      s.invalidate();
+    };
+    loadBuildings().catch(() => {
+      if (!controller.signal.aborted) callbacks.current.onError("The Lands Department building models could not load. Aerial rooftops are still shown.");
+    });
     return () => {
+      controller.abort();
+      clippingMaterials.forEach(s.unclipBuildingMaterial);
+      if (loaded) { s.groups.building.remove(loaded); disposeObject(loaded); }
+      for (const plinth of plinths) {
+        plinth.removeFromParent();
+        plinth.geometry.dispose();
+      }
+      s.realisticBuildings.clear();
+      s.realisticRoofs.length = 0;
+      for (const mesh of s.buildings) { mesh.visible = true; mesh.material = buildingMaterial(mesh); }
+      if (s.buildingOutlines) s.buildingOutlines.visible = true;
+      s.roofMaterial.map = null;
       map.dispose();
       if (material.map !== map) return;
       material.map = null;
@@ -692,16 +828,24 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     const s = state.current; if(!s)return;
     for(const mesh of s.buildings) {
       const isSelected = mesh.userData.feature.id === selected?.id;
-      const material=mesh.material as THREE.MeshStandardMaterial;
+      const material=buildingMaterial(mesh);
       const region = mesh.userData.region as CuhkRegion | null;
       const baseColor = colorRegions && region
         ? highlightedRegion && region !== highlightedRegion ? "#e1e6e4" : cuhkRegions[region].color
         : mesh.userData.baseColor;
-      material.color.set(isSelected ? "#317cff" : scheduledBuildings?.has(mesh.userData.feature.id) ? "#087e70" : baseColor);
+      const scheduled = scheduledBuildings?.has(mesh.userData.feature.id);
+      const highlighted = Boolean(isSelected || scheduled || highlightedRegion && region);
+      material.color.set(isSelected ? "#317cff" : scheduled ? "#087e70" : baseColor);
       material.emissive.set(isSelected ? "#092649" : "#000000");
+      mesh.userData.highlighted = highlighted;
+      if (groundImage) {
+        mesh.material = highlighted ? material : [s.roofMaterial, material];
+        const realistic = s.realisticBuildings.get(mesh.userData.feature.id);
+        if (realistic) tintRealisticBuilding(mesh, realistic, highlighted);
+      }
     }
     s.invalidate();
-  }, [selected,campus,scheduledBuildings,colorRegions,highlightedRegion,terrain]);
+  }, [selected,campus,scheduledBuildings,colorRegions,highlightedRegion,terrain,groundImage]);
   useEffect(() => {
     const s = state.current; if(!s)return;
     const place = selected && placeFrame(s, selected, campus);
