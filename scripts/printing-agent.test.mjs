@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const root = new URL("..", import.meta.url);
+const en = JSON.parse(readFileSync(new URL("app/i18n/en.json", root), "utf8"));
+const zh = JSON.parse(readFileSync(new URL("app/i18n/zh.json", root), "utf8"));
+const landing = readFileSync(new URL("components/landing.tsx", root), "utf8");
+const page = readFileSync(new URL("app/printing-agent/page.tsx", root), "utf8");
+
+test("the landing hero links to the printing agent in both languages", () => {
+  for (const [dict, name] of [[en, "en"], [zh, "zh"]]) {
+    assert.ok(dict.hero.printingAgent.trim().length > 0, `${name}: printingAgent label is empty`);
+  }
+  assert.ok(landing.includes('href="/printing-agent"'), "landing.tsx must link the printing agent");
+});
+
+test("the printing agent page is a chat box with scripted preview replies", () => {
+  assert.match(page, /aria-live="polite"/);
+  assert.match(page, /aria-label="Message the printing agent"/);
+  assert.match(page, /220 × 220 × 250 mm/, "K1C build volume must be stated");
+  assert.match(page, /preview/i, "the page must be labeled as a preview");
+  for (const prompt of ["Print New Asia College", "Print the area around University Station", "What can the K1C print?"]) {
+    assert.ok(page.includes(prompt), `missing quick prompt: ${prompt}`);
+  }
+});
