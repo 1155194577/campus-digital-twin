@@ -38,7 +38,8 @@ const CampusScene = dynamic(async () => {
 }, { ssr: false });
 const formatSize = (value: number) => value.toLocaleString("en-GB", value < 100 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 0 });
 const initialCampusId = "hkstp";
-const campuses = [{id:"hkstp",short:"HKSTP",label:"HKSTP campus",name:"Hong Kong Science Park",tag:"Science & innovation"},{id:"cuhk",short:"CUHK",label:"CUHK campus",name:"The Chinese University of Hong Kong",tag:"Education & research"},{id:combinedCampusId,short:"HKSTP + CUHK",label:"HKSTP + CUHK combined",name:"Hong Kong Science Park and CUHK",tag:"Joined view"}];
+const campuses = [{id:"hkstp",short:"HKSTP",label:"HKSTP campus",name:"Hong Kong Science Park",tag:"Science & innovation"},{id:"cuhk",short:"CUHK",label:"CUHK campus",name:"The Chinese University of Hong Kong",tag:"Education & research"},{id:"csw",short:"CSW",label:"Cheung Sha Wan campus",name:"Cheung Sha Wan",tag:"Urban Kowloon"},{id:combinedCampusId,short:"HKSTP + CUHK",label:"HKSTP + CUHK combined",name:"Hong Kong Science Park and CUHK",tag:"Joined view"}];
+const groundDataCampusIds = new Set(["hkstp","cuhk",combinedCampusId]);
 const loadCampus = (id:string, signal:AbortSignal):Promise<Campus> => fetch(`/data/${id}.json`,{signal}).then(r=>{if(!r.ok)throw new Error("Campus data could not be loaded. Please try again.");return r.json();});
 const layerOptions = [{key:"building",name:"Buildings",icon:Building2,color:"#b7c7cd"},{key:"road",name:"Roads & pathways",icon:Map,color:"#c2c9c3"},{key:"park",name:"Green spaces",icon:Leaf,color:"#92b79d"},{key:"water",name:"Water bodies",icon:Waves,color:"#8abcc6"}] as const;
 const photoCovered = new Set<string>(["park","water"]);
@@ -150,7 +151,7 @@ export default function CampusApp() {
     return ()=>controller.abort();
   },[campusId]);
   const activeCampus = campus?.id === campusId ? campus : null;
-  const terrainAvailable=tab==="explore"&&!modelFiles.length;
+  const terrainAvailable=tab==="explore"&&!modelFiles.length&&groundDataCampusIds.has(campusId);
   const terrain=terrainAvailable&&terrainEnabled&&terrainData&&terrainData.campus===activeCampus?terrainData.grid:undefined;
   useEffect(()=>{
     if (!terrainAvailable || comparePrint || !terrainEnabled || !activeCampus || terrain) return;
