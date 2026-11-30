@@ -17,7 +17,7 @@ import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/comb
 import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { buildWalkingGraph, distance, findWalkingRoute, formatEndpoint, parseEndpoint } from "@/lib/walking-route";
-import { campusAttributions, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
+import { campusGeoJson, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
 import RoutePlanner, { type EndpointSlot } from "./route-planner";
 import NaCollegePrint from "./na-college-print";
 import CourseTimetable from "./course-timetable";
@@ -40,6 +40,7 @@ const photoCovered = new Set<string>(["park","water"]);
 const transitPlaces = [universityStation,...universityExits];
 const regionKeys = Object.keys(cuhkRegions) as CuhkRegion[];
 const accessibilityKindKeys = Object.keys(accessibilityKinds) as AccessibilityKind[];
+const charlesKaoStatueSource = "https://www.cpr.cuhk.edu.hk/en/press/the-chinese-university-unveils-statue-of-professor-sir-charles-kao/";
 
 function normalizeBuildingName(name: string) {
   return name.normalize("NFKC").toLowerCase().replace(/['‘’ʼ.]/g,"").replace(/[\p{P}\s]+/gu," ").trim();
@@ -316,7 +317,7 @@ export default function CampusApp() {
   const modelName=modelFiles.length>1?`${modelFiles.length} parts`:modelFiles[0]?.name;
   const exportData=()=>{
     if(!campus)return;
-    const file=new Blob([JSON.stringify({type:"FeatureCollection",attribution:campusAttributions(campus.features).join(" "),snapshot:campus.fetchedAt,features:campus.features.map(f=>({type:"Feature",id:f.id,properties:{name:f.name,nameSource:f.nameSource,kind:f.kind,height:f.height,heightEstimated:f.heightEstimated},geometry:{type:f.kind==="road"?"LineString":"Polygon",coordinates:f.kind==="road"?f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320]):[f.points.map(p=>[p[0]/(111320*Math.cos(campus.center[0]*Math.PI/180))+campus.center[1],campus.center[0]-p[1]/111320])]}}))})],{type:"application/geo+json"});
+    const file=new Blob([JSON.stringify(campusGeoJson(campus))],{type:"application/geo+json"});
     const url=URL.createObjectURL(file);const link=document.createElement("a");link.href=url;link.download=`${campus.id}-campus.geojson`;link.click();URL.revokeObjectURL(url);
   };
   const exportTactileArea=()=>{
@@ -460,10 +461,13 @@ export default function CampusApp() {
                 {showRegions&&selected.kind==="building"&&<p className="building-region-label">{cuhkRegions[cuhkBuildingRegion(selected)].name}</p>}
                 {selected.kind==="building"&&buildingWheelchair(accessibility?.buildings,selected.id)&&<p className="height-note">{wheelchairLabels[buildingWheelchair(accessibility?.buildings,selected.id) as keyof typeof wheelchairLabels]??`Wheelchair: ${buildingWheelchair(accessibility?.buildings,selected.id)}`}</p>}
                 <div className="feature-facts"><div><span>Height {selected.heightEstimated?"(estimated)":"(mapped)"}</span><strong>{selected.height.toFixed(1)}<small> m</small></strong></div><div><span>Footprint</span><strong>{selected.area?.toLocaleString()}<small> m²</small></strong></div></div>
-                <p className="height-note">{selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
+                <p className="height-note">{selected.category==="water_tower"?"Height estimated from the Lands Department 3D mesh. Not survey-grade.":selected.category==="artwork"?"Approximate height. Not survey-grade.":selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
                 <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus building</button>
                 {isCuhk&&!showTimetable&&<button className="osm-link" type="button" onClick={()=>{setTimetableOpen(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#cuhk-timetable input")?.focus());}}>View building courses<ChevronRight size={12}/></button>}
-                <a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
+                {selected.id==="landmark/charles-kao-statue"?<>
+                  {selected.locationNote&&<p className="height-note">{selected.locationNote}</p>}
+                  <a className="osm-link" href={charlesKaoStatueSource} target="_blank" rel="noreferrer">About the statue (CUHK)<ArrowUpRight size={12}/></a>
+                </>:<a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
               </>}
             </article>}
             {selectedDevice&&selectedDeviceAttribution&&showRegions&&!planning&&<article className="feature-card accessibility-card">

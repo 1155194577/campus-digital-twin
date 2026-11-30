@@ -45,7 +45,7 @@ test("braille transcription follows the documented UEB rules", () => {
 
 test("the New Asia College buildings are mapped with snapshot-backed Chinese names", () => {
   const buildings = dictionary.entries.filter(entry => entry.category === "building");
-  assert.equal(buildings.length, 10);
+  assert.equal(buildings.length, 11);
   assert.equal(dictionary.audit.unnamedBuildings, 3);
   const byId = Object.fromEntries(buildings.map(entry => [entry.id, entry]));
   const chienMu = byId["building/chien-mu-library"];

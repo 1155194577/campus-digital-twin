@@ -36,12 +36,12 @@ test("optional print markers accept valid records and tolerate empty and failed 
 test("the NA College selection captures every mapped New Asia building", () => {
   const area = naCollegeArea(campus);
   assert.ok(area);
-  assert.equal(area.buildings.length, 13);
-  assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 13 }, (_, i) => i + 1));
+  assert.equal(area.buildings.length, 14);
+  assert.deepEqual(area.buildings.map(b => b.index), Array.from({ length: 14 }, (_, i) => i + 1));
   const names = new Set(area.buildings.map(b => b.feature.name));
   for (const name of ["Cheng Ming Building", "Humanities Building", "Ch'ien Mu Library",
     "Staff Student Centre - Leung Hung Kee Building", "Chih Hsing Hall", "Friendship Lodge",
-    "Xuesi Hall", "Grace Tien Hall", "Daisy Li Hall", "Mei Yun Tang"]) {
+    "Xuesi Hall", "Grace Tien Hall", "Daisy Li Hall", "Mei Yun Tang", "NA Water Tower"]) {
     assert.ok(names.has(name), `missing ${name}`);
   }
   const hostels = area.buildings.filter(b => b.facility === "hostel");
