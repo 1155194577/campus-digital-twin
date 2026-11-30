@@ -22,7 +22,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 SITE = "https://fypwys.web.app/"
 FIRESTORE = "https://firestore.googleapis.com/v1/projects/fypwys/databases/(default)/documents/facilities?pageSize=200&key="
@@ -72,10 +72,21 @@ def in_bbox(lat: float, lon: float) -> bool:
     return south <= lat <= north and west <= lon <= east
 
 
+def firestore_documents():
+    base_url = FIRESTORE + firestore_key()
+    url = base_url
+    while True:
+        page = json.loads(fetch(url))
+        yield from page.get("documents", [])
+        token = page.get("nextPageToken")
+        if not token:
+            return
+        url = base_url + "&pageToken=" + quote(token, safe="")
+
+
 def community_devices() -> list:
-    documents = json.loads(fetch(FIRESTORE + firestore_key()).decode("utf-8")).get("documents", [])
     merged: dict = {}
-    for document in documents:
+    for document in firestore_documents():
         fields = document.get("fields", {})
         name = (field_value(fields.get("name", {})) or "").strip()
         kind = KIND_MAP.get((field_value(fields.get("type", {})) or "").strip().lower())

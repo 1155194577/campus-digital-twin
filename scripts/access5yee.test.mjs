@@ -107,3 +107,32 @@ with patch.object(scraper.urllib.request, "urlopen", side_effect=ValueError(url)
         raise AssertionError("fetch should fail")
 `], { cwd: new URL("..", import.meta.url) });
 });
+
+test("the scraper merges reports from every Firestore page", () => {
+  execFileSync("python3", ["-B", "-c", `
+import json
+from urllib.parse import parse_qs, urlsplit
+from unittest.mock import patch
+from scripts import scrape_access5yee as scraper
+
+def report(id, name):
+    return {"name": f"facilities/{id}", "fields": {
+        key: {"stringValue": value}
+        for key, value in dict(name=name, type="ramp", status="working",
+                               latitude="22.42", longitude="114.205").items()
+    }}
+
+pages = [
+    {"documents": [report("first", "First Ramp")], "nextPageToken": "cursor+/="},
+    {"nextPageToken": "last"},
+    {"documents": [report("last", "Last Ramp")]},
+]
+with patch.object(scraper, "firestore_key", return_value="fixture") as get_key, \\
+     patch.object(scraper, "fetch", side_effect=[json.dumps(page).encode() for page in pages]) as fetch:
+    assert [device["id"] for device in scraper.community_devices()] == ["access5yee/first", "access5yee/last"]
+    queries = [parse_qs(urlsplit(call.args[0]).query) for call in fetch.call_args_list]
+    assert [query.get("pageToken", []) for query in queries] == [[], ["cursor+/="], ["last"]]
+    assert all(query["key"] == ["fixture"] and query["pageSize"] == ["200"] for query in queries)
+    get_key.assert_called_once()
+`], { cwd: new URL("..", import.meta.url) });
+});
