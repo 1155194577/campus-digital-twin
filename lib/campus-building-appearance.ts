@@ -57,9 +57,12 @@ export function createLandsdPlinth(model: Object3D, groundY: number, material: M
   const geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
   const plinth = new Mesh(geometry, material);
-  plinth.raycast = () => undefined;
-  plinth.userData.feature = feature;
+  plinth.userData = { feature, landsdPlinth: true };
   return plinth;
+}
+
+export function pickableBuildingParts(parts: Mesh[], placingRouteEndpoint: boolean) {
+  return placingRouteEndpoint ? parts.filter(part => !part.userData.landsdPlinth) : parts;
 }
 
 export function landsdBuildingCoverage(footprint: readonly Point[], models: readonly Object3D[]) {

@@ -16,7 +16,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, 
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "@/lib/campus-building-appearance";
+import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
@@ -575,8 +575,8 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
     const gesture = createMapClickGesture();
     const doubleTap = createDoubleTapDetector();
     let tapPoint: THREE.Vector3 | null = null;
-    const pickableBuildings = () => groups.building.visible
-      ? buildings.flatMap(mesh => sceneState.realisticBuildings.get(mesh.userData.feature.id) ?? [mesh])
+    const pickableBuildings = (placingRouteEndpoint = false) => groups.building.visible
+      ? buildings.flatMap(mesh => pickableBuildingParts(sceneState.realisticBuildings.get(mesh.userData.feature.id) ?? [mesh], placingRouteEndpoint))
       : [];
     const zoomPoint = (pointer: THREE.Vector2) => {
       raycaster.setFromCamera(pointer, camera);
@@ -606,7 +606,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
       }
       if (model.children.length) return;
       raycaster.setFromCamera(pointer,camera);
-      const hit = pickCampusSurface(raycaster, pickableBuildings(), clippingPlanes, terrain ? ground : undefined, terrainOutlineClipped);
+      const hit = pickCampusSurface(raycaster, pickableBuildings(Boolean(callbacks.current.onMapPoint)), clippingPlanes, terrain ? ground : undefined, terrainOutlineClipped);
       if (hit && hit.object !== ground) callbacks.current.onSelect(hit.object.userData.feature);
       else if (callbacks.current.onMapPoint) {
         const point = terrain ? hit?.point
