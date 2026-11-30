@@ -48,8 +48,9 @@ export function cameraFacts(camera: TrafficCamera): [string, string][] {
   return facts;
 }
 
-export function cameraImageUrl(camera: Pick<TrafficCamera, "url">, tick: number) {
-  return `${camera.url}?t=${tick}`;
+export function cameraImageUrl(camera: Pick<TrafficCamera, "url">) {
+  const cacheKey = crypto.getRandomValues(new Uint32Array(4)).join("-");
+  return `${camera.url}?v=${cacheKey}`;
 }
 
 export function projectCamera(camera: Pick<TrafficCamera, "lat" | "lon">, [lat, lon]: [number, number]): [number, number] {
