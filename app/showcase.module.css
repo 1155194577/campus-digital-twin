@@ -6,9 +6,11 @@
   --moss: #365a40;
   --dark: #1a2e25;
   --accent: #dbe989;
-  --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font: 'DM Sans', Inter, "NA Print Chinese", system-ui, sans-serif;
+  --mono: "NA Print Chinese", ui-monospace, SFMono-Regular, Consolas, monospace;
   background: var(--paper);
   color: var(--ink);
+  font-family: var(--font);
   font-size: 16px;
   line-height: 1.6;
   min-height: 100vh;
@@ -36,12 +38,12 @@
 .primaryLink { background: var(--dark); color: #fff; padding-inline: 18px; }
 .primaryLink:hover { background: #355340; }
 .textLink { font-size: 14px; }
-.printingAgent:lang(zh-Hant) { font-family: 'DM Sans', Inter, "NA Print Chinese", system-ui, sans-serif; }
 
 .hero { display: grid; grid-template-columns: 1fr 1.12fr; align-items: center; gap: clamp(30px, 5vw, 74px); padding-block: clamp(56px, 8vw, 108px); }
 .kicker { margin: 0 0 12px; font: 700 12px/1.45 var(--mono); letter-spacing: .095em; text-transform: uppercase; color: var(--moss); }
 .hero h1, .sectionHeading h2, .site h3 { font-family: Manrope, var(--font); }
 .hero h1 { margin: 0; font-size: clamp(50px, 7.2vw, 104px); line-height: .99; letter-spacing: -.085em; }
+.site:lang(zh-Hant) :is(h1, h2, h3) { letter-spacing: normal; }
 .hero h1 em { display: block; color: var(--moss); font-style: normal; }
 .heroLead { max-width: 32ch; margin: 24px 0; font-size: clamp(17px, 2vw, 22px); color: var(--muted); line-height: 1.5; }
 .heroActions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 21px; }
