@@ -89,7 +89,7 @@ export function resolveRequest(text: string, campus: Campus): PrintRequest | nul
     bestLength = stationLength;
   }
   const around = /(.+?)(?:\b(?:nearby|around|near)|附近|周邊|周边)$/.exec(prompt)
-    ?? /(?:\b(?:around|near)\b|附近|周邊|周边)\s*(.+)/.exec(prompt);
+    ?? /(?:\b(?:nearby|around|near)\b|附近|周邊|周边)\s*(.+)/.exec(prompt);
   const target = around ? around[1] : prompt;
   const match = matchingBuilding(campus, target);
   if (match && match.length > bestLength) {

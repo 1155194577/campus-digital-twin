@@ -82,7 +82,7 @@ test("the longest matched place name beats a shorter college or station alias", 
 test("neighbourhood modifiers before or after a building use a 150 m margin", () => {
   const { bounds } = resolveRequest("University Library", cuhk);
   for (const prompt of [
-    "University Library nearby", "University Library around", "area around University Library",
+    "University Library nearby", "Print nearby University Library", "University Library around", "area around University Library",
     "大學圖書館周邊", "大學圖書館周边", "大學圖書館附近", "附近大學圖書館",
   ]) {
     const request = resolveRequest(prompt, cuhk);
