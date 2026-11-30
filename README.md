@@ -38,6 +38,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - GeoJSON export and responsive building directory.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
 - Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices, bus stops and canteens when those snapshots exist, and a note on the Pavilion of Harmony (合一亭) lookout.
+- Indoor plan viewer (CUHK): pick one of the ten mapped library venues or University Station, switch floors, and read rooms, walkways, stairs, lifts, escalators, washrooms, gates and points of interest on a scale-correct per-floor plan.
 - Student hostels for all nine CUHK colleges, audited against each college's official website: mapped hostel buildings carry their official place counts when selected.
 - A [printing agent](/printing-agent) chat preview on the landing page: tell it which part of the CUHK campus to print on the Creality K1C in the University Library; scripted replies for now, with area picking, K1C resizing and printable STL delivery planned.
 - SQL portal: query the loaded campus snapshots with read-only SQLite in the browser, with example queries and CSV download.
@@ -86,6 +87,12 @@ python3 scripts/prepare_campuses.py hkstp.osm cuhk.osm
 ```
 
 Local 3D files are processed in the browser and never uploaded. Models are normalized to fit the viewer; display scale is not a physical measurement. GLBs must embed their resources; external-resource loading is blocked. The existing [map-generation](https://github.com/1155194577/py-touch-mapper-hk) and [3D-print](https://github.com/1155194577/3d-print) projects are linked for context, not connected as services.
+
+### Indoor plan viewer
+
+The **Indoor plan** button (CUHK only) opens a per-floor viewer over the two indoor snapshots already in `public/data`: the ten Mapxus-sourced library venues and the Lands Department University Station indoor map. Venues are normalized into a common shape model (floor slabs, unit polygons, gate segments and point places), grouped by level ordinal, and projected to local metres with the same equirectangular formula as the 3D scene, so plan dimensions are scale-correct (the footer shows the floor's extent in metres). The legend explains the category colors and dashed gate lines. Hover or tap a named place, or use the **Room or amenity** selector to read its name and highlight it. Coverage is limited to the venues those sources have digitized — most CUHK buildings have no indoor data — and the plans are static snapshots, not live occupancy.
+
+After refreshing the indoor snapshots, check the bundled Chinese glyphs with `python scripts/prepare_indoor_plan_font.py --check` (requires FontTools). To refresh the subset, download [Noto Sans CJK TC Regular 2.004](https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf) and run `python scripts/prepare_indoor_plan_font.py --source NotoSansCJKtc-Regular.otf`. Both font subsets use the license in `public/fonts/na-print-chinese-OFL.txt`.
 
 ### Campus terrain elevation
 

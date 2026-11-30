@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
-import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Check, ChevronDown, ChevronRight, Crosshair, Database, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
+import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Check, ChevronDown, ChevronRight, Crosshair, Database, DoorOpen, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
 import { accessibilityKinds, buildingWheelchair, deviceAttribution, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
 import { loadBusStops, stopFacts, stopLabel } from "@/lib/campus-bus";
@@ -27,6 +27,7 @@ import CourseTimetable from "./course-timetable";
 import PrintComparison, { hasPrintReference } from "./print-comparison";
 import TactileHandoff from "./tactile-handoff";
 import SqlPortal from "./sql-portal";
+import IndoorPlan from "./indoor-plan";
 
 type SceneProps = ComponentProps<typeof import("./campus-scene").default>;
 const CampusScene = dynamic(async () => {
@@ -65,6 +66,7 @@ export default function CampusApp() {
   const [naPdfOpen,setNaPdfOpen]=useState(false);
   const closeNaPdf=useCallback(()=>setNaPdfOpen(false),[]);
   const [sqlOpen,setSqlOpen]=useState(false);
+  const [indoorOpen,setIndoorOpen]=useState(false);
   const [timetableOpen,setTimetableOpen]=useState(false);
   const [scheduledBuildings,setScheduledBuildings]=useState<ReadonlySet<string>>();
   const [choosing,setChoosing]=useState<EndpointSlot>("start");
@@ -414,7 +416,7 @@ export default function CampusApp() {
           <div className="directory-footer"><span className="small-dot"/>Built on open geographic data<button onClick={showInfo} aria-label="Read map attribution"><ArrowUpRight size={13}/></button></div>
         </section>
         <section className="map-section" id="map-view" aria-labelledby={showPrint?"print-heading":"map-title"} tabIndex={-1}>
-          {tab==="explore"&&<div className="route-toolbar"><button className="secondary-button" type="button" aria-expanded={planning} onClick={()=>{setComparePrint(false);setTimetableOpen(false);togglePlanner();}}>{planning?"Close route planner":"Plan route"}</button><button className="secondary-button" type="button" aria-expanded={showTactile} onClick={()=>setTactileOpen(!tactileOpen)} disabled={!area} title={area?undefined:"Select a place or a route point first"}>Prepare tactile map</button>{isCuhk&&!planning&&<button className="secondary-button" type="button" onClick={()=>{setComparePrint(false);setTactileOpen(false);setNaPdfOpen(true);}}>Download NA College as PDF</button>}{isCuhk&&!planning&&<button className="secondary-button timetable-toggle" type="button" aria-expanded={showTimetable} onClick={()=>{setComparePrint(false);setTimetableOpen(!timetableOpen);}}>Course timetable</button>}{!planning&&<button className="secondary-button" type="button" onClick={()=>{setComparePrint(false);setTactileOpen(false);setTimetableOpen(false);setSqlOpen(true);}}><Database size={15}/>SQL portal</button>}</div>}
+          {tab==="explore"&&<div className="route-toolbar"><button className="secondary-button" type="button" aria-expanded={planning} onClick={()=>{setComparePrint(false);setTimetableOpen(false);togglePlanner();}}>{planning?"Close route planner":"Plan route"}</button><button className="secondary-button" type="button" aria-expanded={showTactile} onClick={()=>setTactileOpen(!tactileOpen)} disabled={!area} title={area?undefined:"Select a place or a route point first"}>Prepare tactile map</button>{isCuhk&&!planning&&<button className="secondary-button" type="button" onClick={()=>{setComparePrint(false);setTactileOpen(false);setNaPdfOpen(true);}}>Download NA College as PDF</button>}{isCuhk&&!planning&&<button className="secondary-button" type="button" onClick={()=>{setComparePrint(false);setTactileOpen(false);setTimetableOpen(false);setIndoorOpen(true);}}><DoorOpen size={15}/>Indoor plan</button>}{isCuhk&&!planning&&<button className="secondary-button timetable-toggle" type="button" aria-expanded={showTimetable} onClick={()=>{setComparePrint(false);setTimetableOpen(!timetableOpen);}}>Course timetable</button>}{!planning&&<button className="secondary-button" type="button" onClick={()=>{setComparePrint(false);setTactileOpen(false);setTimetableOpen(false);setSqlOpen(true);}}><Database size={15}/>SQL portal</button>}</div>}
           {tab==="explore"&&planning&&!showPrint&&<RoutePlanner start={endpointLabel(start)} destination={endpointLabel(destination)} choosing={choosing} onChoose={setChoosing} onClear={clearRoute} estimate={start&&destination?distance(start.point,destination.point):null} route={route}/>}
           {showTimetable&&<CourseTimetable selected={selected?.kind==="building"?selected:null} onHighlights={setScheduledBuildings} onSelect={featureId=>{
             const feature=activeCampus.features.find(f=>f.id===featureId);
@@ -530,6 +532,7 @@ export default function CampusApp() {
     </div>
     {naPdfOpen&&isCuhk&&<NaCollegePrint campus={activeCampus} onClose={closeNaPdf}/>}
     {sqlOpen&&activeCampus&&<SqlPortal campus={activeCampus} food={food} stops={bus} devices={accessibilityDevices} onClose={()=>setSqlOpen(false)}/>}
+    {indoorOpen&&isCuhk&&<IndoorPlan onClose={()=>setIndoorOpen(false)}/>}
     <input ref={upload} className="hidden-input" type="file" accept=".stl,.glb" multiple aria-label="Upload 3D model" onChange={e=>{chooseModels(e.target.files);e.target.value="";}}/>
     <dialog ref={aboutDialog} className="modal-backdrop" aria-labelledby="about-title" onClick={e=>{if(e.target===e.currentTarget)closeInfo();}}><section className="info-modal"><div className="modal-heading"><Layers3 size={23}/><button className="icon-button" aria-label="Close about dialog" onClick={closeInfo}><X size={20}/></button></div><div className="eyebrow">A SHARED VIEW OF PLACE</div><h2 id="about-title">Welcome to Campus Atlas.</h2><p>A geographic digital twin of Hong Kong Science Park and the CUHK campus, built with Next.js and Three.js.</p><h3>Real geography. Honest detail.</h3><p>Buildings, roads, green spaces and water are snapshots from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, licensed under ODbL. Heights use mapped values where available, otherwise building levels × 3.5 m or a 14 m default. The snapshot does not model complex multipolygon holes or unclosed rings. Optional terrain and aerial ground use the Lands Department 5 m DTM and True Digital Orthophoto.</p><h3>Your own models</h3><p>Open local STL or self-contained GLB files from My models. Files are processed on your device, never uploaded. There is no live telemetry, scan backend or print dispatch connected.</p><div className="modal-links"><a href="https://github.com/1155194577/py-touch-mapper-hk" target="_blank" rel="noreferrer">Map project<ArrowUpRight size={14}/></a><a href="https://github.com/1155194577/3d-print" target="_blank" rel="noreferrer">3D print project<ArrowUpRight size={14}/></a></div><button className="primary-button" onClick={closeInfo}>Explore the campus<ChevronRight size={15}/></button></section></dialog>
   </div>;
