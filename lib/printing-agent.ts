@@ -88,13 +88,10 @@ export function resolveRequest(text: string, campus: Campus): PrintRequest | nul
     };
     bestLength = stationLength;
   }
-  const around = /(.+?)(?:\b(?:nearby|around|near)|附近|周邊|周边)$/.exec(prompt)
-    ?? /(?:\b(?:nearby|around|near)\b|附近|周邊|周边)\s*(.+)/.exec(prompt);
-  const target = around ? around[1] : prompt;
-  const match = matchingBuilding(campus, target);
+  const match = matchingBuilding(campus, prompt);
   if (match && match.length > bestLength) {
     const building = match.feature;
-    const nearby = around !== null;
+    const nearby = /\b(?:nearby|around|near|surrounding)\b|附近|周邊|周边|一帶|一带/.test(prompt);
     return {
       label: building.name,
       summary: nearby ? "area within 150 m of the building" : "building and its immediate surroundings",

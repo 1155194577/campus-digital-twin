@@ -92,7 +92,9 @@ test("neighbourhood modifiers before or after a building use a 150 m margin", ()
   const { bounds } = resolveRequest("University Library", cuhk);
   for (const prompt of [
     "University Library nearby", "Print nearby University Library", "University Library around", "area around University Library",
+    "Print University Library and nearby buildings", "Print University Library and surrounding buildings", "University Library nearby area",
     "大學圖書館周邊", "大學圖書館周边", "大學圖書館附近", "附近大學圖書館",
+    "大學圖書館周邊建築", "大學圖書館附近一帶", "大學圖書館一帶",
   ]) {
     const request = resolveRequest(prompt, cuhk);
     assert.equal(request?.label, "University Library", prompt);
@@ -102,6 +104,7 @@ test("neighbourhood modifiers before or after a building use a 150 m margin", ()
       assert.ok(Math.abs(request.bounds[coordinate] - value - extra) < 1e-6, `${prompt}: ${coordinate}`);
     }
   }
+  assert.equal(resolveRequest("Print nearby buildings", cuhk), null);
 });
 
 test("short English names and punctuated college spellings select the full college", () => {
