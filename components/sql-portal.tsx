@@ -94,7 +94,7 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
       {error && <p className="sql-error" role="alert">{error}</p>}
       {result && <div className="sql-results" tabIndex={0} aria-label="Query results">
         <p className="sql-meta">{result.rowCount} row{result.rowCount === 1 ? "" : "s"} in {result.ms.toFixed(0)} ms{result.truncated ? ` — showing first ${SQL_ROW_LIMIT}` : ""}</p>
-        {result.rows.length > 0 && <table>
+        {result.columns.length > 0 && <table>
           <thead><tr>{result.columns.map((column, index) => <th key={index}>{column}</th>)}</tr></thead>
           <tbody>{result.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, columnIndex) => <td key={columnIndex}>{value ?? ""}</td>)}</tr>)}</tbody>
         </table>}
