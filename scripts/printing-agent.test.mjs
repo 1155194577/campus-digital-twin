@@ -79,6 +79,22 @@ test("the longest matched place name beats a shorter college or station alias", 
   }
 });
 
+test("neighbourhood modifiers before or after a building use a 150 m margin", () => {
+  const { bounds } = resolveRequest("University Library", cuhk);
+  for (const prompt of [
+    "University Library nearby", "University Library around", "area around University Library",
+    "大學圖書館周邊", "大學圖書館周边", "大學圖書館附近", "附近大學圖書館",
+  ]) {
+    const request = resolveRequest(prompt, cuhk);
+    assert.equal(request?.label, "University Library", prompt);
+    assert.equal(request.summary, "area within 150 m of the building", prompt);
+    for (const [coordinate, value] of Object.entries(bounds)) {
+      const extra = coordinate.startsWith("min") ? -110 : 110;
+      assert.ok(Math.abs(request.bounds[coordinate] - value - extra) < 1e-6, `${prompt}: ${coordinate}`);
+    }
+  }
+});
+
 const synthetic = {
   id: "test",
   name: "Test",
