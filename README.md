@@ -43,6 +43,8 @@ No API keys, database, backend service or pre-commit hooks are required.
 
 The compact snapshots in `public/data` were retrieved from the OpenStreetMap map API. They are a geographic snapshot, **not live sensor data**. Attribution: **© OpenStreetMap contributors**, available under the [Open Database License (ODbL)](https://www.openstreetmap.org/copyright). These derived geographic databases remain subject to ODbL; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
+`public/data/cuhk-indoor.json` is a snapshot of the CUHK Library indoor floor plans (per-floor rooms, gates and places for ten CUHK indoor venues), scraped by `scripts/scrape_cuhk_indoor.py` from the Mapxus-powered library viewer. Indoor geometry and labels are © Mapxus / The Chinese University of Hong Kong; see [DATA-LICENSE.md](DATA-LICENSE.md).
+
 | Snapshot | WGS84 bounds (west, south, east, north) |
 | --- | --- |
 | HKSTP | 114.205, 22.421, 114.216, 22.431 |
