@@ -38,6 +38,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - GeoJSON export and responsive building directory.
 - Prepare a tactile map for a selected place or walking plan: copy its bounds and a local Touch Mapper command, or download area GeoJSON with any planned endpoints and mapped path.
 - Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices and bus stops when those snapshots exist.
+- Indoor plan viewer (CUHK): pick one of the ten mapped library venues or University Station, switch floors, and read rooms, walkways, stairs, lifts, escalators, washrooms, gates and points of interest on a scale-correct per-floor plan.
 
 ## Data provenance and limitations
 
@@ -79,6 +80,10 @@ python3 scripts/prepare_campuses.py hkstp.osm cuhk.osm
 ```
 
 Local 3D files are processed in the browser and never uploaded. Models are normalized to fit the viewer; display scale is not a physical measurement. GLBs must embed their resources; external-resource loading is blocked. The existing [map-generation](https://github.com/1155194577/py-touch-mapper-hk) and [3D-print](https://github.com/1155194577/3d-print) projects are linked for context, not connected as services.
+
+### Indoor plan viewer
+
+The **Indoor plan** button (CUHK only) opens a per-floor viewer over the two indoor snapshots already in `public/data`: the ten Mapxus-sourced library venues and the Lands Department University Station indoor map. Venues are normalized into a common shape model (floor slabs, unit polygons, gate segments and point places), grouped by level ordinal, and projected to local metres with the same equirectangular formula as the 3D scene, so plan dimensions are scale-correct (the footer shows the floor's extent in metres). Rooms and points are colored by category (stairs, lifts, escalators, washrooms, study spaces, platforms, gates, and so on) with a legend and hover tooltips for named places. Coverage is limited to the venues those sources have digitized — most CUHK buildings have no indoor data — and the plans are static snapshots, not live occupancy.
 
 ### Campus terrain elevation
 

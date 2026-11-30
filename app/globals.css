@@ -266,3 +266,27 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
   body.na-printing .na-print-footer{margin-top:2mm;line-height:1.15}
   body.na-printing .na-print-close{display:none}
 }
+
+/* Indoor plan viewer */
+.indoor-overlay{position:fixed;inset:0;z-index:80;background:#0009;padding:24px 16px;overflow:auto;display:flex;justify-content:center;align-items:flex-start}
+.indoor-close{position:fixed;top:14px;right:16px;z-index:81;background:#fff}
+.indoor-panel{width:min(1020px,100%);background:#fff;color:var(--text);border-radius:9px;box-shadow:0 10px 44px #0007;padding:20px 22px 16px;margin:12px 0}
+.indoor-header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.indoor-header h2{display:flex;align-items:center;gap:8px;font-family:Manrope,var(--font);font-size:18px;font-weight:650;margin:0}
+.indoor-controls{display:flex;align-items:center;gap:8px}
+.indoor-controls label{font-size:9px;font-weight:650;letter-spacing:1.2px;color:#89938e;text-transform:uppercase}
+.indoor-controls select{border:1px solid var(--border);border-radius:var(--radius);padding:7px 9px;font-size:12px;font-weight:600;background:#fff;max-width:430px}
+.indoor-status{font-size:12px;color:var(--text-muted);margin:14px 0 0}
+.indoor-floors{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 12px}
+.indoor-floor-tab{border:1px solid var(--border);border-radius:6px;background:#f7f9f6;padding:6px 11px;font-size:11.5px;font-weight:600;color:#3c5946;flex-direction:column;gap:1px}
+.indoor-floor-tab small{font-size:9px;font-weight:500;color:#7a867e}
+.indoor-floor-tab.selected{background:#edf3ff;border-color:#a9c8ff;color:#205bc4}
+.indoor-svg{display:block;width:100%;height:auto;max-height:62vh;border:1px solid var(--border);border-radius:6px;background:#fbfcfa}
+.indoor-floor-outline{fill:#f5f6f3;stroke:#22354f;stroke-width:0.8;stroke-linejoin:round}
+.indoor-unit{stroke:#78716c;stroke-width:0.35;stroke-linejoin:round}
+.indoor-gate{fill:none;stroke:#15803d;stroke-width:1.1;stroke-linecap:round;stroke-dasharray:2.4 1.4}
+.indoor-footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;align-items:flex-start}
+.indoor-legend{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:10px;color:#4d5952;max-width:70%}
+.indoor-legend-item{display:flex;align-items:center;gap:5px}
+.indoor-legend-item i{width:9px;height:9px;border-radius:2px;flex-shrink:0}
+.indoor-attribution{font-size:9.5px;color:#7c9087;margin:0;text-align:right;max-width:28%}
