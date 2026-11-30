@@ -4,7 +4,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
-import { ArrowDownToLine, ArrowUpRight, Box, Building2, Check, ChevronDown, ChevronRight, Crosshair, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, Waves, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Check, ChevronDown, ChevronRight, Crosshair, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, Waves, X } from "lucide-react";
+import { loadBusStops, stopFacts, stopLabel } from "@/lib/campus-bus";
+import type { BusStop } from "@/lib/campus-bus";
 import { cuhkCampusMap, isTransitPlace, placeAliases, projectPlace, railwayEntranceSource, searchPlaces, universityExits, universityStation, universityStationMap } from "@/lib/campus-places";
 import type { CampusPlace } from "@/lib/campus-places";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
@@ -72,6 +74,9 @@ export default function CampusApp() {
   const [modelInfo,setModelInfo]=useState<ModelInfo|null>(null);
   const [upAxis,setUpAxis]=useState<UpAxis>("z");
   const [mobileDirectory,setMobileDirectory]=useState(false);
+  const [bus,setBus]=useState<BusStop[] | null>(null);
+  const [showBus,setShowBus]=useState(true);
+  const [selectedStop,setSelectedStop]=useState<BusStop|null>(null);
   const upload=useRef<HTMLInputElement>(null);
   const viewer=useRef<HTMLDivElement>(null);
   const mapSurface=useRef<HTMLDivElement>(null);
@@ -111,6 +116,12 @@ export default function CampusApp() {
     (campusId===combinedCampusId?Promise.all(combinedSourceIds.map(id=>loadCampus(id,controller.signal))).then(combineCampuses):loadCampus(campusId,controller.signal)).then(data=>{setCampus(data);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
     return ()=>controller.abort();
   },[campusId, locationReady]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setBus(null);setSelectedStop(null);
+    loadBusStops(campusId,controller.signal).then(snapshot=>setBus(snapshot?.stops??null)).catch(()=>{});
+    return ()=>controller.abort();
+  },[campusId]);
   const activeCampus = campus?.id === campusId ? campus : null;
   const terrainAvailable=tab==="explore"&&!modelFiles.length;
   const terrain=terrainAvailable&&terrainEnabled&&terrainData&&terrainData.campus===activeCampus?terrainData.grid:undefined;
@@ -203,9 +214,14 @@ export default function CampusApp() {
     const key=activeCampus&&formatEndpoint(activeCampus,{point});
     if(key) putEndpoint(key);
   },[activeCampus,putEndpoint]);
+  const selectStop=useCallback((stop:BusStop|null)=>{
+    setSelectedStop(stop);
+    setSelectedId(null);
+  },[]);
   const select=useCallback((feature:CampusPlace|null)=>{
     detailsTrigger.current=null;
     focusDetailsOnOpen.current=false;
+    setSelectedStop(null);
     const transit = feature && isTransitPlace(feature);
     if (transit) setComparePrint(false);
     if (planning && tab === "explore" && (!comparePrint || transit) && feature) putEndpoint(feature.id);
@@ -277,6 +293,11 @@ export default function CampusApp() {
   const printMode=comparePrint&&tab==="explore"&&printAvailable;
   const showPrint=printMode&&campus&&!loading;
   const showRegions=isCuhk&&tab==="explore"&&!printMode&&!modelFiles.length;
+  const busStops=showBus&&bus?.length&&tab==="explore"&&!planning&&!printMode&&!modelFiles.length?bus:undefined;
+  const toggleBusStops=(checked:boolean)=>{
+    setShowBus(checked);
+    if(!checked)setSelectedStop(null);
+  };
   const highlightRegion=(region:CuhkRegion|null)=>{
     setHighlightedRegion(current=>current===region?null:region);
     setLayers(previous=>({...previous,building:true}));
@@ -306,7 +327,7 @@ export default function CampusApp() {
           <div className="directory-tabs"><button className={tab==="explore"?"selected":""} aria-pressed={tab==="explore"} onClick={()=>{setTab("explore");setModelFiles([]);}}>Explore campus</button><button className={tab==="models"?"selected":""} aria-pressed={tab==="models"} onClick={()=>setTab("models")}>My models</button></div>
           {tab==="explore"?<>
             <div className="layer-heading"><h2>Map layers</h2><SlidersHorizontal size={15}/></div>
-            <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}</div>
+            <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>toggleBusStops(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}</div>
             <div className="directory-rule"/>
             <div className="layer-heading"><h2>{isCuhk?"Places directory":"Building directory"}</h2><span className="count">{places.length}</span></div>
             <div className="search-field"><Search size={15}/><input ref={search} value={query} onChange={e=>setQuery(e.target.value)} placeholder={`${searchLabel}…`} aria-label={searchLabel}/>{query&&<button onClick={()=>{setQuery("");search.current?.focus();}} aria-label="Clear search"><X size={13}/></button>}</div>
@@ -366,7 +387,7 @@ export default function CampusApp() {
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
                 <div className="map-title"><span className="map-kicker">{modelFiles.length?"LOCAL MODEL":"CAMPUS DIGITAL TWIN"}</span><h2 id="map-title">{modelName??current.name}</h2><p className="map-subtitle">{modelFiles.length?"Your geometry. A different perspective.":campus?.subtitle}</p><p className="touch-hint">{view==="top"?"Drag to pan · Pinch to zoom · Double-tap to zoom in":modelFiles.length?"Drag to orbit · Pinch to zoom · Two fingers to pan":"Drag to pan · Pinch to zoom · Two fingers to rotate"}</p></div>
@@ -395,6 +416,14 @@ export default function CampusApp() {
                 {isCuhk&&!showTimetable&&<button className="osm-link" type="button" onClick={()=>{setTimetableOpen(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#cuhk-timetable input")?.focus());}}>View building courses<ChevronRight size={12}/></button>}
                 <a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
               </>}
+            </article>}
+            {selectedStop&&busStops&&<article className="feature-card bus-card">
+              <div className="feature-card-top"><span><BusFront size={15}/>BUS · {selectedStop.kind==="station"?"INTERCHANGE":"STOP"}</span><button className="icon-button" aria-label="Close bus stop details" onClick={()=>selectStop(null)}><X size={16}/></button></div>
+              <h3>{stopLabel(selectedStop)}</h3>
+              {selectedStop.localName&&selectedStop.localName!==selectedStop.name&&<p className="local-name">{selectedStop.localName}</p>}
+              {stopFacts(selectedStop).length>0&&<div className="feature-facts">{stopFacts(selectedStop).map(([term,definition])=><div key={term}><span>{term}</span><strong>{definition}</strong></div>)}</div>}
+              <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus stop</button>
+              <a className="osm-link" href={`https://www.openstreetmap.org/${selectedStop.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
             </article>}
             </div>
           </div>

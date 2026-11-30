@@ -28,4 +28,8 @@ The aerial ground images (`public/data/*-aerial.webp`) are cropped and resampled
 
 ## Bus stops
 
-The HKSTP bus stop and interchange snapshot (`public/data/hkstp-bus.json`) is extracted from the same OpenStreetMap area as the campus snapshot with `scripts/scrape_bus_stops.py`, so it carries the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
+The CUHK and HKSTP bus stop and interchange snapshots (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) are extracted from the same OpenStreetMap areas as the campus snapshots with `scripts/scrape_bus_stops.py`, so they carry the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
+
+## MTR station indoor map
+
+The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) comes from the Lands Department [3D Indoor MTR Station Map](https://portal.csdi.gov.hk/csdi-webpage/apidoc/3d-indoor-mtr-station-map) on the CSDI Portal, retrieved with `scripts/scrape_mtr_indoor.py`. Map from Lands Department. © Government of the Hong Kong SAR and the relevant organisations. The source and snapshot are subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC). It is a static snapshot of station levels, units, openings, amenities and occupants, not live data.
