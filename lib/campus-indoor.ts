@@ -1,3 +1,6 @@
+import polygonClipping from "polygon-clipping";
+import type { Polygon as IndoorPolygon } from "polygon-clipping";
+
 export type IndoorSource = "mapxus" | "mtr";
 
 export type IndoorFloor = {
@@ -14,7 +17,7 @@ export type IndoorShape = {
   category: string;
   name?: string;
   localName?: string;
-  rings?: number[][][];
+  polygons?: IndoorPolygon[];
   line?: number[][];
   point?: [number, number];
 };
@@ -26,13 +29,13 @@ export type IndoorVenue = {
   source: IndoorSource;
   attribution: string;
   floors: IndoorFloor[];
-  outlines: Record<string, number[][][]>;
+  outlines: Record<string, IndoorPolygon[]>;
   shapes: IndoorShape[];
 };
 
 export type IndoorFloorPlan = {
   floor: IndoorFloor;
-  outline: number[][][];
+  outline: IndoorPolygon[];
   units: IndoorShape[];
   gates: IndoorShape[];
   places: IndoorShape[];
@@ -49,6 +52,7 @@ type RawFeature = { properties: Record<string, unknown>; geometry: RawGeometry }
 type RawSnapshot = {
   fetchedAt: string;
   attribution: string;
+  tileZoom?: number;
   venue?: { id: string; name: string; localName?: string; bbox?: number[] };
   venues?: { id: string; name: string; buildings: { id: string; name: string; names?: Record<string, string>; bbox?: number[] }[] }[];
   features: RawFeature[];
@@ -68,10 +72,60 @@ function localPoint(lon: number, lat: number, refLat: number, refLon: number): [
   ];
 }
 
-function polygonRings(geometry: RawGeometry, refLat: number, refLon: number): number[][][] | undefined {
-  if (geometry.type === "Polygon") return (geometry.coordinates as number[][][]).map(ring => ring.map(([lon, lat]) => localPoint(lon, lat, refLat, refLon)));
-  if (geometry.type === "MultiPolygon") return (geometry.coordinates as number[][][][]).flat().map(ring => ring.map(([lon, lat]) => localPoint(lon, lat, refLat, refLon)));
-  return undefined;
+function geometryPolygons(geometry: RawGeometry): IndoorPolygon[] {
+  if (geometry.type === "Polygon") return [geometry.coordinates as IndoorPolygon];
+  if (geometry.type === "MultiPolygon") return geometry.coordinates as IndoorPolygon[];
+  return [];
+}
+
+function projectPolygons(polygons: IndoorPolygon[], refLat: number, refLon: number): IndoorPolygon[] {
+  return polygons.map(polygon => polygon.map(ring => ring.map(([lon, lat]) => localPoint(lon, lat, refLat, refLon))));
+}
+
+function dissolvePolygons(polygons: IndoorPolygon[]): IndoorPolygon[] {
+  return polygons.length > 1 ? polygonClipping.union(polygons) : polygons;
+}
+
+function stitchMapxusUnits(features: RawFeature[], zoom: number): RawFeature[] {
+  const size = 2 ** zoom;
+  const onTileLine = (tile: number) => Math.abs(tile - Math.round(tile)) < 0.0001;
+  const parents = features.map((_, index) => index);
+  const root = (index: number): number => {
+    while (parents[index] !== index) index = parents[index];
+    return index;
+  };
+  const edges = new Map<string, { forward: number[]; reverse: number[] }>();
+  features.forEach(({ properties, geometry }, index) => {
+    if (properties.kind !== "unit") return;
+    const identity = JSON.stringify(Object.entries(properties).sort(([a], [b]) => a.localeCompare(b)));
+    for (const [ring] of geometryPolygons(geometry)) for (let i = 1; i < ring.length; i++) {
+      const [a, b] = [ring[i - 1], ring[i]];
+      if (a[0] === b[0] && a[1] === b[1]) continue;
+      const xBoundary = a[0] === b[0] && onTileLine((a[0] + 180) * size / 360);
+      const yBoundary = a[1] === b[1] && onTileLine((1 - Math.asinh(Math.tan(a[1] * Math.PI / 180)) / Math.PI) * size / 2);
+      if (!xBoundary && !yBoundary) continue;
+      const forward = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+      const key = forward ? `${identity}:${a}:${b}` : `${identity}:${b}:${a}`;
+      const edge = edges.get(key) ?? { forward: [], reverse: [] };
+      (forward ? edge.forward : edge.reverse).push(index);
+      edges.set(key, edge);
+    }
+  });
+  // The snapshot has no room IDs for many units; require an unambiguous tile-edge match.
+  for (const { forward, reverse } of edges.values()) {
+    if (forward.length === 1 && reverse.length === 1) parents[root(forward[0])] = root(reverse[0]);
+  }
+  const groups = new Map<number, RawFeature[]>();
+  features.forEach((feature, index) => {
+    const id = root(index);
+    const group = groups.get(id);
+    if (group) group.push(feature);
+    else groups.set(id, [feature]);
+  });
+  return [...groups.values()].map(group => group.length === 1 ? group[0] : {
+    properties: group[0].properties,
+    geometry: { type: "MultiPolygon", coordinates: dissolvePolygons(group.flatMap(feature => geometryPolygons(feature.geometry))) },
+  });
 }
 
 function linePoints(geometry: RawGeometry, refLat: number, refLon: number): number[][] | undefined {
@@ -156,9 +210,12 @@ function normalizeSnapshot(snapshot: RawSnapshot, source: IndoorSource): IndoorV
       if (levelId && !group.floor.levelIds.includes(levelId)) group.floor.levelIds.push(levelId);
       if (levelId) group.levelToGroup.set(levelId, id);
     }
-    const outlines: Record<string, number[][][]> = {};
+    const outlines: Record<string, IndoorPolygon[]> = {};
     const shapes: IndoorShape[] = [];
-    for (const feature of buildingFeatures) {
+    const shapeFeatures = source === "mapxus" && snapshot.tileZoom !== undefined
+      ? stitchMapxusUnits(buildingFeatures, snapshot.tileZoom)
+      : buildingFeatures;
+    for (const feature of shapeFeatures) {
       const props = feature.properties;
       const kind = props.kind;
       if (kind !== "unit" && kind !== "gate" && kind !== "place") continue;
@@ -173,18 +230,22 @@ function normalizeSnapshot(snapshot: RawSnapshot, source: IndoorSource): IndoorV
         name: props.name ? String(props.name) : undefined,
         localName: props.localName ? String(props.localName) : (props["name:zh-Hant"] ? String(props["name:zh-Hant"]) : undefined),
       };
-      if (kind === "unit") shape.rings = polygonRings(feature.geometry, refLat, refLon);
+      if (kind === "unit") shape.polygons = projectPolygons(geometryPolygons(feature.geometry), refLat, refLon);
       else if (kind === "gate") shape.line = linePoints(feature.geometry, refLat, refLon);
       else shape.point = pointPosition(feature.geometry, refLat, refLon);
-      if (shape.rings?.length || shape.line?.length || shape.point) shapes.push(shape);
+      if (shape.polygons?.length || shape.line?.length || shape.point) shapes.push(shape);
     }
     for (const feature of buildingFeatures) {
       const props = feature.properties;
       if (props.kind !== "floor") continue;
       const ordinal = Math.trunc(num(props.ordinal));
       const id = `${props["ref:building"] ?? spec.id}:${ordinal}`;
-      const rings = polygonRings(feature.geometry, refLat, refLon);
-      if (rings) outlines[id] = [...(outlines[id] ?? []), ...rings];
+      const polygons = geometryPolygons(feature.geometry);
+      if (polygons.length) (outlines[id] ??= []).push(...polygons);
+    }
+    for (const id of Object.keys(outlines)) {
+      const polygons = source === "mapxus" ? dissolvePolygons(outlines[id]) : outlines[id];
+      outlines[id] = projectPolygons(polygons, refLat, refLon);
     }
     return {
       id: spec.id,
@@ -220,6 +281,7 @@ export async function loadIndoorVenues(campusId: string, signal?: AbortSignal): 
       return null;
     }
   }));
+  signal?.throwIfAborted();
   const venues = normalizeIndoorVenues(snapshots);
   return venues.length ? venues : null;
 }
@@ -233,9 +295,9 @@ export function floorPlan(venue: IndoorVenue, floorId: string): IndoorFloorPlan 
   if (!floor) return null;
   const shapes = venue.shapes.filter(shape => shape.floorId === floorId);
   const outline = venue.outlines[floorId] ?? [];
-  let bounds = ringsBounds(outline);
+  let bounds = ringsBounds(outline.flat());
   for (const shape of shapes) {
-    if (shape.rings) bounds = unionBounds(bounds, ringsBounds(shape.rings));
+    if (shape.polygons) bounds = unionBounds(bounds, ringsBounds(shape.polygons.flat()));
     else if (shape.point) bounds = unionBounds(bounds, { minX: shape.point[0], minY: shape.point[1], maxX: shape.point[0], maxY: shape.point[1] });
     else if (shape.line?.length) {
       for (const [x, y] of shape.line) bounds = unionBounds(bounds, { minX: x, minY: y, maxX: x, maxY: y });
@@ -248,8 +310,8 @@ export function floorPlan(venue: IndoorVenue, floorId: string): IndoorFloorPlan 
   return {
     floor,
     outline,
-    units: shapes.filter(shape => shape.kind === "unit" && shape.rings),
-    gates: shapes.filter(shape => shape.kind === "gate" || shape.category.includes("gate") || shape.category === "entry"),
+    units: shapes.filter(shape => shape.kind === "unit" && shape.polygons),
+    gates: shapes.filter(shape => shape.kind === "gate" && shape.line),
     places: shapes.filter(shape => shape.kind === "place" && shape.point),
     viewBox: [bounds.minX - padding, bounds.minY - padding, widthM + padding * 2, heightM + padding * 2],
     widthM,

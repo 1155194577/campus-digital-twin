@@ -39,10 +39,10 @@ test("floorPlan projects geometry into local metres with a valid viewBox", () =>
   assert.ok(h > 10 && h < 200, `height ${h}`);
   assert.ok(Number.isFinite(x) && Number.isFinite(y));
   assert.ok(plan.dotRadius > 0);
-  for (const ring of plan.outline) for (const [px, py] of ring) {
+  for (const ring of plan.outline.flat()) for (const [px, py] of ring) {
     assert.ok(Math.abs(px) < 500 && Math.abs(py) < 500, `coordinate ${px},${py} outside campus frame`);
   }
-  const path = ringsToPath([plan.outline[0]]);
+  const path = ringsToPath(plan.outline[0]);
   assert.match(path, /^M-?[\d.]+ -?[\d.]+/);
   assert.ok(path.endsWith("Z"));
 });
@@ -60,7 +60,39 @@ test("MTR platform floor exposes platforms, faregates and vertical connectors", 
   assert.ok(plan.units.some(shape => shape.category === "stairs" || shape.category === "escalator"), "vertical connector");
   const concourse = floorPlan(station, station.floors[0].id);
   assert.ok(concourse.places.some(shape => shape.category === "faregate"), "faregates on concourse");
+  assert.ok(concourse.gates.length > 0 && concourse.gates.every(shape => shape.line?.length > 1), "gate lines");
   assert.ok(concourse.units.length > 10, "concourse units");
+});
+
+test("station floors retain openings as rings of their own slab polygons", () => {
+  const station = venues.find(venue => venue.source === "mtr");
+  for (const floor of station.floors) {
+    const { outline } = floorPlan(station, floor.id);
+    const rawSlabs = mtr.features.filter(feature => feature.properties.kind === "floor" && floor.levelIds.includes(feature.properties["ref:level"] ?? feature.properties.id));
+    assert.deepEqual(outline.map(polygon => polygon.length), rawSlabs.map(slab => slab.geometry.coordinates.length));
+    const slabWithOpening = outline.find(polygon => polygon.length > 1);
+    assert.ok(slabWithOpening);
+    assert.equal(ringsToPath(slabWithOpening).match(/M/g).length, slabWithOpening.length);
+  }
+});
+
+test("Graduate Law Centre tile cuts dissolve across slabs and matched room fragments", () => {
+  const lawCentre = venues.find(venue => venue.name.startsWith("Graduate Law Centre"));
+  const floor = lawCentre.floors.find(floor => floor.label === "2F");
+  const { outline, units } = floorPlan(lawCentre, floor.id);
+  const floorFeatures = libraries.features.filter(feature => floor.levelIds.includes(feature.properties["ref:level"] ?? feature.properties.id));
+  assert.equal(floorFeatures.filter(feature => feature.properties.kind === "floor").length, 2);
+  assert.equal(outline.length, 1);
+  // The dissolved room around the longitude tile cut spans both sides without an internal edge.
+  const building = libraries.venues.flatMap(venue => venue.buildings).find(entry => floor.id.startsWith(entry.id));
+  const [west, south, east, north] = building.bbox;
+  const refLon = (west + east) / 2, refLat = (south + north) / 2;
+  const seamX = (114.1630554 - refLon) * 111320 * Math.cos(refLat * Math.PI / 180);
+  const room = units.find(shape => shape.category === "room" && shape.polygons.some(([ring]) =>
+    ring.some(([x]) => x < seamX - 0.01) && ring.some(([x]) => x > seamX + 0.01)));
+  assert.ok(room);
+  assert.ok(units.some(shape => shape.category === "conference_room"), "different room categories remain separate");
+  assert.ok(units.length < floorFeatures.filter(feature => feature.properties.kind === "unit").length);
 });
 
 test("every floor of every venue produces a plan", () => {
@@ -68,7 +100,7 @@ test("every floor of every venue produces a plan", () => {
     assert.ok(venue.floors.length > 0, `${venue.name} has no floors`);
     for (const floor of venue.floors) {
       const plan = floorPlan(venue, floor.id);
-      if (!plan) continue;
+      assert.ok(plan, `${venue.name} ${floor.label} has no plan`);
       assert.ok(plan.viewBox[2] > 0 && plan.viewBox[3] > 0, `${venue.name} ${floor.label} viewBox`);
       const total = plan.outline.length + plan.units.length + plan.gates.length + plan.places.length;
       assert.ok(total > 0, `${venue.name} ${floor.label} is empty`);
@@ -79,6 +111,13 @@ test("every floor of every venue produces a plan", () => {
 
 test("loadIndoorVenues only serves CUHK", async () => {
   assert.equal(await loadIndoorVenues("hkstp"), null);
+});
+
+test("loadIndoorVenues rejects an aborted request instead of reporting no data", async t => {
+  const controller = new AbortController();
+  t.mock.method(globalThis, "fetch", async () => { throw controller.signal.reason; });
+  controller.abort();
+  await assert.rejects(loadIndoorVenues("cuhk", controller.signal), { name: "AbortError" });
 });
 
 test("indoor categories resolve with sensible fallbacks", () => {
