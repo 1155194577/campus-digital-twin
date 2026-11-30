@@ -1,0 +1,252 @@
+"""Pack LandsD Individualised glTF buildings for all Campus Atlas views.
+
+Requires Pillow and pyproj. Uses byte ranges to read only BUILDING/<id> from
+the original map-sheet archives, not their terrain or vegetation. See DATA-LICENSE.md.
+"""
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+import json
+import math
+from pathlib import Path
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from zipfile import ZipFile
+import zlib
+
+from PIL import Image
+from pyproj import Transformer
+
+from prepare_terrain import DATA, METRES_PER_DEGREE, campus_frame
+
+DOWNLOAD = "https://download.map.gov.hk/api/3d-zip/GLTF"
+PROJECT = Transformer.from_crs(2326, 4326, always_xy=True).transform
+WIDTH, DEPTH, LAT, LON = campus_frame("combined")
+X_SCALE = METRES_PER_DEGREE * math.cos(math.radians(LAT))
+
+
+def range_bytes(url, interval):
+    with urlopen(Request(url, headers={"Range": f"bytes={interval}"}), timeout=45) as response:
+        if response.status != 206:
+            raise ValueError(f"{url} did not honor the range request")
+        return response.read()
+
+
+def building_index(sheet):
+    url = f"{DOWNLOAD}/{sheet}.zip"
+    try:
+        end = range_bytes(url, "-22")
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        print(f"No archive for {sheet}")
+        return []
+    length, offset = struct.unpack_from("<II", end, 12)
+    central = range_bytes(url, f"{offset}-{offset + length - 1}")
+    archive = ZipFile(BytesIO(central + end[:16] + struct.pack("<I", 0) + end[20:]))
+    groups = defaultdict(list)
+    for entry in archive.infolist():
+        if entry.filename.startswith("BUILDING/") and not entry.is_dir():
+            groups[entry.filename.split("/")[1]].append(entry)
+    return [(url, name, entries) for name, entries in groups.items()]
+
+
+def campus_point(easting, northing):
+    lon, lat = PROJECT(easting, northing)
+    return (lon - LON) * X_SCALE, (LAT - lat) * METRES_PER_DEGREE
+
+
+def campus_buildings(ident):
+    campus = json.loads((DATA / f"{ident}.json").read_text())
+    return campus["center"], [feature for feature in campus["features"] if feature["kind"] == "building"]
+
+
+def footprints():
+    seen = set()
+    for ident in ("hkstp", "cuhk"):
+        (lat, lon), buildings = campus_buildings(ident)
+        dx, dz = (lon - LON) * X_SCALE, (LAT - lat) * METRES_PER_DEGREE
+        scale = X_SCALE / (METRES_PER_DEGREE * math.cos(math.radians(lat)))
+        for feature in buildings:
+            name = feature["id"]
+            if name in seen:
+                continue
+            seen.add(name)
+            ring = [(x * scale + dx, z + dz) for x, z in feature["points"]]
+            xs, zs = zip(*ring)
+            area = abs(sum(x * v - u * z for (x, z), (u, v) in zip(ring, ring[1:] + ring[:1]))) / 2
+            yield name, area, (min(xs), min(zs), max(xs), max(zs)), ring
+
+
+def contains(ring, x, z):
+    return sum((v > z) != (w > z) and x < u + (t - u) * (z - v) / (w - v)
+               for (u, v), (t, w) in zip(ring, ring[1:] + ring[:1])) % 2
+
+
+def candidates(archives):
+    records = sorted(footprints(), key=lambda item: item[1])
+    seen = set()
+    for group in archives:
+        for url, name, entries in group:
+            if not name[1:11].isdigit() or name in seen:
+                continue
+            x, z = campus_point(800000 + int(name[1:6]), 800000 + int(name[6:11]))
+            for feature, area, (left, top, right, bottom), ring in records:
+                if left <= x <= right and top <= z <= bottom and contains(ring, x, z):
+                    seen.add(name)
+                    yield url, name, entries, feature, area
+                    break
+
+
+def extract_building(candidate, data, start):
+    _, name, entries, feature, area = candidate
+    files = {}
+    for entry in entries:
+        index = entry.header_offset - start
+        header = struct.unpack_from("<IHHHHHIIIHH", data, index)
+        if header[0] != 0x04034B50:
+            raise ValueError(f"ZIP local header not found for {entry.filename}")
+        offset = index + 30 + header[-2] + header[-1]
+        compressed = data[offset:offset + entry.compress_size]
+        if entry.compress_type == 8:
+            compressed = zlib.decompress(compressed, -15)
+        elif entry.compress_type != 0:
+            raise ValueError(f"Unsupported ZIP compression for {entry.filename}")
+        files[entry.filename.rsplit("/", 1)[1]] = compressed
+    gltf = json.loads(files[f"{name}.gltf"])
+    return feature, area, gltf, files
+
+
+def batches(matches):
+    by_archive = defaultdict(list)
+    for candidate in matches:
+        url, _, entries, _, _ = candidate
+        start = min(entry.header_offset for entry in entries)
+        last = max(entries, key=lambda entry: entry.header_offset)
+        end = last.header_offset + last.compress_size + len(last.filename.encode()) + 256
+        by_archive[url].append((start, end, candidate))
+    for url, entries in by_archive.items():
+        batch = []
+        for first, last, candidate in sorted(entries):
+            if batch and (first > end + 256_000 or last > start + 8_000_000):
+                yield url, start, end, batch
+                batch = []
+            if not batch:
+                start = first
+            end = last
+            batch.append(candidate)
+        if batch:
+            yield url, start, end, batch
+
+
+def extract_batch(batch):
+    url, start, end, candidates = batch
+    data = range_bytes(url, f"{start}-{end}")
+    return [extract_building(candidate, data, start) for candidate in candidates]
+
+
+def pack(path, buildings):
+    output = {"asset": {"version": "2.0", "generator": "Campus Atlas / LandsD",
+                        "copyright": "© Government of the Hong Kong SAR and the relevant organisations. Lands Department 3D Visualisation Map via DATA.GOV.HK."},
+              "scene": 0, "scenes": [{"nodes": []}], "nodes": [],
+              "meshes": [], "accessors": [], "bufferViews": [], "buffers": [],
+              "materials": [], "textures": [], "images": [], "samplers": []}
+    binary = bytearray()
+
+    def append(data):
+        start = len(binary)
+        binary.extend(data)
+        binary.extend(b"\0" * (-len(binary) % 4))
+        return start
+
+    for feature, area, gltf, files in buildings:
+        offsets = {key: len(value) for key, value in output.items() if isinstance(value, list)}
+        buffer_start = append(files[gltf["buffers"][0]["uri"]])
+        for view in gltf["bufferViews"]:
+            view["byteOffset"] = buffer_start + view.get("byteOffset", 0)
+        for image in gltf.get("images", []):
+            source = files.get(image.pop("uri"))
+            with Image.open(BytesIO(source)) if source else Image.new("RGB", (1, 1), "#c4c4c4") as original:
+                original.thumbnail((512, 512) if area > 700 else (256, 256))
+                data = BytesIO()
+                original.convert("RGB").save(data, "JPEG", quality=74, optimize=True)
+            payload = data.getvalue()
+            image["bufferView"] = len(gltf["bufferViews"])
+            image["mimeType"] = "image/jpeg"
+            gltf["bufferViews"].append({"buffer": 0, "byteOffset": append(payload), "byteLength": len(payload)})
+        for accessor in gltf["accessors"]:
+            accessor["bufferView"] += offsets["bufferViews"]
+        for image in gltf.get("images", []):
+            image["bufferView"] += offsets["bufferViews"]
+        for texture in gltf.get("textures", []):
+            texture["source"] += offsets["images"]
+            texture["sampler"] += offsets["samplers"]
+        for material in gltf.get("materials", []):
+            pbr = material["pbrMetallicRoughness"]
+            pbr["metallicFactor"] = 0
+            if "baseColorTexture" in pbr:
+                pbr["baseColorTexture"]["index"] += offsets["textures"]
+        for mesh in gltf["meshes"]:
+            for primitive in mesh["primitives"]:
+                primitive["indices"] += offsets["accessors"]
+                primitive["attributes"] = {key: index + offsets["accessors"] for key, index in primitive["attributes"].items()}
+                primitive["material"] += offsets["materials"]
+        for node in gltf["nodes"]:
+            if "mesh" in node:
+                node["mesh"] += offsets["meshes"]
+            if "children" in node:
+                node["children"] = [child + offsets["nodes"] for child in node["children"]]
+        for index in gltf["scenes"][gltf["scene"]]["nodes"]:
+            root = gltf["nodes"][index]
+            matrix = root["matrix"]
+            x, z = campus_point(matrix[12], -matrix[14])
+            matrix[12], matrix[14] = x, z
+            root["extras"] = {"featureId": feature}
+            output["scenes"][0]["nodes"].append(index + offsets["nodes"])
+        for key in ("nodes", "meshes", "accessors", "bufferViews", "materials", "textures", "images", "samplers"):
+            output[key].extend(gltf.get(key, []))
+    output["buffers"].append({"byteLength": len(binary)})
+    meta = json.dumps(output, separators=(",", ":")).encode()
+    meta += b" " * (-len(meta) % 4)
+    with path.open("wb") as file:
+        file.write(struct.pack("<4sII", b"glTF", 2, 28 + len(meta) + len(binary)))
+        file.write(struct.pack("<I4s", len(meta), b"JSON"))
+        file.write(meta)
+        file.write(struct.pack("<I4s", len(binary), b"BIN\0"))
+        file.write(binary)
+
+
+if __name__ == "__main__":
+    sheets = [f"7-NE-{name}" for name in "12C 12D 16B 16D 17A 17B 17C 17D 21B 21D 22A 22B 22C 22D".split()]
+    _, hkstp = campus_buildings("hkstp")
+    hkstp_ids = {feature["id"] for feature in hkstp}
+    selected = defaultdict(list)
+    bytes_used = defaultdict(int)
+    with ThreadPoolExecutor(8) as pool:
+        matches = list(candidates(pool.map(building_index, sheets)))
+        print(f"Found {len(matches)} candidate buildings", flush=True)
+        for candidate in sorted(matches, key=lambda match: -match[-1]):
+            _, name, entries, feature, _ = candidate
+            _, z = campus_point(800000 + int(name[1:6]), 800000 + int(name[6:11]))
+            tile = "hkstp" if feature in hkstp_ids else "cuhk-south" if z > 0 else "cuhk-north"
+            size = sum(entry.compress_size for entry in entries)
+            if bytes_used[tile] + size > 6_000_000 or size > 900_000:
+                continue
+            selected[tile].append(candidate)
+            bytes_used[tile] += size
+        print("Selected buildings:", {tile: len(entries) for tile, entries in selected.items()}, flush=True)
+    with TemporaryDirectory() as temp, ThreadPoolExecutor(16) as pool:
+        cli = ["npx", "--yes", "@gltf-transform/cli@4.3.0"]
+        tasks = {tile: list(pool.submit(extract_batch, batch) for batch in batches(entries)) for tile, entries in selected.items()}
+        for tile in sorted(tasks):
+            buildings = [model for task in tasks[tile] for model in task.result()]
+            target = DATA / f"landsd-buildings-{tile}.glb"
+            raw = Path(temp) / "raw.glb"
+            welded = Path(temp) / "welded.glb"
+            pack(raw, buildings)
+            subprocess.run([*cli, "weld", raw, welded], check=True)
+            subprocess.run([*cli, "meshopt", welded, target], check=True)
+            print(f"{target.name}: {len(buildings)} buildings, {target.stat().st_size:,} bytes")

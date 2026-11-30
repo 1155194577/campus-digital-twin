@@ -407,14 +407,15 @@ export default function CampusApp() {
           {terrainAvailable&&!printMode&&<div className="terrain-controls">
             <button type="button" className="secondary-button" aria-pressed={terrainEnabled} disabled={!activeCampus||loading} onClick={()=>setTerrainEnabled(enabled=>!enabled)}>Terrain elevation</button>
             {terrainEnabled&&!terrain&&<span role="status">Loading terrain…</span>}
-            <div className="ground-switch" role="group" aria-label="Ground">
-              <span>Ground</span>
+            <div className="ground-switch" role="group" aria-label="Map appearance">
+              <span>Appearance</span>
               <button type="button" className="secondary-button" aria-pressed={!aerialEnabled} disabled={!activeCampus||loading} onClick={()=>chooseGround(false)}>Flat grey</button>
-              <button type="button" className="secondary-button" aria-pressed={aerialEnabled} disabled={!activeCampus||loading} onClick={()=>chooseGround(true)}>Aerial photo</button>
+              <button type="button" className="secondary-button" aria-pressed={aerialEnabled} disabled={!activeCampus||loading} onClick={()=>chooseGround(true)}>Real</button>
             </div>
             {aerialEnabled&&!groundImage&&<span role="status">Loading aerial photo…</span>}
             {terrain&&<a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm" target="_blank" rel="noreferrer">5 m DTM: Lands Department, HKSAR Government, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a>}
-            {groundImage&&<a href="https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1701762716904_4826" target="_blank" rel="noreferrer">Aerial photo: True Digital Orthophoto 2025, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
+            {groundImage&&<><a href="https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1701762716904_4826" target="_blank" rel="noreferrer">Aerial photo: True Digital Orthophoto 2025, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>
+              <a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-visualisation-map-individualised-models" target="_blank" rel="noreferrer">3D buildings: 3D Visualisation Map, Lands Department, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a></>}
           </div>}
           {showRegions&&<div className="college-regions" role="group" aria-label="CUHK building regions">
             <strong>Building regions</strong>
