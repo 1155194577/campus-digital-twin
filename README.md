@@ -51,6 +51,8 @@ Buildings without a mapped OSM name in `public/data/cuhk.json` carry names from 
 
 The bounds include surrounding buildings. The snapshot has no terrain or slope model. Building heights use mapped height values, or levels × 3.5 m, or a 14 m default; inferred values are labeled. Complex stitched multipolygon outer rings and polygon holes are not reconstructed. The walking planner uses OSM ways that are plausibly walkable and shares a graph junction only where the ways share an OSM node. It does not verify endpoint connections, crossings, current access, or accessibility. This is not a survey-grade, structural or navigation system.
 
+HKSTP bus stops and interchanges (`public/data/hkstp-bus.json`) come from the same OpenStreetMap snapshot area, extracted by `scripts/scrape_bus_stops.py` with the ODbL attribution above. They include mapped routes, operators and stop facilities, not live arrival data.
+
 Unit tests (Node.js 22.18+): `node --test scripts/*.test.mjs`.
 
 To refresh snapshots, download the XML extracts, then run:
