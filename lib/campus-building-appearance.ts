@@ -1,4 +1,4 @@
-import { Mesh, Vector3, type BufferGeometry, type Object3D } from "three";
+import { Box3, Mesh, Vector3, type BufferGeometry, type Object3D } from "three";
 import type { Point } from "./types";
 
 const coverageResolution = 48;
@@ -7,6 +7,11 @@ export const minimumBuildingCoverage = .75;
 export function landsdBuildingFiles(campusId: string) {
   const tiles = campusId === "hkstp" ? ["hkstp"] : ["hkstp", "cuhk-north", "cuhk-south"];
   return tiles.map(tile => `/data/landsd-buildings-${tile}.glb`);
+}
+
+export function landsdBuildingBounds(model: Object3D) {
+  model.updateWorldMatrix(true, false);
+  return new Box3().setFromObject(model);
 }
 
 export function landsdBuildingCoverage(footprint: readonly Point[], models: readonly Object3D[]) {

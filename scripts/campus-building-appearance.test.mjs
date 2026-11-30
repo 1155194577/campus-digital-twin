@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { ExtrudeGeometry, Group, Mesh, PlaneGeometry, Shape, Texture, Vector2 } from "three";
+import { BoxGeometry, ExtrudeGeometry, Group, Mesh, PlaneGeometry, Shape, Texture, Vector2 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, projectRoofUVs } from "../lib/campus-building-appearance.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 
 test("LandsD models in the combined frame translate to a campus's own origin", () => {
@@ -67,6 +67,18 @@ test("coverage uses the union of model geometry, not its bounding box or repeate
   const farCorner = roof(1, 1, 9.5, 3.5);
   assert.ok(landsdBuildingCoverage(footprint, [annex, repeatedAnnex, corner, farCorner]) < minimumBuildingCoverage);
   assert.equal(landsdBuildingCoverage(footprint, [annex, roof(6, 4, 7, 2), roof(4, 6, 2, 7)]), 1);
+});
+
+test("LandsD terrain roof bounds use the campus frame before the first render", () => {
+  const scene = new Group();
+  scene.position.set(100, 0, -300);
+  scene.scale.x = 1.5;
+  const roof = new Mesh(new BoxGeometry(10, 20, 30));
+  roof.position.set(10, 40, 60);
+  scene.add(roof);
+  const { min, max } = landsdBuildingBounds(roof);
+  assert.deepEqual(min.toArray(), [107.5, 30, -255]);
+  assert.deepEqual(max.toArray(), [122.5, 50, -225]);
 });
 
 test("audit every bundled LandsD match against current footprints, including the 12W annex", async t => {
