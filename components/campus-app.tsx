@@ -53,6 +53,7 @@ export default function CampusApp() {
   const [planning,setPlanning]=useState(false);
   const [tactileOpen,setTactileOpen]=useState(false);
   const [naPdfOpen,setNaPdfOpen]=useState(false);
+  const closeNaPdf=useCallback(()=>setNaPdfOpen(false),[]);
   const [timetableOpen,setTimetableOpen]=useState(false);
   const [scheduledBuildings,setScheduledBuildings]=useState<ReadonlySet<string>>();
   const [choosing,setChoosing]=useState<EndpointSlot>("start");
@@ -406,7 +407,7 @@ export default function CampusApp() {
       </main>
       <footer className="page-footer"><span>Connected places. New possibilities.</span><span>Next.js <i/> Three.js <button onClick={showInfo}>About the data<ArrowUpRight size={12}/></button></span></footer>
     </div>
-    {activeCampus&&<NaCollegePrint open={naPdfOpen} campus={activeCampus} onClose={()=>setNaPdfOpen(false)}/>}
+    {naPdfOpen&&isCuhk&&<NaCollegePrint campus={activeCampus} onClose={closeNaPdf}/>}
     <input ref={upload} className="hidden-input" type="file" accept=".stl,.glb" multiple aria-label="Upload 3D model" onChange={e=>{chooseModels(e.target.files);e.target.value="";}}/>
     <dialog ref={aboutDialog} className="modal-backdrop" aria-labelledby="about-title" onClick={e=>{if(e.target===e.currentTarget)closeInfo();}}><section className="info-modal"><div className="modal-heading"><Layers3 size={23}/><button className="icon-button" aria-label="Close about dialog" onClick={closeInfo}><X size={20}/></button></div><div className="eyebrow">A SHARED VIEW OF PLACE</div><h2 id="about-title">Welcome to Campus Atlas.</h2><p>A geographic digital twin of Hong Kong Science Park and the CUHK campus, built with Next.js and Three.js.</p><h3>Real geography. Honest detail.</h3><p>Buildings, roads, green spaces and water are snapshots from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, licensed under ODbL. Heights use mapped values where available, otherwise building levels × 3.5 m or a 14 m default. The snapshot does not model complex multipolygon holes or unclosed rings. Optional terrain and aerial ground use the Lands Department 5 m DTM and True Digital Orthophoto.</p><h3>Your own models</h3><p>Open local STL or self-contained GLB files from My models. Files are processed on your device, never uploaded. There is no live telemetry, scan backend or print dispatch connected.</p><div className="modal-links"><a href="https://github.com/1155194577/py-touch-mapper-hk" target="_blank" rel="noreferrer">Map project<ArrowUpRight size={14}/></a><a href="https://github.com/1155194577/3d-print" target="_blank" rel="noreferrer">3D print project<ArrowUpRight size={14}/></a></div><button className="primary-button" onClick={closeInfo}>Explore the campus<ChevronRight size={15}/></button></section></dialog>
   </div>;

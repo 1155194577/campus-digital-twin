@@ -19,6 +19,21 @@ export type NaMapArea = {
 
 export const NA_PADDING_M = 30;
 
+export type NaMapMarker = { id: string; kind?: string; lat: number; lon: number };
+
+export async function loadNaMarkers(url: string, key: "devices" | "stops", signal: AbortSignal): Promise<NaMapMarker[]> {
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) return [];
+    const markers = (await response.json())?.[key];
+    if (!Array.isArray(markers)) return [];
+    return markers.filter(marker => marker && typeof marker.id === "string" &&
+      (key === "stops" || typeof marker.kind === "string") && Number.isFinite(marker.lat) && Number.isFinite(marker.lon));
+  } catch {
+    return [];
+  }
+}
+
 export function facilityOf(feature: Feature): NaFacility {
   if (feature.category === "dormitory") return "hostel";
   if (feature.category === "library") return "library";
@@ -71,4 +86,24 @@ export function projectToArea(x: number, z: number, area: NaMapArea, width: numb
   const offsetX = (width - area.width * scale) / 2;
   const offsetY = (height - area.depth * scale) / 2;
   return [(x - area.bounds.minX) * scale + offsetX, (z - area.bounds.minZ) * scale + offsetY];
+}
+
+export function placeNaBuildingLabels(area: NaMapArea, width: number, height: number) {
+  const anchors = area.buildings.map(({ centroid }) => projectToArea(...centroid, area, width, height));
+  const boxes: { x: number; y: number; halfWidth: number }[] = [];
+  const offsets: Point[] = [[0, 0], [0, -13], [0, 13], [-15, 0], [15, 0], [-15, -13], [15, -13], [-15, 13], [15, 13]];
+  return area.buildings.map((building, i) => {
+    const { feature, index } = building;
+    const name = feature.localName || feature.name;
+    const anchor = anchors[i];
+    const halfWidth = Math.max((String(index).length + 1) * 2, name.length * 1.9) + 1;
+    const candidates = offsets.map(([dx, dy]) => ({ x: anchor[0] + dx, y: anchor[1] + dy, halfWidth }));
+    const label = candidates.find(({ x, y }) => (
+      x - halfWidth >= 0 && x + halfWidth <= width && y >= 6 && y <= height - 8 &&
+      boxes.every(box => Math.abs(box.x - x) >= box.halfWidth + halfWidth || Math.abs(box.y - y) >= 13) &&
+      anchors.every(([ax, ay], j) => i === j || Math.abs(ax - x) > halfWidth || Math.abs(ay - y) > 5)
+    )) ?? candidates[0];
+    boxes.push(label);
+    return { ...building, name, anchor, x: label.x, y: label.y };
+  });
 }

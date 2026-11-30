@@ -11,19 +11,22 @@ const DIGIT_DOTS: Record<string, number> = {
   "9": LETTER_DOTS.i, "0": LETTER_DOTS.j,
 };
 const PUNCTUATION_DOTS: Record<string, number> = {
-  "'": 0b001000, ",": 0b000010, ".": 0b110010, "-": 0b100100,
+  "'": 0b000100, "’": 0b000100, ",": 0b000010, ".": 0b110010, "-": 0b100100,
 };
 const CAPITAL = 0b100000;
 const NUMBER = 0b111100;
+const GRADE_ONE = 0b110000;
 
 const encode = (dots: number) => String.fromCharCode(0x2800 + dots);
 
 export function toBraille(input: string): string {
   let out = "";
   let inNumber = false;
-  for (const raw of input) {
+  for (let i = 0; i < input.length; i++) {
+    const raw = input[i];
     const lower = raw.toLowerCase();
     if (/[a-z]/.test(lower)) {
+      if (inNumber && /[a-j]/.test(raw)) out += encode(GRADE_ONE);
       inNumber = false;
       out += `${raw !== lower ? encode(CAPITAL) : ""}${encode(LETTER_DOTS[lower])}`;
     } else if (/[0-9]/.test(raw)) {
@@ -33,7 +36,7 @@ export function toBraille(input: string): string {
       }
       out += encode(DIGIT_DOTS[raw]);
     } else {
-      inNumber = false;
+      inNumber = inNumber && (raw === "." || raw === ",") && /[0-9]/.test(input[i + 1] ?? "");
       out += raw === " " ? " " : PUNCTUATION_DOTS[raw] ? encode(PUNCTUATION_DOTS[raw]) : "";
     }
   }
