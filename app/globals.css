@@ -16,6 +16,11 @@
 .accessibility-marker[hidden]{display:none}
 .accessibility-marker[aria-pressed=true]{outline:2px solid #2759b0;outline-offset:1px}
 .accessibility-marker:hover{filter:brightness(1.12)}
+.accessibility-card .feature-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.accessibility-card .feature-facts strong{font-size:14px;overflow-wrap:anywhere;white-space:pre-line}
+@media(min-width:951px){
+  .accessibility-card{max-height:calc(100% - 127px);overflow-y:auto;overscroll-behavior-y:contain}
+}
 .building-region-label{font-size:12px;font-weight:600;color:var(--text-muted);margin:6px 0}
 @media(min-width:951px), (min-width:651px) and (min-height:501px){
   .main-workspace:not(.planning-workspace):has(.college-regions){min-height:700px}
