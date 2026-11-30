@@ -48,10 +48,24 @@ function normalize(value: string) {
 }
 
 function affirmativeClauses(text: string) {
-  return text.normalize("NFKC")
-    .split(/(?:\b(?:instead\s+of|rather\s+than|not)\b|除了|不要)[\s\S]*?(?=[,;!?。\r\n]|\.(?=\s+(?:please\s+)?print\b)|\bbut\b|而是|而要|以外|之外|$)/i)
-    .map(normalize)
-    .filter(Boolean);
+  const prompt = text.normalize("NFKC");
+  const clauses: string[] = [];
+  let start = 0;
+  let excludedFrom: number | undefined;
+  const markers = /(\b(?:instead\s+of|rather\s+than|(?:do\s+)?not(?!\s+only\b))\b|除了|不要)|(\bbut\b|而是|而要|但是?|以外|之外)|\b(?:print|make|model)\b|打印|列印/gi;
+  for (const match of prompt.matchAll(markers)) {
+    const [marker, exclusion, contrast] = match;
+    const end = match.index + marker.length;
+    if (exclusion) {
+      if (excludedFrom === undefined) clauses.push(prompt.slice(start, match.index));
+      excludedFrom = end;
+    } else if (excludedFrom !== undefined && (contrast || prompt.slice(excludedFrom, match.index).trim())) {
+      start = end;
+      excludedFrom = undefined;
+    }
+  }
+  if (excludedFrom === undefined) clauses.push(prompt.slice(start));
+  return clauses.map(normalize).filter(Boolean);
 }
 
 function matchLength(clauses: string[], names: string[]) {

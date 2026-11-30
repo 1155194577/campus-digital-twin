@@ -135,6 +135,22 @@ test("negated neighbourhood wording leaves the ordinary building bounds unchange
   }
 });
 
+test("negation covers a building name containing a comma and a college alias", () => {
+  assert.equal(resolveRequest("Do not print North Block, Lee Woo Sing College", cuhk), null);
+});
+
+test("a positive print command ends a preceding exclusion without punctuation", () => {
+  const area = resolveRequest("Print the area around University Library", cuhk);
+  assert.equal(area?.summary, "area within 150 m of the building");
+  assert.deepEqual(resolveRequest("Instead of Shaw College print the area around University Library", cuhk), area);
+});
+
+test("not only but also is affirmative and keeps the neighbourhood modifier", () => {
+  const area = resolveRequest("Print the area around University Library", cuhk);
+  assert.equal(area?.summary, "area within 150 m of the building");
+  assert.deepEqual(resolveRequest("Print not only University Library but also the surrounding area", cuhk), area);
+});
+
 test("short English names and punctuated college spellings select the full college", () => {
   for (const [prompt, canonical] of [
     ["Print New Asia", "New Asia College"],
