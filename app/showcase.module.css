@@ -25,6 +25,10 @@
 .wordmark img { display: block; flex: none; }
 .nav { display: flex; gap: clamp(18px, 3vw, 38px); font-size: 14px; font-weight: 650; }
 .nav a:hover, .textLink:hover { text-decoration: underline; }
+.headerActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.langSwitch { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding-inline: 13px; border: 1px solid #aeb8a9; border-radius: 6px; background: transparent; color: inherit; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.langSwitch:hover { background: #ecede2; }
+.langSwitch svg { color: var(--moss); }
 .headerLink, .primaryLink, .textLink { display: inline-flex; align-items: center; gap: 9px; font-weight: 700; }
 .headerLink, .primaryLink { min-height: 44px; padding-inline: 15px; border-radius: 6px; font-size: 14px; white-space: nowrap; }
 .headerLink { border: 1px solid #aeb8a9; }
@@ -96,16 +100,38 @@
 .social { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; color: var(--muted); font-size: 12px; }
 .socialButton:disabled { min-height: 40px; padding: 0 10px; border: 1px solid #aeb8a9; border-radius: 6px; opacity: 1; background: transparent; cursor: default; font-size: 13px; font-weight: 700; }
 
+.demoModal { width: min(600px, 100% - 40px); max-height: min(100dvh - 40px, 720px); overflow: auto; overscroll-behavior: contain; padding: 28px; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: #fcfbf6; box-shadow: 0 24px 60px -24px #17251ea0; }
+.demoModal::backdrop { background: #17251e8c; }
+.demoClose { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
+.demoClose:hover { background: #ecede2; }
+.demoModal h3 { margin: 0 0 6px; }
+.demoIntro { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+.demoForm { display: grid; gap: 14px; }
+.demoForm label, .demoModal > div > label { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
+.demoGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.demoForm input, .demoForm select, .demoForm textarea { width: 100%; padding: 9px 11px; border: 1px solid #aeb8a9; border-radius: 6px; background: white; color: var(--ink); font: inherit; font-weight: 400; }
+.demoForm textarea { resize: vertical; }
+.demoForm input:focus-visible, .demoForm select:focus-visible, .demoForm textarea:focus-visible { outline: 2px solid var(--moss); outline-offset: 1px; }
+.demoError { margin: 0; color: #a03a2a; font-size: 13px; font-weight: 700; }
+.demoActions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 4px; }
+.demoSummary { display: grid; gap: 6px; margin: 14px 0 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: white; font-size: 14px; overflow-wrap: anywhere; }
+.demoReset { justify-self: start; margin-top: 12px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+
+@media (max-width: 700px) {
+  .demoGrid { grid-template-columns: 1fr; }
+  .demoModal { padding: 20px; }
+}
+
 @media (max-width: 880px) {
   .container { width: min(100% - 48px, 1216px); }
   .capability, .goal, .projectCopy { padding: 17px; }
+  .headerInner { min-height: 0; flex-wrap: wrap; gap: 4px 12px; padding: 12px 0 7px; }
+  .nav { order: 1; width: 100%; gap: 8px 21px; flex-wrap: wrap; }
+  .nav a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
 @media (max-width: 700px) {
   .container { width: calc(100% - 36px); }
-  .headerInner { min-height: 0; flex-wrap: wrap; gap: 4px 12px; padding: 12px 0 7px; }
-  .nav { order: 1; width: 100%; gap: 8px 21px; flex-wrap: wrap; }
-  .nav a { display: inline-flex; align-items: center; min-height: 44px; }
   .hero, .sectionHeading { grid-template-columns: 1fr; }
   .hero { gap: 27px; padding-block: 44px; }
   .hero h1 { font-size: clamp(46px, 11vw, 75px); }

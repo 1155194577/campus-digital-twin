@@ -1,0 +1,157 @@
+{
+  "nav": {
+    "label": "主導覽",
+    "capabilities": "專業能力",
+    "work": "精選作品",
+    "sustainability": "可持續發展"
+  },
+  "header": {
+    "skipLink": "跳至內容",
+    "home": "meshPotato 主頁",
+    "getInTouch": "聯絡我們"
+  },
+  "hero": {
+    "kicker": "3D 工程與空間科技",
+    "title": "由數據到",
+    "titleEmphasis": "製造。",
+    "lead": "我們製作 3D 模型、可打印部件與數碼孿生，並研究更善用資源的設計與材料。",
+    "exploreWork": "探索我們的作品",
+    "commitment": "我們的承諾",
+    "artCaption": "數碼孿生 / 觸覺地圖",
+    "artFigure": "圖 01",
+    "artImageAlt": "香港科學園海旁建築與開放空間的 3D 渲染",
+    "tactileAlt": "香港科學園浮雕 STL 渲染",
+    "tactileLabel": "觸覺 STL",
+    "artFooter": "香港科學園"
+  },
+  "capabilities": {
+    "kicker": "01 / 專業能力",
+    "title": "我們做甚麼",
+    "intro": "我們的工作橫跨工程的數碼與實體兩端：建構幾何、製作部件，並把空間數據轉化為人人可用的工具。我們亦擁有自行策展的向量資料庫。",
+    "items": [
+      {
+        "title": "3D 設計與製造",
+        "description": "從相片與掃描重建幾何形狀，並準備好進行 3D 打印。",
+        "specialties": ["3D 建模", "3D 打印"]
+      },
+      {
+        "title": "工程研發",
+        "description": "按負載與約束優化部件，並研究更節約資源的材料。",
+        "specialties": ["拓撲優化", "可持續材料研發"]
+      },
+      {
+        "title": "地理空間系統",
+        "description": "把地理數據轉化為互動數碼孿生與實體地圖。",
+        "specialties": ["GIS 數據", "數碼孿生"]
+      }
+    ]
+  },
+  "work": {
+    "kicker": "02 / 精選作品",
+    "title": "科技實踐",
+    "intro": "看看我們如何把圖像、掃描或地圖，變成可以檢視、探索或打印的成果。",
+    "processCaption": "流程概覽",
+    "processTitle": "相片或掃描至 STL",
+    "processSteps": ["擷取形狀", "修復並縮放網格", "匯出可打印模型"],
+    "items": [
+      {
+        "category": "3D 建模 · 製造",
+        "title": "由掃描到可打印模型",
+        "description": [
+          { "text": "我們的 " },
+          { "link": { "label": "iOS LiDAR 掃描器", "href": "https://github.com/1155194577/lidar-scanner-ios" } },
+          { "text": " 以 3D 擷取房間與物件，並將掃描匯出為 STL。打印工作流程把相片或掃描轉換成已縮放、已修復的 STL，供 3D 打印使用。" }
+        ],
+        "action": "查看打印工作流程"
+      },
+      {
+        "category": "GIS · 數碼孿生",
+        "title": "Campus Atlas",
+        "description": [
+          { "text": "在互動 3D 地理快照中探索香港科學園與香港中文大學的建築與地圖圖層。" }
+        ],
+        "imageLabel": "中大數碼孿生渲染",
+        "action": "開啟 Campus Atlas"
+      },
+      {
+        "category": "GIS · 3D 打印",
+        "title": "香港觸覺地圖",
+        "description": [
+          { "text": "把已製圖的街道、建築與開放空間轉化為可以觸摸探索的浮雕模型。" }
+        ],
+        "imageLabel": "觸覺 STL 渲染",
+        "action": "查看觸覺地圖工具"
+      }
+    ]
+  },
+  "sustainability": {
+    "kicker": "03 / 可持續發展",
+    "title": "以工程實踐可持續發展",
+    "intro": "我們以聯合國可持續發展目標指引工作，邁向負責任的創新、共融的地方，以及更善用資源的製造。",
+    "introLink": { "label": "聯合國可持續發展目標", "href": "https://www.un.org/sustainabledevelopment" },
+    "goalAlt": "目標",
+    "items": [
+      {
+        "number": 9,
+        "title": "產業、創新及基礎建設",
+        "description": "研究更佳的建模、優化與製造部件方法。"
+      },
+      {
+        "number": 11,
+        "title": "可持續城市及社區",
+        "description": "探索更共融的方式去理解地方，包括觸覺地圖。"
+      },
+      {
+        "number": 12,
+        "title": "負責任消費與生產",
+        "description": "研究材料選擇與設計，更有效率地運用資源。"
+      }
+    ],
+    "note": "本出版物內容未經聯合國批准，不代表聯合國或其官員或會員國的觀點。",
+    "noteLink": { "label": "聯合國標誌使用指引 (PDF)", "href": "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf" }
+  },
+  "demo": {
+    "book": "預約示範",
+    "title": "安排會面",
+    "intro": "請告訴我們你想了解的內容，並選擇合適的香港時間時段。",
+    "close": "關閉對話框",
+    "name": "姓名",
+    "email": "電郵",
+    "organization": "機構（選填）",
+    "topic": "主題",
+    "date": "首選日期",
+    "time": "首選時間（香港時間）",
+    "selectTime": "選擇時間",
+    "notes": "備註（選填）",
+    "request": "提交示範預約申請",
+    "topics": {
+      "fabrication": "3D 設計與製造",
+      "engineering": "工程研發",
+      "geospatial": "地理空間系統／數碼孿生",
+      "campusAtlas": "Campus Atlas 導覽",
+      "tactileMaps": "觸覺地圖",
+      "other": "其他"
+    },
+    "errors": {
+      "required": "請填寫姓名、電郵、首選日期及時間。",
+      "invalidEmail": "請輸入有效的電郵地址。",
+      "futureSlot": "請選擇尚未開始的香港時間時段。"
+    },
+    "confirmation": {
+      "kicker": "預約申請已備妥",
+      "title": "尚待確認",
+      "timeZone": "香港時間",
+      "intro": "請將時段加入行事曆，然後聯絡我們確認會面。",
+      "calendar": "加入行事曆（.ics）",
+      "reset": "預約其他時段"
+    }
+  },
+  "footer": {
+    "social": "社交媒體",
+    "socialNote": "連結即將推出"
+  },
+  "langSwitch": {
+    "to": "EN",
+    "aria": "切換語言至英文"
+  }
+}

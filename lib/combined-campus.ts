@@ -1,4 +1,4 @@
-import type { Campus, Point } from "./types";
+import type { Campus, Feature, Point } from "./types";
 
 export const combinedCampusId = "combined";
 export const combinedSourceIds = ["hkstp", "cuhk"] as const;
@@ -7,6 +7,7 @@ export const combinedBounds = [114.198, 22.410, 114.216, 22.431] as const;
 
 const metresPerDegree = 111320;
 const round = (value: number) => Math.round(value * 100) / 100;
+const hasName = (feature: Feature) => Boolean(feature.name.trim() || feature.localName?.trim());
 const [west, south, east, north] = combinedBounds;
 const combinedLat = (south + north) / 2, combinedLon = (west + east) / 2;
 
@@ -26,8 +27,7 @@ const sameLine = (a: Point[], b: Point[]) =>
 export function combineCampuses(sources: readonly Campus[]): Campus {
   const lat = combinedLat, lon = combinedLon;
   const factor = metresPerDegree * Math.cos(lat * Math.PI / 180);
-  const seen = new Set<string>();
-  const features: Campus["features"] = [];
+  const features = new Map<string, Feature>();
   const coastline: Point[][] = [];
   const walkDetails: NonNullable<Campus["walkDetails"]> = {};
   for (const source of sources) {
@@ -36,9 +36,9 @@ export function combineCampuses(sources: readonly Campus[]): Campus {
     const dx = (sourceLon - lon) * factor, dy = (lat - sourceLat) * metresPerDegree;
     const move = ([x, y]: Point): Point => [round(x * scale + dx), round(y + dy)];
     for (const feature of source.features) {
-      if (seen.has(feature.id)) continue;
-      seen.add(feature.id);
-      features.push({ ...feature, points: feature.points.map(move) });
+      const previous = features.get(feature.id);
+      if (previous && (hasName(previous) || !hasName(feature))) continue;
+      features.set(feature.id, { ...feature, points: feature.points.map(move) });
     }
     for (const line of source.coastline ?? []) {
       const moved = line.map(move);
@@ -55,7 +55,7 @@ export function combineCampuses(sources: readonly Campus[]): Campus {
     depth: Math.round((north - south) * metresPerDegree),
     fetchedAt: sources.map(source => source.fetchedAt).sort()[0],
     coastline,
-    features,
+    features: [...features.values()],
     walkDetails,
   };
 }
