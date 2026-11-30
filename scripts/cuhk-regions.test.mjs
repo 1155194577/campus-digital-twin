@@ -31,3 +31,7 @@ test("unnamed buildings are assigned by footprint location only within college a
   assert.equal(cuhkBuildingRegion(unnamed), "chung-chi");
   assert.equal(cuhkBuildingRegion(byId("way/519120430")), "non-college"); // University Station
 });
+
+test("the University Station footprint has its supplemented name", () => {
+  assert.equal(byId("way/519120430").name, "University Station");
+});

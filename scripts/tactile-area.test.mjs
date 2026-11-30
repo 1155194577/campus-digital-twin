@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { railwayEntranceSource, universityExits, universityStation } from "../lib/campus-places.ts";
-import { formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "../lib/tactile-area.ts";
+import { campusAttributions, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "../lib/tactile-area.ts";
 import { parseEndpoint } from "../lib/walking-route.ts";
 
 const center = [22.42, 114.21];
@@ -111,4 +111,22 @@ test("credits the Lands Department dataset and terms only when exporting a stati
 
   const osmOnly = tactileGeoJson(campus, area, [station, null], null);
   assert.equal(osmOnly.attribution, "© OpenStreetMap contributors (ODbL)");
+});
+
+test("credits supplemental CUHK building names in campus and tactile exports", () => {
+  const osm = "© OpenStreetMap contributors (ODbL)";
+  const building = feature("University Station", "building", [[0, 0], [10, 0], [10, 10], [0, 0]]);
+  const area = tactileArea(center, route.points);
+  for (const id of ["cuhk", "combined"]) {
+    const credits = campusAttributions(id);
+    assert.equal(credits[0], osm);
+    assert.match(credits[1], /Lands Department "Building" dataset, CSDI Portal/);
+    assert.match(credits[1], /datasetId=landsd_rcd_1637211194312_35158/);
+    assert.match(credits[1], /https:\/\/portal\.csdi\.gov\.hk\/csdi-webpage\/doc\/TNC/);
+    const data = tactileGeoJson({ id, center, features: [building] }, area, [null, null], null);
+    assert.equal(data.attribution, credits.join(" "));
+  }
+  assert.deepEqual(campusAttributions("hkstp"), [osm]);
+  const hkstp = tactileGeoJson({ id: "hkstp", center, features: [building] }, area, [null, null], null);
+  assert.equal(hkstp.attribution, osm);
 });

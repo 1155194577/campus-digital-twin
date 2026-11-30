@@ -7,11 +7,11 @@ a mapped name; the app falls back to a generic "Mapped building" label for
 them. This script queries the Lands Department "Building" dataset on the CSDI
 Portal (dataset landsd_rcd_1637211194312_35158, served as a WFS feature type
 csdi:Building) for the campus bounds and copies the official BuildingNameEN /
-BuildingNameTC values into buildings that are still unnamed. Only buildings
-whose centroid falls inside a named CSDI building polygon are updated; the
-smallest such polygon wins so a tower inside a shared podium polygon takes the
-more specific name. Buildings that the Lands Department also leaves unnamed
-are kept as they are.
+BuildingNameTC values into buildings that are still unnamed. The OSM footprint's
+area centroid is matched against named CSDI building polygons, falling back to
+the stored point if the centroid is unavailable or has no match. The smallest
+matching polygon wins so a tower inside a shared podium polygon takes the more
+specific name. Unmatched buildings are kept as they are.
 
 The dataset is published in EPSG:2326 but the WFS endpoint accepts a WGS 84
 bounding box in latitude, longitude order and returns EPSG:4326 GeoJSON, so no
@@ -19,6 +19,7 @@ coordinate conversion is needed. Names are (c) Government of the Hong Kong
 SAR; see DATA-LICENSE.md.
 """
 import json
+import math
 import sys
 import time
 import urllib.parse
@@ -60,6 +61,14 @@ def ring_area_centroid(ring):
     if abs(area) < 1e-12:
         return 0.0, 0.0, 0.0
     return abs(area), cx / (6 * area), cy / (6 * area)
+
+
+def footprint_centroid(building, center):
+    area, x, z = ring_area_centroid(building.get("points") or [])
+    if not area:
+        return None
+    lat, lon = center
+    return lon + x / (111320 * math.cos(math.radians(lat))), lat - z / 111320
 
 
 def point_in_ring(lon, lat, ring):
@@ -120,7 +129,8 @@ def main():
     path = Path(sys.argv[1] if len(sys.argv) > 1 else "public/data/cuhk.json")
     snapshot = json.loads(path.read_text())
     buildings = [feature for feature in snapshot["features"] if feature.get("kind") == "building"]
-    unnamed = [building for building in buildings if not (building.get("name") or "").strip()]
+    unnamed = [building for building in buildings
+               if not any((building.get(key) or "").strip() for key in ("name", "localName"))]
     print(f"{len(buildings)} buildings, {len(unnamed)} unnamed")
 
     min_lat, min_lon, max_lat, max_lon = csdi_bounding_box(buildings)
@@ -141,7 +151,10 @@ def main():
 
     updated = 0
     for building in unnamed:
-        match = match_name(building["lon"], building["lat"], candidates)
+        centroid = footprint_centroid(building, snapshot["center"])
+        match = match_name(*centroid, candidates) if centroid else None
+        if not match:
+            match = match_name(building["lon"], building["lat"], candidates)
         if not match:
             continue
         building["name"] = match["name"]
@@ -151,7 +164,7 @@ def main():
         print(f"  {building['id']} -> {match['name']}")
 
     remaining = len(unnamed) - updated
-    print(f"renamed {updated} buildings; {remaining} remain unnamed in Lands Department data too")
+    print(f"renamed {updated} buildings; {remaining} had no named CSDI match")
     if updated:
         path.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")))
 
