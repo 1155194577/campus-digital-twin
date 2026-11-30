@@ -4,15 +4,13 @@ Usage: python3 scripts/supplement_cuhk_hostels.py [cuhk.json]
 
 Cross-checking the nine college websites' hostel pages (see
 scripts/scrape_cuhk_hostels.py and public/data/cuhk-hostels.json) against the
-OpenStreetMap snapshot shows three recategorizations and two college features
-that carry hostel information worth surfacing. C.W. Chu College's premises are
-the college's student hostel and Shaw College's Wen Lan Tang 文灝堂 is one of
-its hostels, so both become dormitories. Morningside and Wu Yee Sun map their
-college as one building whose hostel blocks are not separately mapped, so the
-college features carry a locationNote describing their hostels. Mapped hostel
-buildings get a locationNote with the official place count where one is
-published. The script is idempotent: it only writes when a value changes and
-never touches a locationNote it did not add.
+OpenStreetMap snapshot shows one recategorization (C.W. Chu College's premises
+are its student hostel, so it becomes a dormitory) and two college features
+whose unmapped hostel blocks carry a locationNote (Morningside's Tower Block
+and Wu Yee Sun's East/West Blocks). Mapped hostel buildings get a locationNote
+with the official place count where one is published. The script is idempotent:
+it only writes when a value changes and never touches a locationNote it did not
+add.
 """
 import json
 import sys
@@ -20,8 +18,8 @@ from pathlib import Path
 
 ENRICHMENTS = {
     "way/194547399": {"category": "dormitory", "locationNote": "Fully residential college: the college premises are its student hostel (official C.W. Chu College website)."},
-    "way/135904506": {"category": "dormitory", "locationNote": "Shaw College student hostel (official CUHK campus map)."},
-    "way/230185998": {"locationNote": "Fully residential college: two hostels house all 300 undergraduates; the hostel blocks are not separately mapped in OSM (official Housing page)."},
+    "way/193128663": {"locationNote": "Morningside College hostel (one of two hostels sharing 300 places; official Housing and Resident Tutors pages)."},
+    "way/230185998": {"locationNote": "Fully residential college: two hostels (Maurice R. Greenberg Building and Tower Block) share 300 places; Tower Block is not separately mapped in OSM (official Housing and Resident Tutors pages)."},
     "way/194547401": {"locationNote": "The college hostels (East and West Block, 604 places in 302 twin rooms) sit on the college campus but are not separately mapped in OSM (official Hostel Introduction)."},
     "way/135021152": {"locationNote": "Chung Chi College hostel, 99 places (official Hostel Information)."},
     "way/135021155": {"locationNote": "Chung Chi College hostel, 291 places (official Hostel Information)."},
@@ -33,6 +31,15 @@ ENRICHMENTS = {
     "way/135018845": {"locationNote": "Chung Chi College hostel, 111 places (official Hostel Information)."},
     "way/135313705": {"locationNote": "Chung Chi College hostel, 57 places (official Hostel Information)."},
     "way/135018852": {"locationNote": "Chung Chi College hostel, 102 places (official Hostel Information)."},
+    "relation/2325105/135191899": {"locationNote": "United College hostel, 445 places (official Student Hostels page)."},
+    "way/135191897": {"locationNote": "United College hostel, 228 places (official Student Hostels page)."},
+    "way/135193165": {"locationNote": "United College hostel, 342 places (official Student Hostels page)."},
+    "way/135193917": {"locationNote": "United College hostel, 286 places (official Student Hostels page)."},
+    "way/1344748884": {"locationNote": "United College hostel, 250 places (official Student Hostels page)."},
+    "way/135904508": {"locationNote": "Shaw College hostel, 576 places (official Hostel Information page)."},
+    "way/135904006": {"locationNote": "Shaw College hostel (Student Hostel II Low Block); 635 places shared with Yat Sen Hall (official Hostel Information page)."},
+    "way/135904004": {"locationNote": "Shaw College hostel (Student Hostel II High Block); 635 places shared with Student Hostel II Low Block (official Hostel Information page)."},
+    "way/1567530041": {"locationNote": "Shaw College hostel, 300 places (official Hostel Information page)."},
     "way/174133698": {"locationNote": "S.H. Ho College hostel, 300 places (official Location and Facilities page)."},
     "way/174133703": {"locationNote": "S.H. Ho College hostel, 300 places (official Location and Facilities page)."},
     "way/194547402": {"locationNote": "Lee Woo Sing College hostel (South Block); the college provides 632 hostel places in this block and the North Block (official Residential Experience page)."},

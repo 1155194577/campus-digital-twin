@@ -16,6 +16,7 @@ site search and the fetch failure is recorded instead of silently dropped.
 Facts (hostel names, place counts) are factual directory data from the college
 websites; see DATA-LICENSE.md.
 """
+import hashlib
 import json
 import re
 import ssl
@@ -27,9 +28,21 @@ from pathlib import Path
 
 try:
     import certifi
-    CONTEXT = ssl.create_default_context(cafile=certifi.where())
+    CAFILE = certifi.where()
 except Exception:
-    CONTEXT = None
+    CAFILE = None
+
+CONTEXT = ssl.create_default_context(cafile=CAFILE) if CAFILE else ssl.create_default_context()
+
+# www.uc.cuhk.edu.hk serves its leaf cert without its Sectigo DV R36 intermediate;
+# browsers chase the AIA URL. Pin its SHA-256 digest so TLS stays strictly verified.
+INTERMEDIATE_CA_CERTS = (
+    (
+        "http://crt.sectigo.com/SectigoPublicServerAuthenticationCADVR36.crt",
+        "8c54c334b66ba4e426772af4a3f9136c19a1aec729fdb28c535c07a5a4ef22e0",
+    ),
+)
+_AIA_CONTEXT = None
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -66,21 +79,31 @@ COLLEGES = [
     {
         "college": "Morningside College",
         "collegeZh": "晨興書院",
-        "sources": ["https://www.morningside.cuhk.edu.hk/student-life/housing/"],
+        "sources": [
+            "https://www.morningside.cuhk.edu.hk/student-life/housing/",
+            "https://www.morningside.cuhk.edu.hk/about/people/staff",
+        ],
         "verify": [
             "Morningside College has two hostels housing a total of 300 students in double rooms",
+            "Maurice R. Greenberg Building",
+            "Tower Block",
         ],
         "capacity": {"places": 300, "text": "two hostels, 300 students in double rooms (official Housing page)"},
         "hostels": [
             {
-                "name": "Morningside College Student Hostels",
-                "nameZh": "晨興書院學生宿舍",
+                "name": "Maurice R. Greenberg Building",
+                "nameZh": "格林伯格樓",
+                "osmId": "way/193128663",
+                "note": "One of Morningside College's two hostels (resident tutors cover 2/F–4/F; 300 places shared across both hostels).",
+            },
+            {
+                "name": "Tower Block",
+                "nameZh": "晨興書院高座",
                 "osmId": "way/230185998",
-                "places": 300,
-                "note": "The two hostel blocks are not named on the Housing page; the official CUHK campus map labels a Morningside College Student Hostel (High Block). OpenStreetMap maps the college as one building (way/230185998), so the hostel blocks are covered by the college feature rather than mapped separately.",
+                "note": "The second Morningside College hostel (resident tutors cover 2/F–10/F; 300 places shared with Maurice R. Greenberg Building). Not separately mapped in OSM; covered by the Morningside College feature.",
             },
         ],
-        "notes": ["Fully residential college: all undergraduates live on campus."],
+        "notes": ["Fully residential college: all undergraduates live on campus in two hostels sharing 300 places."],
     },
     {
         "college": "New Asia College",
@@ -102,37 +125,62 @@ COLLEGES = [
     {
         "college": "United College",
         "collegeZh": "聯合書院",
-        "sources": ["https://www.uc.cuhk.edu.hk/student-hostels/"],
+        "sources": [
+            "https://www.uc.cuhk.edu.hk/student-hostels/",
+            "https://www.uc.cuhk.edu.hk/student-hostels/adam-schall-residence/",
+            "https://www.uc.cuhk.edu.hk/student-hostels/bethlehem-hall/",
+            "https://www.uc.cuhk.edu.hk/student-hostels/chan-chun-ha-hostel/",
+            "https://www.uc.cuhk.edu.hk/student-hostels/hang-seng-hall/",
+            "https://www.uc.cuhk.edu.hk/student-hostels/choi-kai-yau-residence/",
+        ],
         "verify": [
             "There are five student hostels in United College",
             "a total of 1,551 hostel places",
             "Adam Schall Residence", "Bethlehem Hall", "Chan Chun Ha Hostel",
             "Hang Seng Hall", "Choi Kai Yau Residence",
+            "445 hostel places", "228 hostel places", "342 hostel places",
+            "286 hostel places", "250 student hostel places",
         ],
-        "capacity": {"places": 1551, "text": "five hostels, 1,551 places (official Student Hostels page)"},
+        "capacity": {"places": 1551, "text": "five hostels, 1,551 places (official Student Hostels pages)"},
         "hostels": [
-            {"name": "Adam Schall Residence", "nameZh": "湯若望宿舍", "osmId": "relation/2325105/135191899"},
-            {"name": "Bethlehem Hall", "nameZh": "伯利衡宿舍", "osmId": "way/135191897"},
-            {"name": "Chan Chun Ha Hostel", "nameZh": "陳震夏宿舍", "osmId": "way/135193165"},
-            {"name": "Hang Seng Hall", "nameZh": "恒生樓", "osmId": "way/135193917"},
-            {"name": "Choi Kai Yau Residence", "nameZh": "蔡繼有宿舍", "osmId": "way/1344748884"},
+            {"name": "Adam Schall Residence", "nameZh": "湯若望宿舍", "osmId": "relation/2325105/135191899", "places": 445},
+            {"name": "Bethlehem Hall", "nameZh": "伯利衡宿舍", "osmId": "way/135191897", "places": 228},
+            {"name": "Chan Chun Ha Hostel", "nameZh": "陳震夏宿舍", "osmId": "way/135193165", "places": 342},
+            {"name": "Hang Seng Hall", "nameZh": "恒生樓", "osmId": "way/135193917", "places": 286},
+            {"name": "Choi Kai Yau Residence", "nameZh": "蔡繼有宿舍", "osmId": "way/1344748884", "places": 250},
         ],
     },
     {
         "college": "Shaw College",
         "collegeZh": "逸夫書院",
-        "sources": ["https://www.shaw.cuhk.edu.hk/en/content/wardens-and-resident-tutors"],
-        "verify": ["Kuo Mou Hall", "Student Hostel II", "Mona Shaw Hall"],
-        "capacity": None,
+        "sources": [
+            "https://www.shaw.cuhk.edu.hk/node/427",
+            "https://www.shaw.cuhk.edu.hk/en/content/buildings_facilities",
+        ],
+        "verify": [
+            "Kuo Mou Hall", "Student Hostel II", "Mona Shaw Hall", "Yat Sen Hall",
+            "1,511 hostel places", "576 hostel places", "635 hostel places", "300 hostel places",
+        ],
+        "capacity": {"places": 1511, "text": "three hostels, 1,511 hostel places (official Hostel Information page)"},
         "hostels": [
-            {"name": "Kuo Mou Hall", "nameZh": "國楙樓", "osmId": "way/135904508"},
-            {"name": "Student Hostel II (Low Block)", "nameZh": "第二學生宿舍（低座）", "osmId": "way/135904006"},
-            {"name": "Mona Shaw Hall", "nameZh": "逸華樓", "osmId": "way/1567530041"},
-            {"name": "Yat Sen Hall", "nameZh": "逸仙樓", "osmId": "way/135904004"},
-            {"name": "Wen Lan Tang", "nameZh": "文瀾堂", "osmId": "way/135904506"},
+            {"name": "Kuo Mou Hall", "nameZh": "國楙樓", "osmId": "way/135904508", "places": 576},
+            {
+                "name": "Student Hostel II (Low Block)",
+                "nameZh": "第二學生宿舍（低座）",
+                "osmId": "way/135904006",
+                "note": "635 places shared across Student Hostel II (High Block / Yat Sen Hall and Low Block).",
+            },
+            {
+                "name": "Yat Sen Hall (Student Hostel II High Block)",
+                "nameZh": "逸仙樓",
+                "osmId": "way/135904004",
+                "note": "635 places shared across Student Hostel II (High Block / Yat Sen Hall and Low Block).",
+            },
+            {"name": "Mona Shaw Hall", "nameZh": "逸華樓", "osmId": "way/1567530041", "places": 300},
         ],
         "notes": [
-            "The wardens page names wardens for Kuo Mou Hall, Student Hostel II and Mona Shaw Hall; Yat Sen Hall and Wen Lan Tang sit in the same hostel cluster on the official CUHK campus map. The official campus map also shows Kuo Mou Hall as high and low blocks, mapped as one OpenStreetMap way.",
+            "Student Hostel II comprises the Low Block and Yat Sen Hall (High Block), sharing 635 places. Kuo Mou Hall's high and low blocks are mapped as one OpenStreetMap way.",
+            "The nearby Wen Lan Tang 文瀾堂 (way/135904506) is an academic and college facilities building (classrooms, labs, gallery, activity rooms), not a student hostel.",
         ],
     },
     {
@@ -198,15 +246,39 @@ COLLEGES = [
 ]
 
 
+def _aia_verified_context():
+    global _AIA_CONTEXT
+    if _AIA_CONTEXT is not None:
+        return _AIA_CONTEXT
+    ctx = ssl.create_default_context(cafile=CAFILE) if CAFILE else ssl.create_default_context()
+    for url, expected_sha256 in INTERMEDIATE_CA_CERTS:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            der = response.read()
+        actual_sha256 = hashlib.sha256(der).hexdigest()
+        if actual_sha256 != expected_sha256:
+            raise ssl.SSLError(f"Intermediate CA digest mismatch for {url}: {actual_sha256}")
+        ctx.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(der))
+    _AIA_CONTEXT = ctx
+    return ctx
+
+
 def fetch(url):
     last_error = None
-    attempts = [CONTEXT, None, ssl._create_unverified_context()] if CONTEXT else [None, ssl._create_unverified_context()]
-    for attempt in attempts:
-        for _ in range(RETRIES):
+    contexts = [CONTEXT]
+    for _ in range(RETRIES):
+        for ctx in list(contexts):
             try:
                 request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(request, timeout=60, context=attempt) as response:
+                with urllib.request.urlopen(request, timeout=60, context=ctx) as response:
                     return response.read()
+            except urllib.request.URLError as error:
+                last_error = error
+                reason = getattr(error, "reason", None)
+                if isinstance(reason, ssl.SSLCertVerificationError) and len(contexts) == 1:
+                    contexts.append(_aia_verified_context())
+                    break
+                time.sleep(2)
             except Exception as error:
                 last_error = error
                 time.sleep(2)
@@ -225,7 +297,10 @@ def page_text(url):
                     "&#8217;": "'", "&#39;": "'", "&eacute;": "é", "&quot;": '"'}
     for entity, value in replacements.items():
         text = text.replace(entity, value)
-    return re.sub(r"\s+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        raise RuntimeError("empty page text (possible bot challenge)")
+    return text
 
 
 def main():
