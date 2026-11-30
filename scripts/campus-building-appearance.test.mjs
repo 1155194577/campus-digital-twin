@@ -41,7 +41,8 @@ test("each campus loads bundled, photo-textured building geometry within the sta
   const hkstp = landsdBuildingFiles("hkstp");
   const cuhk = landsdBuildingFiles("cuhk");
   assert.ok(hkstp.length < cuhk.length);
-  assert.deepEqual(landsdBuildingFiles("combined"), cuhk);
+  assert.deepEqual(landsdBuildingFiles("combined"), [...hkstp, ...cuhk]);
+  assert.deepEqual(landsdBuildingFiles("csw"), []);
   for (const path of cuhk) {
     const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
     assert.equal(bytes.toString("ascii", 0, 4), "glTF");

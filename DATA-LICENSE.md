@@ -1,6 +1,6 @@
 # Geographic data license
 
-The derived geographic snapshots in `public/data/hkstp.json` and `public/data/cuhk.json` contain data from OpenStreetMap and are made available under the Open Database License (ODbL) 1.0.
+The derived geographic snapshots in `public/data/hkstp.json`, `public/data/cuhk.json` and `public/data/csw.json` contain data from OpenStreetMap and are made available under the Open Database License (ODbL) 1.0.
 
 **© OpenStreetMap contributors**
 

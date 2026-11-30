@@ -1,6 +1,7 @@
 """Convert OSM API XML snapshots into compact, attributed browser geometry.
 
-Usage: python3 scripts/prepare_campuses.py /path/hkstp.osm /path/cuhk.osm
+Usage: python3 scripts/prepare_campuses.py /path/hkstp.osm /path/cuhk.osm [/path/csw.osm]
+File stems must match a CAMPUSES id (hkstp, cuhk, csw).
 Fetch source XML from https://api.openstreetmap.org/api/0.6/map?bbox=...
 No random geometry or live telemetry is generated.
 """
@@ -13,6 +14,7 @@ import xml.etree.ElementTree as ET
 CAMPUSES = [
     ("hkstp", "Hong Kong Science Park", "Pak Shek Kok · Innovation by the waterfront", (114.205, 22.421, 114.216, 22.431)),
     ("cuhk", "The Chinese University of Hong Kong", "Ma Liu Shui · A campus on the hillside", (114.198, 22.410, 114.21515, 22.42845)),
+    ("csw", "Cheung Sha Wan", "Sham Shui Po · Dense urban Kowloon by the harbour", (114.136, 22.331, 114.158, 22.344)),
 ]
 
 
@@ -133,5 +135,9 @@ def convert(path, spec):
 
 if __name__ == "__main__":
     destination = Path(__file__).resolve().parents[1] / "public" / "data"
-    for path, spec in zip(sys.argv[1:], CAMPUSES):
-        (destination / f"{spec[0]}.json").write_text(json.dumps(convert(path,spec), ensure_ascii=False,separators=(",",":")))
+    specs = {spec[0]: spec for spec in CAMPUSES}
+    for path in sys.argv[1:]:
+        stem = Path(path).stem
+        if stem not in specs:
+            raise SystemExit(f"unknown campus snapshot {path!r}; expected one of {sorted(specs)}")
+        (destination / f"{stem}.json").write_text(json.dumps(convert(path,specs[stem]), ensure_ascii=False,separators=(",",":")))
