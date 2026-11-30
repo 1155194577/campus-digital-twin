@@ -42,6 +42,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - Student hostels for all nine CUHK colleges, audited against each college's official website: mapped hostel buildings carry their official place counts when selected.
 - A [printing agent](/printing-agent) chat preview on the landing page: tell it which part of the CUHK campus to print on the Creality K1C in the University Library; scripted replies for now, with area picking, K1C resizing and printable STL delivery planned.
 - SQL portal: query the loaded campus snapshots with read-only SQLite in the browser, with example queries and CSV download.
+- A [visual impairment heat map](/vi-heat) of all 18 Hong Kong districts: modelled district VI estimates, the location of VI service organisations with their official sources, and district-level accessibility findings.
 
 ## Data provenance and limitations
 
@@ -119,6 +120,10 @@ python3 scripts/prepare_cuhk_timetable.py /path/to/cuhk-course-data
 ```
 
 The source lists dates at section level. The conversion associates dates with meetings by weekday; it cannot distinguish different dates for two meetings of the same section and weekday. If a source entry lists a date range, it is expanded on the listed weekday(s). Verify rooms and dates with CUHK before relying on the timetable.
+
+### Visual impairment heat map
+
+The [VI heat map](/vi-heat) page draws an SVG choropleth of the 18 District Council districts (boundaries from the CSDI 2021 Census district dataset, simplified by `scripts/simplify_hk_districts.py`) with the estimated number of persons with seeing difficulty per district and the location of curated VI service organisations (each with its official source). District figures are **model estimates, not survey data**: no government publishes district-level VI counts. `scripts/prepare_vi_hk.py` applies age-band prevalence from C&SD Special Topics Report No. 63 (persons with seeing difficulty, 2020 estimate) to the 2021 Census district age bands, then rescales within the report's five published broad areas of residence so those published totals are preserved exactly. The published area figures sum to 199,500 against the 199,600 headline (rounding in the publication); the model preserves the area totals. The report is a household survey, so institutional residents are not covered. Organisation markers are placed at district representative points, not geocoded addresses. Mall and infrastructure findings (the HK Society for Rehabilitation's 2024 26-mall survey, the D·PARK tactile-guide-path case, the Blind Union x Mapxus CityGeni app) are point-in-time studies with source links, not a district accessibility score. Retina Hong Kong is excluded because its website could not be verified during data collection.
 
 ### SQL portal
 
