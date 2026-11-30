@@ -28,7 +28,7 @@ The aerial ground images (`public/data/*-aerial.webp`) are cropped and resampled
 
 ## Bus stops
 
-The bus stop and interchange snapshots (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) are extracted from the same OpenStreetMap areas as the campus snapshots with `scripts/scrape_bus_stops.py`, so they carry the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
+The CUHK bus stop and interchange snapshot (`public/data/cuhk-bus.json`) is extracted from the same OpenStreetMap area as the campus snapshot with `scripts/scrape_bus_stops.py`, so it carries the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
 
 ## MTR station indoor map
 

@@ -293,7 +293,11 @@ export default function CampusApp() {
   const printMode=comparePrint&&tab==="explore"&&printAvailable;
   const showPrint=printMode&&campus&&!loading;
   const showRegions=isCuhk&&tab==="explore"&&!printMode&&!modelFiles.length;
-  const busStops=showBus&&bus?.length&&!planning&&!printMode&&!modelFiles.length?bus:undefined;
+  const busStops=showBus&&bus?.length&&tab==="explore"&&!planning&&!printMode&&!modelFiles.length?bus:undefined;
+  const toggleBusStops=(checked:boolean)=>{
+    setShowBus(checked);
+    if(!checked)setSelectedStop(null);
+  };
   const highlightRegion=(region:CuhkRegion|null)=>{
     setHighlightedRegion(current=>current===region?null:region);
     setLayers(previous=>({...previous,building:true}));
@@ -323,7 +327,7 @@ export default function CampusApp() {
           <div className="directory-tabs"><button className={tab==="explore"?"selected":""} aria-pressed={tab==="explore"} onClick={()=>{setTab("explore");setModelFiles([]);}}>Explore campus</button><button className={tab==="models"?"selected":""} aria-pressed={tab==="models"} onClick={()=>setTab("models")}>My models</button></div>
           {tab==="explore"?<>
             <div className="layer-heading"><h2>Map layers</h2><SlidersHorizontal size={15}/></div>
-            <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>setShowBus(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}</div>
+            <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>toggleBusStops(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}</div>
             <div className="directory-rule"/>
             <div className="layer-heading"><h2>{isCuhk?"Places directory":"Building directory"}</h2><span className="count">{places.length}</span></div>
             <div className="search-field"><Search size={15}/><input ref={search} value={query} onChange={e=>setQuery(e.target.value)} placeholder={`${searchLabel}…`} aria-label={searchLabel}/>{query&&<button onClick={()=>{setQuery("");search.current?.focus();}} aria-label="Clear search"><X size={13}/></button>}</div>
@@ -413,7 +417,7 @@ export default function CampusApp() {
                 <a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
               </>}
             </article>}
-            {selectedStop&&!planning&&!modelFiles.length&&<article className="feature-card bus-card">
+            {selectedStop&&busStops&&<article className="feature-card bus-card">
               <div className="feature-card-top"><span><BusFront size={15}/>BUS · {selectedStop.kind==="station"?"INTERCHANGE":"STOP"}</span><button className="icon-button" aria-label="Close bus stop details" onClick={()=>selectStop(null)}><X size={16}/></button></div>
               <h3>{stopLabel(selectedStop)}</h3>
               {selectedStop.localName&&selectedStop.localName!==selectedStop.name&&<p className="local-name">{selectedStop.localName}</p>}
