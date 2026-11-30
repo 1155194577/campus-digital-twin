@@ -1,7 +1,7 @@
 export type Point = [number, number];
 export type Feature = {
   id: string; kind: "building" | "road" | "park" | "water";
-  name: string; localName?: string; points: Point[]; height: number;
+  name: string; localName?: string; nameSource?: "landsd"; points: Point[]; height: number;
   heightEstimated: boolean; levels?: string; category: string; area?: number;
   lat: number; lon: number;
   walkNodes?: string[];

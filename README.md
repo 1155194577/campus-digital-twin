@@ -43,12 +43,18 @@ No API keys, database, backend service or pre-commit hooks are required.
 
 The compact snapshots in `public/data` were retrieved from the OpenStreetMap map API. They are a geographic snapshot, **not live sensor data**. Attribution: **© OpenStreetMap contributors**, available under the [Open Database License (ODbL)](https://www.openstreetmap.org/copyright). These derived geographic databases remain subject to ODbL; see [DATA-LICENSE.md](DATA-LICENSE.md).
 
+Buildings without a mapped OSM name in `public/data/cuhk.json` carry names from the Lands Department "Building" open-data dataset, matched by footprint with `scripts/supplement_cuhk_names.py`; see [DATA-LICENSE.md](DATA-LICENSE.md).
+
+`public/data/cuhk-indoor.json` is a snapshot of the CUHK Library indoor floor plans (per-floor rooms, gates and places for ten CUHK indoor venues), scraped by `scripts/scrape_cuhk_indoor.py` from the Mapxus-powered library viewer. Indoor geometry and labels are © Mapxus / The Chinese University of Hong Kong; see [DATA-LICENSE.md](DATA-LICENSE.md).
+
 | Snapshot | WGS84 bounds (west, south, east, north) |
 | --- | --- |
 | HKSTP | 114.205, 22.421, 114.216, 22.431 |
 | CUHK | 114.198, 22.410, 114.21515, 22.42845 |
 
 The bounds include surrounding buildings. The snapshot has no terrain or slope model. Building heights use mapped height values, or levels × 3.5 m, or a 14 m default; inferred values are labeled. Complex stitched multipolygon outer rings and polygon holes are not reconstructed. The walking planner uses OSM ways that are plausibly walkable and shares a graph junction only where the ways share an OSM node. It does not verify endpoint connections, crossings, current access, or accessibility. This is not a survey-grade, structural or navigation system.
+
+Accessibility devices mapped around CUHK (lifts, escalators, accessible toilets and entrances, tactile crossings and kerbs) are shown on the map from `public/data/cuhk-accessibility.json`, extracted from the same OSM snapshot by `scripts/scrape_cuhk_accessibility.py`. Like everything else here they are mapper-contributed data, not surveyed accessibility information; verify on site before relying on them.
 
 The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) is a static snapshot from the Lands Department 3D Indoor MTR Station Map, retrieved by `scripts/scrape_mtr_indoor.py`. Map from Lands Department, © Government of the Hong Kong SAR, subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC); see [DATA-LICENSE.md](DATA-LICENSE.md).
 
