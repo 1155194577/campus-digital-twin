@@ -24,11 +24,11 @@ function toWgs84(center: Point, [x, z]: Point): Point {
 
 export function campusGeoJson(campus: Campus) {
   const features = campus.features.map((feature): GeoFeature => {
-    const { name, nameSource, kind, height, heightEstimated, syntheticFootprint, locationNote } = feature;
+    const { name, nameSource, kind, category, height, heightEstimated, syntheticFootprint, locationNote } = feature;
     const coordinates = feature.points.map(point => toWgs84(campus.center, point));
     return {
       type: "Feature", id: feature.id,
-      properties: { name, nameSource, kind, height, heightEstimated, syntheticFootprint, locationNote },
+      properties: { name, nameSource, kind, category, height, heightEstimated, syntheticFootprint, locationNote },
       geometry: kind === "road" ? { type: "LineString", coordinates } : { type: "Polygon", coordinates: [coordinates] },
     };
   });

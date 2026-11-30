@@ -12,7 +12,8 @@ const references = {
 export const hasPrintReference = (campusId: string) => campusId in references;
 const pointsAttr = (points: Point[]) => points.map(point => point.join(",")).join(" ");
 const fills = { building: "#70838b", park: "#c5d7b5", water: "#a1cbd5" };
-const drawOrder = ["park", "water", "road", "building"] as const;
+const drawOrder = ["park", "water", "plaza", "road", "building"] as const;
+const printLayer = (feature: Feature) => feature.kind === "building" && feature.category === "plaza" ? "plaza" : feature.kind;
 
 export default function PrintComparison({ campus, layers, selected }: {
   campus: Campus; layers: Layers; selected: Feature | null;
@@ -30,6 +31,10 @@ export default function PrintComparison({ campus, layers, selected }: {
   const intersectsPrint = (points: Point[]) =>
     points.some(([px]) => px >= x) && points.some(([px]) => px <= x + width)
     && points.some(([, py]) => py >= y) && points.some(([, py]) => py <= y + height);
+  const highlight = selected && layers.building && intersectsPrint(selected.points)
+    ? <polygon points={pointsAttr(selected.points)} fill="#286ace" stroke="#174b91" strokeWidth={3}/>
+    : null;
+  const plazaSelected = selected && printLayer(selected) === "plaza";
 
   return <section className="print-comparison" aria-labelledby="print-heading">
     <header className="print-header">
@@ -43,17 +48,18 @@ export default function PrintComparison({ campus, layers, selected }: {
           <defs><clipPath id={clipId}><rect x={x} y={y} width={width} height={height}/></clipPath></defs>
           <g clipPath={`url(#${clipId})`}>
             <rect x={x} y={y} width={width} height={height} fill="#eff0e5"/>
-            {drawOrder.map(kind => layers[kind] && <g key={kind}>
-              {campus.features.filter(feature => feature.kind === kind && intersectsPrint(feature.points)).map(feature =>
+            {drawOrder.map(kind => layers[kind === "plaza" ? "building" : kind] && <g key={kind}>
+              {campus.features.filter(feature => printLayer(feature) === kind && intersectsPrint(feature.points)).map(feature =>
                 feature.kind === "road"
                   ? <polyline key={feature.id} points={pointsAttr(feature.points)} fill="none" stroke={["footway", "path"].includes(feature.category) ? "#a1a393" : "#b0a98e"} strokeWidth={["footway", "path"].includes(feature.category) ? 2 : 5}/>
                   : <polygon key={feature.id} points={pointsAttr(feature.points)} fill={fills[feature.kind]}/>
               )}
+              {kind === "plaza" && plazaSelected && highlight}
             </g>)}
             {layers.water && campus.coastline?.map(points =>
               <polyline key={pointsAttr(points)} points={pointsAttr(points)} fill="none" stroke="#458ea5" strokeWidth={4}/>
             )}
-            {selected && layers.building && intersectsPrint(selected.points) && <polygon points={pointsAttr(selected.points)} fill="#286ace" stroke="#174b91" strokeWidth={3}/>}
+            {!plazaSelected && highlight}
           </g>
         </svg>
       </figure>
