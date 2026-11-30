@@ -19,6 +19,7 @@
     "polygon-clipping": "0.15.7",
     "react": "19.1.4",
     "react-dom": "19.1.4",
+    "sql.js": "1.13.0",
     "three": "0.180.0"
   },
   "overrides": {
