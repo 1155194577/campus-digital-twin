@@ -6,3 +6,4 @@ out/
 *.tsbuildinfo
 .env*
 !.env.example
+__pycache__/

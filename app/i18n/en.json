@@ -1,0 +1,157 @@
+{
+  "nav": {
+    "label": "Main navigation",
+    "capabilities": "Capabilities",
+    "work": "Selected work",
+    "sustainability": "Sustainability"
+  },
+  "header": {
+    "skipLink": "Skip to content",
+    "home": "meshPotato home",
+    "getInTouch": "Get in touch"
+  },
+  "hero": {
+    "kicker": "3D engineering & spatial technology",
+    "title": "From data to",
+    "titleEmphasis": "fabrication.",
+    "lead": "We build 3D models, print-ready parts and digital twins, and research more resource-efficient designs and materials.",
+    "exploreWork": "Explore our work",
+    "commitment": "Our commitment",
+    "artCaption": "DIGITAL TWIN / TACTILE MAP",
+    "artFigure": "FIG. 01",
+    "artImageAlt": "3D render of buildings and open spaces along the Hong Kong Science Park waterfront",
+    "tactileAlt": "Raised-relief STL render of Hong Kong Science Park",
+    "tactileLabel": "TACTILE STL",
+    "artFooter": "HONG KONG SCIENCE PARK"
+  },
+  "capabilities": {
+    "kicker": "01 / Capabilities",
+    "title": "What we do",
+    "intro": "We work across the digital and physical sides of engineering: modeling geometry, making parts and turning spatial data into tools people can use. We also have a self-curated vector database.",
+    "items": [
+      {
+        "title": "3D design & fabrication",
+        "description": "Reconstruct geometry from photos and scans, then prepare it for 3D printing.",
+        "specialties": ["3D modeling", "3D printing"]
+      },
+      {
+        "title": "Engineering R&D",
+        "description": "Optimize parts for their loads and constraints, and investigate more resource-efficient materials.",
+        "specialties": ["Topology optimization", "Sustainable material development"]
+      },
+      {
+        "title": "Geospatial systems",
+        "description": "Turn geographic data into interactive digital twins and physical maps.",
+        "specialties": ["GIS data", "Digital twins"]
+      }
+    ]
+  },
+  "work": {
+    "kicker": "02 / Selected work",
+    "title": "Technology in practice",
+    "intro": "See how we turn an image, a scan or a map into something you can inspect, explore or print.",
+    "processCaption": "Process overview",
+    "processTitle": "PHOTO OR SCAN TO STL",
+    "processSteps": ["Capture the shape", "Repair and scale the mesh", "Export a print-ready model"],
+    "items": [
+      {
+        "category": "3D modeling · Fabrication",
+        "title": "From scan to print-ready model",
+        "description": [
+          { "text": "Our " },
+          { "link": { "label": "LiDAR Scanner for iOS", "href": "https://github.com/1155194577/lidar-scanner-ios" } },
+          { "text": " captures rooms and objects in 3D and exports scans as STL. The print workflow turns photos or scans into scaled, repaired STLs for 3D printing." }
+        ],
+        "action": "View the print workflow"
+      },
+      {
+        "category": "GIS · Digital twins",
+        "title": "Campus Atlas",
+        "description": [
+          { "text": "Explore buildings and map layers at Hong Kong Science Park and CUHK in an interactive 3D geographic snapshot." }
+        ],
+        "imageLabel": "CUHK digital twin render",
+        "action": "Open Campus Atlas"
+      },
+      {
+        "category": "GIS · 3D printing",
+        "title": "Hong Kong tactile maps",
+        "description": [
+          { "text": "Convert mapped streets, buildings and open spaces into raised-relief models that can be explored by touch." }
+        ],
+        "imageLabel": "Tactile STL render",
+        "action": "View the tactile map tool"
+      }
+    ]
+  },
+  "sustainability": {
+    "kicker": "03 / Sustainability",
+    "title": "Engineering for sustainable development",
+    "intro": "We use the United Nations’ Sustainable Development Goals to guide our work toward responsible innovation, inclusive places and more resource-efficient fabrication.",
+    "introLink": { "label": "United Nations’ Sustainable Development Goals", "href": "https://www.un.org/sustainabledevelopment" },
+    "goalAlt": "Goal",
+    "items": [
+      {
+        "number": 9,
+        "title": "Industry, Innovation and Infrastructure",
+        "description": "Research better ways to model, optimize and fabricate parts."
+      },
+      {
+        "number": 11,
+        "title": "Sustainable Cities and Communities",
+        "description": "Explore more inclusive ways to understand places, including tactile maps."
+      },
+      {
+        "number": 12,
+        "title": "Responsible Consumption and Production",
+        "description": "Investigate material choices and designs that use resources more efficiently."
+      }
+    ],
+    "note": "The content of this publication has not been approved by the United Nations and does not reflect the views of the United Nations or its officials or Member States.",
+    "noteLink": { "label": "UN icon usage guidelines (PDF)", "href": "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf" }
+  },
+  "demo": {
+    "book": "Book a demo",
+    "title": "Schedule a meeting",
+    "intro": "Tell us what you would like to see and pick a slot in Hong Kong time (HKT).",
+    "close": "Close dialog",
+    "name": "Name",
+    "email": "Email",
+    "organization": "Organisation (optional)",
+    "topic": "Topic",
+    "date": "Preferred date",
+    "time": "Preferred time (HKT)",
+    "selectTime": "Select a time",
+    "notes": "Notes (optional)",
+    "request": "Request demo",
+    "topics": {
+      "fabrication": "3D design & fabrication",
+      "engineering": "Engineering R&D",
+      "geospatial": "Geospatial systems / digital twins",
+      "campusAtlas": "Campus Atlas walkthrough",
+      "tactileMaps": "Tactile maps",
+      "other": "Something else"
+    },
+    "errors": {
+      "required": "Please fill in your name, email, preferred date and time.",
+      "invalidEmail": "Please enter a valid email address.",
+      "futureSlot": "Please select a future date and time in Hong Kong."
+    },
+    "confirmation": {
+      "kicker": "Request ready",
+      "title": "Almost booked",
+      "timeZone": "Hong Kong time",
+      "intro": "Add the slot to your calendar, then reach out so we can confirm the meeting.",
+      "calendar": "Add to calendar (.ics)",
+      "reset": "Book another slot"
+    }
+  },
+  "footer": {
+    "social": "Social media",
+    "socialNote": "Link coming soon"
+  },
+  "langSwitch": {
+    "to": "中文",
+    "aria": "Switch language to Chinese"
+  }
+}

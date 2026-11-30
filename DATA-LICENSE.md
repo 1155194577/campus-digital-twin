@@ -26,3 +26,17 @@ The aerial ground images (`public/data/*-aerial.webp`) are cropped and resampled
 - Exit points are from the [iB1000 Digital Topographic Map, RailwayEntrance layer](https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637223748322_25497), transformed from Hong Kong 1980 Grid to WGS 84. Source: CSDI Portal, Lands Department, Government of the Hong Kong SAR. © Government of the Hong Kong SAR and the relevant organisations. These points are separate from the OSM snapshots and available under [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC).
 - Building codes refer to the [official CUHK campus map](https://www.cuhk.edu.hk/english/campus/cuhk-campus-map.html). Exit letters can be checked against the [MTR station map](https://www.mtr.com.hk/archive/en/services/maps/uni.pdf).
 - Accessibility devices in `public/data/cuhk-accessibility.json` (lifts, escalators, accessible toilets and entrances, tactile crossings and kerbs) and the building wheelchair tags are extracted from the same OpenStreetMap snapshots by `scripts/scrape_cuhk_accessibility.py` and carry the ODbL attribution above. They are a snapshot, not surveyed accessibility data; verify on site before relying on them.
+
+## Bus stops
+
+The CUHK and HKSTP bus stop and interchange snapshots (`public/data/cuhk-bus.json`, `public/data/hkstp-bus.json`) are extracted from the same OpenStreetMap areas as the campus snapshots with `scripts/scrape_bus_stops.py`, so they carry the ODbL attribution above. Each stop records its OSM identifier, mapped routes and descriptive tags. Timetables and real-time arrivals are not included.
+
+## MTR station indoor map
+
+The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) comes from the Lands Department [3D Indoor MTR Station Map](https://portal.csdi.gov.hk/csdi-webpage/apidoc/3d-indoor-mtr-station-map) on the CSDI Portal, retrieved with `scripts/scrape_mtr_indoor.py`. Map from Lands Department. © Government of the Hong Kong SAR and the relevant organisations. The source and snapshot are subject to the [CSDI terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC). It is a static snapshot of station levels, units, openings, amenities and occupants, not live data.
+
+## CUHK indoor floor plans
+
+`public/data/cuhk-indoor.json` is a static snapshot of the indoor floor plans published by the [CUHK Library](https://www.lib.cuhk.edu.hk/en/floorplan/), retrieved with `scripts/scrape_cuhk_indoor.py` from the Mapxus-powered floor-plan viewer. It covers the ten CUHK indoor venues available there (University Library — including Lee Quo Wei Law Library — Graduate Law Centre Legal Resources Centre, Elisabeth Luce Moore Library, Ch'ien Mu Library, Wu Chung Library, Architecture Library, Li Ping Medical Library, The Learning Commons, Yasumoto International Academic Park and Pommerenke Student Centre) with per-floor slabs, rooms and fixtures, gates, and labelled places.
+
+Indoor geometry, labels and points of interest are **© Mapxus and The Chinese University of Hong Kong**. The snapshot is included for display within this project only; it is not openly licensed like the OpenStreetMap data above. Consult Mapxus and CUHK before any other use or redistribution.
