@@ -24,8 +24,9 @@ def main():
              for key in ("name", "localName"))
     print_ui = (root / "components/na-college-print.tsx").read_text(encoding="utf-8")
     landing_zh = json.loads((root / "app/i18n/zh.json").read_text(encoding="utf-8"))
-    printing_agent_label = landing_zh["hero"]["printingAgent"]
-    codepoints.update(ord(char) for char in "".join(names) + print_ui + "涼亭" + printing_agent_label if ord(char) > 127)
+    landing_en = json.loads((root / "app/i18n/en.json").read_text(encoding="utf-8"))
+    landing_ui = json.dumps(landing_zh, ensure_ascii=False) + landing_en["langSwitch"]["to"]
+    codepoints.update(ord(char) for char in "".join(names) + print_ui + "涼亭" + landing_ui if ord(char) > 127)
 
     with TTFont(args.font, recalcTimestamp=False) as font:
         if missing := codepoints - font.getBestCmap().keys():
