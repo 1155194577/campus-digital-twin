@@ -174,14 +174,12 @@ def discover_venues(api):
     ]
     venues = {}
     for query in queries:
-        try:
-            result = api.get(query)
-        except HttpError as exc:
-            print(f"  venue search failed ({exc})", file=sys.stderr)
-            continue
+        result = api.get(query)
         for venue in result.get("result", {}).get("venues", []):
             venues[venue["id"]] = venue
         time.sleep(REQUEST_PAUSE_S)
+    if not venues:
+        raise HttpError("Mapxus venue discovery returned no venues")
     return venues
 
 
@@ -317,7 +315,7 @@ LAYER_KIND = {
 
 
 def _tile_ring_area(ring):
-    area = 0
+    area = 0.0
     for i in range(len(ring) - 1):
         x0, y0 = ring[i]
         x1, y1 = ring[i + 1]
@@ -325,7 +323,122 @@ def _tile_ring_area(ring):
     return area
 
 
-def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom):
+def _clip_segment(p0, p1, extent):
+    """Clip a 2D segment to [0, extent] x [0, extent] via Liang-Barsky."""
+    x0, y0 = p0
+    x1, y1 = p1
+    dx, dy = x1 - x0, y1 - y0
+    t0, t1 = 0.0, 1.0
+    for p, q in (
+        (-dx, x0),
+        (dx, extent - x0),
+        (-dy, y0),
+        (dy, extent - y0),
+    ):
+        if p == 0:
+            if q < 0:
+                return None
+        else:
+            r = q / p
+            if p < 0:
+                if r > t1:
+                    return None
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return None
+                if r < t1:
+                    t1 = r
+    a = (x0 + t0 * dx, y0 + t0 * dy)
+    b = (x0 + t1 * dx, y0 + t1 * dy)
+    if a == b:
+        return None
+    return a, b
+
+
+def _clip_line(part, extent):
+    """Clip a polyline to [0, extent] x [0, extent], splitting if it exits and re-enters."""
+    clipped_parts = []
+    current = []
+    for i in range(len(part) - 1):
+        seg = _clip_segment(part[i], part[i + 1], extent)
+        if seg is None:
+            if len(current) >= 2:
+                clipped_parts.append(current)
+            current = []
+            continue
+        a, b = seg
+        if not current:
+            current = [a, b]
+        elif current[-1] == a:
+            if b != current[-1]:
+                current.append(b)
+        else:
+            if len(current) >= 2:
+                clipped_parts.append(current)
+            current = [a, b]
+    if len(current) >= 2:
+        clipped_parts.append(current)
+    return clipped_parts
+
+
+def _clip_ring_edge(pts, inside, intersect):
+    if not pts:
+        return []
+    out = []
+    prev = pts[-1]
+    prev_in = inside(prev)
+    for cur in pts:
+        cur_in = inside(cur)
+        if cur_in:
+            if not prev_in:
+                out.append(intersect(prev, cur))
+            out.append(cur)
+        elif prev_in:
+            out.append(intersect(prev, cur))
+        prev, prev_in = cur, cur_in
+    return out
+
+
+def _clip_ring(ring, extent):
+    """Clip a closed ring to [0, extent] x [0, extent] via Sutherland-Hodgman."""
+    pts = ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else list(ring)
+    if len(pts) < 3:
+        return None
+
+    def x_int(bound):
+        def _f(a, b):
+            t = (bound - a[0]) / (b[0] - a[0])
+            return (bound, a[1] + t * (b[1] - a[1]))
+        return _f
+
+    def y_int(bound):
+        def _f(a, b):
+            t = (bound - a[1]) / (b[1] - a[1])
+            return (a[0] + t * (b[0] - a[0]), bound)
+        return _f
+
+    pts = _clip_ring_edge(pts, lambda p: p[0] >= 0, x_int(0.0))
+    pts = _clip_ring_edge(pts, lambda p: p[0] <= extent, x_int(float(extent)))
+    pts = _clip_ring_edge(pts, lambda p: p[1] >= 0, y_int(0.0))
+    pts = _clip_ring_edge(pts, lambda p: p[1] <= extent, y_int(float(extent)))
+
+    dedup = []
+    for p in pts:
+        if not dedup or p != dedup[-1]:
+            dedup.append(p)
+    if len(dedup) > 1 and dedup[0] == dedup[-1]:
+        dedup.pop()
+    if len(dedup) < 3:
+        return None
+    dedup.append(dedup[0])
+    if abs(_tile_ring_area(dedup)) < 1e-6:
+        return None
+    return dedup
+
+
+def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom, clip=True):
     x = y = 0
     rings = []
     ring = []
@@ -372,12 +485,31 @@ def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom):
         return [round(lon, 7), round(lat, 7)]
 
     if geometry_type == 1:
-        points = [to_lonlat(p) for part in rings for p in part]
+        raw_points = [p for part in rings for p in part]
+        if clip:
+            raw_points = [p for p in raw_points if 0 <= p[0] < extent and 0 <= p[1] < extent]
+        points = [to_lonlat(p) for p in raw_points]
         if not points:
             return None
         return {"type": "MultiPoint", "coordinates": points} if len(points) > 1 else {"type": "Point", "coordinates": points[0]}
     if geometry_type == 2:
-        lines = [[to_lonlat(p) for p in part] for part in rings if len(part) >= 2]
+        parts = []
+        for part in rings:
+            if len(part) < 2:
+                continue
+            if clip:
+                parts.extend(_clip_line(part, extent))
+            else:
+                parts.append(part)
+        lines = []
+        for part in parts:
+            coords = []
+            for p in part:
+                pt = to_lonlat(p)
+                if not coords or pt != coords[-1]:
+                    coords.append(pt)
+            if len(coords) >= 2:
+                lines.append(coords)
         if not lines:
             return None
         return {"type": "MultiLineString", "coordinates": lines} if len(lines) > 1 else {"type": "LineString", "coordinates": lines[0]}
@@ -386,14 +518,26 @@ def tile_feature_geometry(commands, geometry_type, extent, tx, ty, zoom):
         if not valid_rings:
             return None
         exterior_positive = _tile_ring_area(valid_rings[0]) >= 0
-        polygons = []
+        grouped = []
         for r in valid_rings:
-            coords = [to_lonlat(p) for p in r]
             is_exterior = (_tile_ring_area(r) >= 0) == exterior_positive
-            if is_exterior or not polygons:
-                polygons.append([coords])
+            if is_exterior or not grouped:
+                grouped.append([r])
             else:
-                polygons[-1].append(coords)
+                grouped[-1].append(r)
+        polygons = []
+        for poly_rings in grouped:
+            ext = _clip_ring(poly_rings[0], extent) if clip else poly_rings[0]
+            if ext is None:
+                continue
+            out_rings = [[to_lonlat(p) for p in ext]]
+            for hole in poly_rings[1:]:
+                clipped_hole = _clip_ring(hole, extent) if clip else hole
+                if clipped_hole is not None:
+                    out_rings.append([to_lonlat(p) for p in clipped_hole])
+            polygons.append(out_rings)
+        if not polygons:
+            return None
         return {"type": "MultiPolygon", "coordinates": polygons} if len(polygons) > 1 else {"type": "Polygon", "coordinates": polygons[0]}
     return None
 
@@ -511,6 +655,9 @@ def main(argv):
             print(f"   {building_entry['name']}: {len(feats)} features ({len(placements)} tiles)")
         snapshot_venues.append(venue_entry)
 
+    if not features_out:
+        raise HttpError("No CUHK indoor features extracted")
+
     snapshot = {
         "fetchedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "snapshot": "static snapshot retrieved by scripts/scrape_cuhk_indoor.py",
@@ -520,11 +667,17 @@ def main(argv):
         "venues": snapshot_venues,
         "features": features_out,
     }
-    output.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")))
+    tmp = output.with_suffix(output.suffix + ".tmp")
+    tmp.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")))
+    tmp.replace(output)
     size_kb = output.stat().st_size / 1024
     print(f"4/4 Wrote {output} ({size_kb:.0f} KB, {len(features_out)} features)")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except HttpError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
