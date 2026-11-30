@@ -40,6 +40,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices and bus stops when those snapshots exist.
 - Indoor plan viewer (CUHK): pick one of the ten mapped library venues or University Station, switch floors, and read rooms, walkways, stairs, lifts, escalators, washrooms, gates and points of interest on a scale-correct per-floor plan.
 - Student hostels for all nine CUHK colleges, audited against each college's official website: mapped hostel buildings carry their official place counts when selected.
+- A [printing agent](/printing-agent) chat preview on the landing page: tell it which part of the CUHK campus to print on the Creality K1C in the University Library; scripted replies for now, with area picking, K1C resizing and printable STL delivery planned.
 
 ## Data provenance and limitations
 
