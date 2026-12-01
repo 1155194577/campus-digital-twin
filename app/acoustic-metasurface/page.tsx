@@ -259,6 +259,9 @@ export default function AcousticMetasurfacePage() {
         </div>
         <p className="sim-scene-hint">Each unit cell is {unitCellHeight(params).toFixed(1)} mm tall; the exported tile stacks {stacks} cells × {widthRepeats} columns.</p>
         {readout && <p className="sim-readout" role="status">{readout}</p>}
+        {simulation && !simulation.settled && <p className="sim-scene-hint" role="status">
+          A transmitted wave was still above the decay threshold when the solver reached its time limit. The loss estimates may shift with a longer run.
+        </p>}
         {simulation && <p className="sim-scene-hint">
           Printed PETG: {simulation.metrics.arealMass.toFixed(1)} kg/m². Mass-law reference at 1 kHz for the same average loss:
           {" "}{simulation.metrics.massLawArealMass.toFixed(1)} kg/m² ({simulation.metrics.steelMm.toFixed(2)} mm of steel
@@ -273,7 +276,7 @@ export default function AcousticMetasurfacePage() {
         )}
         <p className="sim-note">
           The solver is a finite-difference time-domain wave equation on a staggered grid with rigid wall boundaries and a
-          graded absorbing sponge, excited by a Gaussian-plane pulse and analysed with a Goertzel transform into a transmission
+          graded absorbing sponge. It tracks the transmitted pulse as it decays, then uses a Goertzel transform to estimate the transmission
           loss spectrum. The folded channel lets air through while changing how sound is transmitted; it can also transmit
           more sound than the straight channel at a resonant frequency. This lossless 2D model does not predict real-world
           performance: channel losses, finite panel edges, print tolerances and mounting also matter.

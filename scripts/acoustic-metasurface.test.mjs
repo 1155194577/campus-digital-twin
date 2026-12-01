@@ -110,6 +110,19 @@ test("the simulation is deterministic", () => {
   assert.deepEqual(Array.from(first.spectrum.map(point => point.transmissionLoss)), Array.from(second.spectrum.map(point => point.transmissionLoss)));
 });
 
+test("recording the transmitted tail keeps the default sweep's candidate ranking stable", () => {
+  const candidates = [9, 11].map(thickness => ({ ...defaultMetasurfaceParams, bandCount: 10, thickness }));
+  const options = { withField: false, comparison: false };
+  const scores = candidates.map(params => simulateMetasurface(params, options).bandAverageTransmissionLoss);
+  assert.ok(scores[1] > scores[0], `expected the 11 mm candidate to beat 9 mm, got ${scores.join(", ")} dB`);
+  candidates.forEach((params, i) => {
+    const extended = simulateMetasurface(params, { ...options, minimumDurationUs: 60_000 });
+    assert.ok(extended.settled);
+    assert.ok(Math.abs(scores[i] - extended.bandAverageTransmissionLoss) < 0.15,
+      `${params.thickness} mm candidate changed from ${scores[i]} to ${extended.bandAverageTransmissionLoss} dB`);
+  });
+});
+
 test("metrics report the ventilated panel against the mass law", () => {
   const simulation = simulateMetasurface(defaultMetasurfaceParams, { withField: false, comparison: false });
   const { metrics } = simulation;

@@ -5,10 +5,9 @@ export type SolverResponse = { result: MetasurfaceSimulation; startingLoss?: num
 
 self.addEventListener("message", ({ data }: MessageEvent<SolverRequest>) => {
   const { kind, params } = data;
-  const result = kind === "design" ? designBarrier(params) : simulateMetasurface(params);
-  const startingLoss = kind === "design"
-    ? simulateMetasurface(params, { withField: false, comparison: false }).bandAverageTransmissionLoss
-    : undefined;
+  const design = kind === "design" ? designBarrier(params) : undefined;
+  const result = design ?? simulateMetasurface(params);
+  const startingLoss = design?.startingLoss;
   self.postMessage({ result, startingLoss } satisfies SolverResponse, {
     transfer: [result.field.pressure.buffer, result.field.solid.buffer],
   });

@@ -92,6 +92,7 @@ export type MetasurfaceSimulation = {
   field: WaveField;
   metrics: BarrierMetrics;
   steps: number;
+  settled: boolean;
   cellsPerWavelength: number;
 };
 
@@ -117,6 +118,7 @@ type BarrierLayout = {
   sourceColumn: number;
   receiverColumn: number;
   spongeWidth: number;
+  pathMm: number;
 };
 
 const channelCellsPerChannel = 2;
@@ -154,12 +156,27 @@ export function buildLayout(params: MetasurfaceParams): BarrierLayout {
     sourceColumn: spongeCells + Math.round(2 / dx),
     receiverColumn: Math.min(columns - spongeCells - 2, barrierEnd + Math.round(6 / dx)),
     spongeWidth: spongeCells,
+    pathMm: foldedPathMm(params) + airPaddingMm,
   };
+}
+
+const pulseWidthUs = 150;
+const pulseDelayUs = 4 * pulseWidthUs;
+const lowestBandPeriodUs = 1e6 / bandAverageFrequencies[0];
+const tailFraction = 0.01;
+const maximumTailWindows = 128;
+
+function quietWindowUs(pathMm: number) {
+  return Math.max(lowestBandPeriodUs, 2 * pathMm / speedOfSoundMmPerMicrosecond);
+}
+
+function minimumRecordingUs(pathMm: number) {
+  return pulseDelayUs + 4 * quietWindowUs(pathMm);
 }
 
 export function runWave(
   layout: BarrierLayout,
-  options: { record?: boolean; snapshot?: boolean } = {},
+  options: { record?: boolean; snapshot?: boolean; minimumDurationUs?: number } = {},
 ) {
   const { columns, rows, dx, dt, solid, spongeWidth } = layout;
   const courantNumber = (speedOfSoundMmPerMicrosecond * dt) / dx;
@@ -168,75 +185,85 @@ export function runWave(
   const velocityX = new Float32Array(size);
   const velocityY = new Float32Array(size);
   const pulseCenter = 1500;
-  const pulseWidth = 150;
-  const pulseDelay = 4 * pulseWidth;
   const sourceColumn = layout.sourceColumn;
   const receiverColumn = layout.receiverColumn;
-  const runTime = pulseDelay + 3.2 * ((columns - 2 * spongeWidth) * dx) / speedOfSoundMmPerMicrosecond + 1400;
-  const steps = Math.ceil(runTime / dt);
-  const record = options.record === false ? null : new Float32Array(steps);
-  const sponge = new Float32Array(columns);
+  const quietWindow = quietWindowUs(layout.pathMm);
+  const minimumDuration = Math.max(minimumRecordingUs(layout.pathMm), options.minimumDurationUs ?? 0);
+  const maximumDuration = minimumDuration + maximumTailWindows * quietWindow;
+  const maximumSteps = Math.ceil(maximumDuration / dt);
+  const quietSteps = Math.ceil(quietWindow / dt);
+  const record = options.record === false ? null : new Float32Array(maximumSteps);
+  const damping = new Float64Array(columns).fill(1);
   for (let x = 0; x < spongeWidth; x++) {
     const t = 1 - x / spongeWidth;
-    sponge[x] = sponge[columns - 1 - x] = 0.5 * t * t;
+    damping[x] = damping[columns - 1 - x] = 1 - Math.fround(0.5 * t * t);
   }
-  let snapshot: Float32Array | null = null;
-  let receiverPeak = -1;
+  const air = new Int32Array(size);
+  const left = new Int32Array(size);
+  const down = new Int32Array(size);
+  const right = new Int32Array(size);
+  const up = new Int32Array(size);
+  const attenuation = new Float64Array(size);
+  let airCount = 0;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < columns; x++) {
+      const index = y * columns + x;
+      if (solid[index]) continue;
+      const west = x > 0 ? index - 1 : index + columns - 1;
+      const south = y > 0 ? index - columns : index + (rows - 1) * columns;
+      air[airCount] = index;
+      left[airCount] = solid[west] ? index : west;
+      down[airCount] = solid[south] ? index : south;
+      right[airCount] = x + 1 < columns ? index + 1 : index - columns + 1;
+      up[airCount] = y + 1 < rows ? index + columns : x;
+      attenuation[airCount] = damping[x];
+      airCount++;
+    }
+  }
 
-  for (let step = 0; step < steps; step++) {
+  let snapshot: Float32Array | null = null;
+  let receiverPeak = 0;
+  let windowPeak = 0;
+  let steps = 0;
+  let settled = false;
+
+  for (let step = 0; step < maximumSteps; step++) {
     const time = step * dt;
     const pulse = Math.sin(2 * Math.PI * (pulseCenter * 1e-6) * time) *
-      Math.exp(-Math.pow((time - pulseDelay) / pulseWidth, 2));
+      Math.exp(-Math.pow((time - pulseDelayUs) / pulseWidthUs, 2));
     for (let y = 0; y < rows; y++) {
       pressure[y * columns + sourceColumn] += pulse;
     }
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        const index = y * columns + x;
-        if (solid[index]) {
-          velocityX[index] = 0;
-          velocityY[index] = 0;
-          continue;
-        }
-        const leftSolid = x > 0 ? solid[index - 1] !== 0 : false;
-        const downSolid = y > 0
-          ? solid[index - columns] !== 0
-          : solid[(rows - 1) * columns + x] !== 0;
-        const left = leftSolid
-          ? pressure[index]
-          : x > 0 ? pressure[index - 1] : pressure[y * columns + columns - 1];
-        const down = downSolid
-          ? pressure[index]
-          : y > 0 ? pressure[index - columns] : pressure[(rows - 1) * columns + x];
-        velocityX[index] += (left - pressure[index]) * courantNumber;
-        velocityY[index] += (down - pressure[index]) * courantNumber;
-        if (sponge[x]) {
-          velocityX[index] *= 1 - sponge[x];
-          velocityY[index] *= 1 - sponge[x];
-        }
-      }
+    for (let i = 0; i < airCount; i++) {
+      const index = air[i];
+      velocityX[index] = Math.fround(velocityX[index] + (pressure[left[i]] - pressure[index]) * courantNumber) * attenuation[i];
+      velocityY[index] = Math.fround(velocityY[index] + (pressure[down[i]] - pressure[index]) * courantNumber) * attenuation[i];
     }
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        const index = y * columns + x;
-        if (solid[index]) continue;
-        const rightX = x + 1 < columns ? x + 1 : 0;
-        const divergence = velocityX[y * columns + rightX] - velocityX[index] + velocityY[(y + 1 < rows ? y + 1 : 0) * columns + x] - velocityY[index];
-        pressure[index] = (pressure[index] - courantNumber * divergence) * (sponge[x] ? 1 - sponge[x] : 1);
-      }
+    for (let i = 0; i < airCount; i++) {
+      const index = air[i];
+      const divergence = velocityX[right[i]] - velocityX[index] + velocityY[up[i]] - velocityY[index];
+      pressure[index] = (pressure[index] - courantNumber * divergence) * attenuation[i];
     }
-    if (record) {
-      let sum = 0;
-      for (let y = 0; y < rows; y++) sum += pressure[y * columns + receiverColumn];
-      const value = sum / rows;
-      record[step] = value;
-      if (options.snapshot && Math.abs(value) > receiverPeak) {
-        receiverPeak = Math.abs(value);
-        snapshot = pressure.slice();
+    let sum = 0;
+    for (let y = 0; y < rows; y++) sum += pressure[y * columns + receiverColumn];
+    const value = sum / rows;
+    if (record) record[step] = value;
+    const magnitude = Math.abs(value);
+    if (magnitude > receiverPeak) {
+      receiverPeak = magnitude;
+      if (options.snapshot) snapshot = pressure.slice();
+    }
+    windowPeak = Math.max(windowPeak, magnitude);
+    steps = step + 1;
+    if (steps % quietSteps === 0) {
+      if (steps * dt >= minimumDuration && windowPeak <= tailFraction * receiverPeak) {
+        settled = true;
+        break;
       }
+      windowPeak = 0;
     }
   }
-  return { record, snapshot, steps };
+  return { record: record?.subarray(0, steps) ?? null, snapshot, steps, settled };
 }
 
 export function goertzelMagnitude(signal: Float32Array, frequency: number, dt: number) {
@@ -279,18 +306,20 @@ function straightSolid(layout: BarrierLayout) {
 
 export function simulateMetasurface(
   params: MetasurfaceParams,
-  options: { frequencies?: number[]; withField?: boolean; comparison?: boolean } = {},
+  options: { frequencies?: number[]; withField?: boolean; comparison?: boolean; minimumDurationUs?: number } = {},
 ): MetasurfaceSimulation {
   const frequencies = options.frequencies ?? defaultSpectrumFrequencies;
   const layout = buildLayout(params);
-  const emptySolid = new Uint8Array(layout.columns * layout.rows);
-  const reference = runWave({ ...layout, solid: emptySolid }, { record: true });
-  const barrier = runWave(layout, { record: true, snapshot: options.withField !== false });
+  const minimumDurationUs = options.minimumDurationUs;
+  const reference = runWave({ ...layout, rows: 1, solid: new Uint8Array(layout.columns) }, { minimumDurationUs });
+  const barrier = runWave(layout, { minimumDurationUs, snapshot: options.withField !== false });
   const spectrum = spectrumFromRecords(reference.record!, barrier.record!, frequencies, layout.dt);
   let straightSpectrum: SpectrumPoint[] | null = null;
+  let settled = reference.settled && barrier.settled;
   if (options.comparison !== false) {
-    const straight = runWave({ ...layout, solid: straightSolid(layout) }, { record: true });
+    const straight = runWave({ ...layout, solid: straightSolid(layout) }, { minimumDurationUs });
     straightSpectrum = spectrumFromRecords(reference.record!, straight.record!, frequencies, layout.dt);
+    settled &&= straight.settled;
   }
   const peak = spectrum.reduce((best, point) => (point.transmissionLoss > best.transmissionLoss ? point : best), spectrum[0]);
   const band = spectrumFromRecords(reference.record!, barrier.record!, bandAverageFrequencies, layout.dt);
@@ -328,6 +357,7 @@ export function simulateMetasurface(
     },
     metrics,
     steps: barrier.steps,
+    settled,
     cellsPerWavelength: speedOfSound / (1500 * layout.dx * 1e-3),
   };
 }
@@ -335,7 +365,7 @@ export function simulateMetasurface(
 export function designBarrier(
   base: MetasurfaceParams,
   options: { frequencies?: number[]; withField?: boolean } = {},
-): MetasurfaceSimulation {
+): MetasurfaceSimulation & { startingLoss: number } {
   const score = (simulation: MetasurfaceSimulation) => simulation.bandAverageTransmissionLoss;
   let bestParams: MetasurfaceParams | null = null;
   let bestScore = -Infinity;
@@ -347,10 +377,18 @@ export function designBarrier(
   const thicknesses = [...new Set([0.8, 1, 1.2].map(factor =>
     Math.max(minPanelThickness(base.channelWidth), Math.min(maxPanelThickness, Math.round(base.thickness * factor * 2) / 2)),
   ))];
+  const maximumPath = foldedPathMm({
+    ...base, bandCount: Math.max(...bandCounts), thickness: Math.max(...thicknesses),
+  }) + airPaddingMm;
+  const minimumDurationUs = minimumRecordingUs(maximumPath);
+  let startingLoss: number | undefined;
+  let settled = true;
   for (const bandCount of bandCounts) {
     for (const thickness of thicknesses) {
       const candidate = { ...base, bandCount, thickness };
-      const simulation = simulateMetasurface(candidate, { ...options, withField: false, comparison: false });
+      const simulation = simulateMetasurface(candidate, { ...options, withField: false, comparison: false, minimumDurationUs });
+      if (bandCount === base.bandCount && thickness === base.thickness) startingLoss = score(simulation);
+      settled &&= simulation.settled;
       if (score(simulation) > bestScore) {
         bestScore = score(simulation);
         bestParams = candidate;
@@ -358,7 +396,14 @@ export function designBarrier(
     }
   }
   if (!bestParams) throw new Error("No barrier candidates were evaluated.");
-  return simulateMetasurface(bestParams, options);
+  const best = simulateMetasurface(bestParams, { ...options, minimumDurationUs });
+  return {
+    ...best,
+    settled: settled && best.settled,
+    startingLoss: startingLoss ?? simulateMetasurface(base, {
+      ...options, withField: false, comparison: false, minimumDurationUs,
+    }).bandAverageTransmissionLoss,
+  };
 }
 
 export type BarrierPrintStats = {
