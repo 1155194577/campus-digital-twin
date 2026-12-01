@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import {
   buildMaskSolid,
   buildMaskSTL,
@@ -80,8 +81,8 @@ test("unobstructed spill obeys the Lambertian sphere's solid angle and wall cosi
 test("ring apertures swallowed by the cable bore do not project onto the wall", () => {
   const params = { ...defaultMaskParams, style: "rings", holeRadius: 3, bulbRadius: 2 };
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
-  assert.equal(holes.length, 71);
-  assert.ok(holes.every(hole => Math.hypot(hole.x, hole.y) - hole.radius >= 21.9 - 1e-9));
+  assert.equal(holes.length, 43);
+  assert.ok(holes.every(hole => Math.hypot(hole.x, hole.y) - hole.radius >= 35.2 - 1e-9));
   const { energy, extent, columns } = simulateIlluminance(params, { resolution: 151 });
   const center = Math.floor(columns / 2);
   const magnification = (params.maskDistance + params.wallDistance) / params.maskDistance;
@@ -91,23 +92,47 @@ test("ring apertures swallowed by the cable bore do not project onto the wall", 
 });
 
 test("discarded inner ring holes do not shrink the remaining apertures", () => {
-  const holes = maskHoles("rings", 7, 11, 35);
-  assert.equal(holes.length, 7);
+  const holes = maskHoles("rings", 7, 9, 55);
+  assert.equal(holes.length, 14);
   for (const hole of holes) {
-    assert.ok(Math.abs(Math.hypot(hole.x, hole.y) - 35) < 1e-9);
-    assert.ok(Math.abs(hole.radius - 11) < 1e-9);
+    assert.ok(Math.abs(Math.hypot(hole.x, hole.y) - 55) < 1e-9);
+    assert.ok(Math.abs(hole.radius - 9) < 1e-9);
   }
+});
+
+test("ring apertures are not clipped by the collar in the solid or trace", async () => {
+  const params = { ...defaultMaskParams, style: "rings", patternRadius: 35, holeRadius: 11, bulbRadius: 2 };
+  const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
+  assert.equal(holes.length, 7);
+  const { positions, indices } = await buildMaskSolid(params);
+  const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(positions, 3)).setIndex(new BufferAttribute(indices, 1));
+  const mesh = new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide }));
+  const hit = (x, y) => new Raycaster(new Vector3(x, y, -50), new Vector3(0, 0, 1)).intersectObject(mesh).length;
+  for (const hole of holes) {
+    assert.ok(Math.abs(Math.hypot(hole.x, hole.y) - 40.6) < 1e-9);
+    assert.ok(Math.abs(hole.radius - 5.4) < 1e-9);
+    assert.equal(hit(hole.x * 35.4 / 40.6, hole.y * 35.4 / 40.6), 0, "inner edge clears the collar");
+  }
+  assert.ok(hit(24.35, 0.1), "the collar remains intact");
+  const { energy, extent, columns } = simulateIlluminance(params, { resolution: 151 });
+  const magnification = (params.maskDistance + params.wallDistance) / params.maskDistance;
+  const energyAt = radius => energy[Math.floor(columns / 2) * columns + Math.floor(columns * (0.5 + radius * magnification / extent))];
+  assert.equal(energyAt(24.35), 0);
+  assert.ok(energyAt(40.6) > 0);
+  mesh.material.dispose();
+  geometry.dispose();
 });
 
 test("petal apertures that clear the cable bore after sizing are kept", () => {
   const params = { ...defaultMaskParams, holes: 12, holeRadius: 14, patternRadius: 60, bulbRadius: 2 };
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
   assert.equal(holes.length, 12);
-  const centerRadius = 0.58 * params.patternRadius;
+  const centerRadius = Math.hypot(holes[0].x, holes[0].y);
+  assert.ok(Math.abs(centerRadius - 49.2) < 1e-9);
   const spacedRadius = centerRadius * Math.sin(Math.PI / 12) - 0.5;
   for (const hole of holes) {
     assert.ok(Math.abs(hole.radius - spacedRadius) < 1e-9);
-    assert.ok(Math.hypot(hole.x, hole.y) - hole.radius >= 21.9);
+    assert.ok(Math.hypot(hole.x, hole.y) - hole.radius >= 35.2 - 1e-9);
   }
   const { energy, extent, columns } = simulateIlluminance(params, { resolution: 151 });
   const magnification = (params.maskDistance + params.wallDistance) / params.maskDistance;
@@ -149,7 +174,7 @@ test("the optimiser does not replace a ring pattern with an aperture-free mask",
 });
 
 test("a lower-scoring preview cannot replace the current mask", () => {
-  const base = { ...defaultMaskParams, style: "spiral", patternRadius: 75, holeRadius: 5.5, bulbRadius: 35 };
+  const base = { ...defaultMaskParams, style: "spiral", patternRadius: 70, holeRadius: 5.5, bulbRadius: 35 };
   const current = simulateIlluminance(base);
   const design = designMask(base, { rays: 65536, resolution: 64, preview: {} });
   assert.deepEqual(design.params, base);

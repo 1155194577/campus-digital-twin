@@ -54,6 +54,7 @@ const wallThickness = 3;
 const collarHeight = 20;
 const collarOuter = 32.2;
 const collarInner = 21.7;
+const collarKeepout = collarOuter + wallThickness;
 const cableRadius = collarInner - 0.8;
 const maskMargin = 12;
 const minWeb = 1;
@@ -77,16 +78,19 @@ export function maskRadius(params: Pick<MaskParams, "patternRadius">) {
 export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, patternRadius: number): Hole[] {
   const result: Hole[] = [];
   const count = Math.max(3, Math.round(holes));
+  const plateRadius = maskRadius({ patternRadius });
+  const targetCenter = collarKeepout + Math.min(holeRadius, (plateRadius - minWeb - collarKeepout) / 2);
   if (style === "petals") {
-    const tier = patternRadius * 0.58;
+    const tier = Math.max(patternRadius * 0.58, targetCenter);
     for (let i = 0; i < count; i++) {
       const angle = (2 * Math.PI * i) / count;
       result.push({ x: tier * Math.cos(angle), y: tier * Math.sin(angle), radius: holeRadius });
     }
   } else if (style === "rings") {
     for (let ring = 0; ring < 3; ring++) {
-      const ringRadius = patternRadius * (0.32 + 0.34 * ring);
-      const points = Math.max(4, Math.round((2 * Math.PI * ringRadius) / (2.7 * holeRadius)));
+      const nominalRadius = patternRadius * (0.32 + 0.34 * ring);
+      const points = Math.max(4, Math.round((2 * Math.PI * nominalRadius) / (2.7 * holeRadius)));
+      const ringRadius = ring === 2 ? Math.max(nominalRadius, targetCenter) : nominalRadius;
       const offset = ring % 2 === 0 ? 0 : Math.PI / points;
       for (let i = 0; i < points; i++) {
         const angle = offset + (2 * Math.PI * i) / points;
@@ -104,9 +108,8 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
       radius += (pitch / (2 * Math.PI)) * step;
     }
   }
-  const plateRadius = maskRadius({ patternRadius });
-  const boreClearance = (hole: Hole) => Math.hypot(hole.x, hole.y) - cableRadius - minWeb;
-  const candidates = result.filter(hole => boreClearance(hole) > 0);
+  const collarClearance = (hole: Hole) => Math.hypot(hole.x, hole.y) - collarKeepout;
+  const candidates = result.filter(hole => collarClearance(hole) > 0);
   const spacedRadius = (hole: Hole, neighbors: Hole[]) => {
     let radius = Math.min(hole.radius, plateRadius - Math.hypot(hole.x, hole.y) - minWeb);
     for (const other of neighbors) {
@@ -117,9 +120,9 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
   };
   const kept = candidates.filter(hole => {
     const radius = spacedRadius(hole, candidates);
-    return radius > 0 && radius <= boreClearance(hole);
+    return radius > 0 && radius <= collarClearance(hole) + 1e-9;
   });
-  return kept.map(hole => ({ ...hole, radius: Math.min(spacedRadius(hole, kept), boreClearance(hole)) }));
+  return kept.map(hole => ({ ...hole, radius: Math.min(spacedRadius(hole, kept), collarClearance(hole)) }));
 }
 
 export function simulateIlluminance(
