@@ -1,23 +1,21 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { MaskSolid } from "@/lib/light-mask";
 
 type MaskSceneState = {
-  renderer: THREE.WebGLRenderer;
-  camera: THREE.PerspectiveCamera;
-  controls: OrbitControls;
+  invalidate: () => void;
   shade: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   bulb: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
   bulbLight: THREE.PointLight;
-  raf: number;
 };
 
 export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSolid | null; bulbOn: boolean; bulbRadius: number }) {
   const host = useRef<HTMLDivElement>(null);
   const state = useRef<MaskSceneState | null>(null);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   useEffect(() => {
     const container = host.current;
@@ -26,6 +24,7 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true });
     } catch {
+      setWebglUnavailable(true);
       return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -33,7 +32,8 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
     container.appendChild(renderer.domElement);
     renderer.domElement.tabIndex = 0;
     renderer.domElement.setAttribute("role", "group");
@@ -42,16 +42,14 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#0b0d12");
     const camera = new THREE.PerspectiveCamera(40, 1, 1, 4000);
-    camera.position.set(185, 95, 225);
+    camera.position.set(145, 110, 250);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 5, 0);
+    controls.target.set(0, 11, 0);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 1.1;
     controls.minDistance = 110;
     controls.maxDistance = 800;
-    controls.listenToKeyEvents(window);
+    controls.listenToKeyEvents(renderer.domElement);
     controls.update();
 
     const ambient = new THREE.HemisphereLight("#8fa3c0", "#1a140e", 0.4);
@@ -68,8 +66,16 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
     floor.receiveShadow = true;
     scene.add(floor);
 
+    const wall = new THREE.Mesh(
+      new THREE.PlaneGeometry(410, 330),
+      new THREE.MeshStandardMaterial({ color: "#383431", roughness: 1 }),
+    );
+    wall.position.set(0, 30, -105);
+    wall.receiveShadow = true;
+    scene.add(wall);
+
     const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(bulbRadius, 48, 32),
+      new THREE.SphereGeometry(1, 48, 32),
       new THREE.MeshStandardMaterial({
         color: "#2f343f",
         roughness: 0.35,
@@ -78,14 +84,13 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
         emissiveIntensity: 0,
       }),
     );
-    bulb.position.y = -bulbRadius * 0.3;
     scene.add(bulb);
 
     const bulbLight = new THREE.PointLight("#ffd9a3", 0, 2000, 2);
-    bulbLight.position.copy(bulb.position);
     bulbLight.castShadow = true;
     bulbLight.shadow.mapSize.set(1024, 1024);
-    bulbLight.shadow.camera.far = 2000;
+    bulbLight.shadow.camera.near = 0.5;
+    bulbLight.shadow.camera.far = 600;
     bulbLight.shadow.bias = -0.0008;
     scene.add(bulbLight);
 
@@ -96,56 +101,81 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
       side: THREE.DoubleSide,
     });
     const shade = new THREE.Mesh(new THREE.BufferGeometry(), shadeMaterial);
+    shade.rotation.x = -Math.PI / 2;
     shade.castShadow = true;
     scene.add(shade);
 
+    let frame: number | null = null;
+    const invalidate = () => {
+      frame ??= requestAnimationFrame(() => {
+        frame = null;
+        controls.update();
+        renderer.render(scene, camera);
+      });
+    };
+    controls.addEventListener("change", invalidate);
     const resize = () => {
       const width = container.clientWidth, height = container.clientHeight;
       if (!width || !height) return;
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      invalidate();
     };
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(container);
 
-    const st: MaskSceneState = { renderer, camera, controls, shade, bulb, bulbLight, raf: 0 };
-    state.current = st;
-    const loop = () => {
-      st.raf = requestAnimationFrame(loop);
-      controls.update();
-      renderer.render(scene, camera);
+    state.current = {
+      shade, bulb, bulbLight,
+      invalidate: () => {
+        renderer.shadowMap.needsUpdate = true;
+        invalidate();
+      },
     };
-    loop();
 
     return () => {
-      cancelAnimationFrame(st.raf);
+      if (frame !== null) cancelAnimationFrame(frame);
       observer.disconnect();
+      controls.removeEventListener("change", invalidate);
       controls.dispose();
       shade.geometry.dispose();
       shadeMaterial.dispose();
       bulb.geometry.dispose();
       bulb.material.dispose();
       floor.geometry.dispose();
-      (floor.material as THREE.MeshStandardMaterial).dispose();
+      floor.material.dispose();
+      wall.geometry.dispose();
+      wall.material.dispose();
+      bulbLight.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       state.current = null;
     };
-  }, [bulbRadius]);
+  }, []);
 
   useEffect(() => {
     const st = state.current;
-    if (!st || !solid) return;
+    if (!st) return;
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(solid.positions, 3));
-    geometry.setIndex(new THREE.BufferAttribute(solid.indices, 1));
-    geometry.rotateX(-Math.PI / 2);
-    geometry.computeVertexNormals();
+    if (solid) {
+      geometry.setAttribute("position", new THREE.BufferAttribute(solid.positions, 3));
+      geometry.setIndex(new THREE.BufferAttribute(solid.indices, 1));
+      geometry.computeVertexNormals();
+    }
     st.shade.geometry.dispose();
     st.shade.geometry = geometry;
+    st.invalidate();
   }, [solid]);
+
+  useEffect(() => {
+    const st = state.current;
+    if (!st) return;
+    st.bulb.scale.setScalar(bulbRadius);
+    st.bulb.position.y = -bulbRadius * 0.7;
+    st.bulbLight.position.copy(st.bulb.position);
+    st.invalidate();
+  }, [bulbRadius]);
 
   useEffect(() => {
     const st = state.current;
@@ -153,7 +183,10 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
     st.bulb.material.emissiveIntensity = bulbOn ? 2.4 : 0;
     st.bulb.material.color.set(bulbOn ? "#fff6e8" : "#2f343f");
     st.bulbLight.intensity = bulbOn ? 110000 : 0;
+    st.invalidate();
   }, [bulbOn]);
 
-  return <div className="sim-scene" ref={host} />;
+  return <div className="sim-scene" ref={host}>
+    {webglUnavailable && <p className="sim-scene-hint" role="status">WebGL is unavailable. You can still trace illumination or download the STL.</p>}
+  </div>;
 }

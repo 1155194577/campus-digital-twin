@@ -127,6 +127,28 @@ test("the mask solid is a dished 3D shade with a mounting collar", async () => {
   }
 });
 
+test("the petal apertures do not cut through the socket collar", async () => {
+  const { positions, indices } = await buildMaskSolid(defaultMaskParams);
+  const apex = maskRadius(defaultMaskParams) * 0.45;
+  const inside = (x, y, z) => {
+    let intersections = 0;
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3];
+      const dx = x - positions[a], dy = y - positions[a + 1];
+      const bx = positions[b] - positions[a], by = positions[b + 1] - positions[a + 1];
+      const cx = positions[c] - positions[a], cy = positions[c + 1] - positions[a + 1];
+      const area = bx * cy - by * cx;
+      if (Math.abs(area) < 1e-8) continue;
+      const u = (dx * cy - dy * cx) / area, v = (bx * dy - by * dx) / area;
+      if (u < 0 || v < 0 || u + v > 1) continue;
+      if ((1 - u - v) * positions[a + 2] + u * positions[b + 2] + v * positions[c + 2] > z) intersections++;
+    }
+    return intersections % 2 === 1;
+  };
+  assert.ok(inside(25.8, 0.2, apex + 2), "collar material must remain beside the default petal opening");
+  assert.ok(!inside(0.2, 0.1, apex - 4), "the cable bore must pass through the dome");
+});
+
 test("the exported mask is a printable binary STL within the bed", async () => {
   const { data, stats } = await buildMaskSTL(defaultMaskParams);
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);

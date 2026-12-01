@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { outerRadius } from "@/lib/wind-turbine";
@@ -14,12 +14,8 @@ type TurbineSceneProps = {
 };
 
 type TurbineSceneState = {
-  renderer: THREE.WebGLRenderer;
-  camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   rotor: THREE.Group;
-  streaks: THREE.Mesh[];
-  speed: number;
   target: number;
   wind: number;
   raf: number;
@@ -33,8 +29,7 @@ const plateMaterial = new THREE.MeshStandardMaterial({ color: "#b9c2cf", metalne
 export default function TurbineScene(props: TurbineSceneProps) {
   const host = useRef<HTMLDivElement>(null);
   const state = useRef<TurbineSceneState | null>(null);
-  const propsRef = useRef(props);
-  propsRef.current = props;
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   useEffect(() => {
     const container = host.current;
@@ -43,6 +38,7 @@ export default function TurbineScene(props: TurbineSceneProps) {
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true });
     } catch {
+      setWebglUnavailable(true);
       return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -64,7 +60,7 @@ export default function TurbineScene(props: TurbineSceneProps) {
     controls.dampingFactor = 0.08;
     controls.minDistance = 8;
     controls.maxDistance = 70;
-    controls.listenToKeyEvents(window);
+    controls.listenToKeyEvents(renderer.domElement);
     controls.update();
 
     scene.add(new THREE.HemisphereLight("#cfe3ff", "#20242c", 0.85));
@@ -106,23 +102,22 @@ export default function TurbineScene(props: TurbineSceneProps) {
     const observer = new ResizeObserver(resize);
     observer.observe(container);
 
-    const st: TurbineSceneState = { renderer, camera, controls, rotor, streaks, speed: 0, target: 0, wind: propsRef.current.windSpeed, raf: 0 };
+    const st: TurbineSceneState = { controls, rotor, target: 0, wind: 0, raf: 0 };
     state.current = st;
-    const clock = new THREE.Clock();
-    const loop = () => {
+    let previousTime: number | undefined;
+    const loop = (time: number) => {
       st.raf = requestAnimationFrame(loop);
-      const dt = Math.min(clock.getDelta(), 0.05);
-      st.speed += (st.target - st.speed) * Math.min(1, dt * 2.5);
-      rotor.rotation.y -= st.speed * dt;
+      const dt = (time - (previousTime ?? time)) / 1000;
+      previousTime = time;
+      rotor.rotation.y = (rotor.rotation.y - st.target * dt) % (2 * Math.PI);
       const drift = st.wind * scale * 0.35 * dt;
       for (const streak of streaks) {
-        streak.position.x += drift;
-        if (streak.position.x > 28) streak.position.x -= 56;
+        streak.position.x = ((streak.position.x + 28 + drift) % 56) - 28;
       }
       controls.update();
       renderer.render(scene, camera);
     };
-    loop();
+    st.raf = requestAnimationFrame(loop);
 
     return () => {
       cancelAnimationFrame(st.raf);
@@ -157,7 +152,9 @@ export default function TurbineScene(props: TurbineSceneProps) {
     st.controls.update();
   }, [props.bucketRadius, props.overlapRatio, props.aspectRatio]);
 
-  return <div className="sim-scene" ref={host} />;
+  return <div className="sim-scene" ref={host}>
+    {webglUnavailable && <p className="sim-scene-hint" role="status">WebGL is unavailable. You can still run the flow simulation and the power sweep.</p>}
+  </div>;
 }
 
 function clearRotor(st: TurbineSceneState) {

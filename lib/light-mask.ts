@@ -1,4 +1,4 @@
-import initManifold, { type Manifold } from "manifold-3d";
+import initManifold from "manifold-3d";
 import { BufferGeometry, Float32BufferAttribute, Mesh } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { printerBed } from "./campus-stl.ts";
@@ -266,7 +266,7 @@ export type MaskSolid = {
   triangles: number;
 };
 
-export async function buildMaskSolid(params: MaskParams): Promise<MaskSolid> {
+export async function buildMaskSolid(params: Pick<MaskParams, "style" | "holes" | "holeRadius" | "patternRadius">): Promise<MaskSolid> {
   const { CrossSection, Manifold } = await loadSolidKernel();
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
   const shadeRadius = maskRadius(params);
@@ -281,54 +281,54 @@ export async function buildMaskSolid(params: MaskParams): Promise<MaskSolid> {
     const r = (i / samples) * shadeRadius;
     profile.push([r, yInner(r)]);
   }
-  profile.push([shadeRadius, yOuter(shadeRadius)]);
   for (let i = samples; i >= 0; i--) {
     const r = (i / samples) * shadeRadius;
     profile.push([r, yOuter(r)]);
   }
-  const dome = Manifold.revolve(new CrossSection(profile, "Positive"), 96);
   const collarTop = rise + collarHeight;
   const collarJoin = yInner(collarInner) - 1;
+  const collarNeck = collarInner + wallThickness;
   const collarProfile: Array<[number, number]> = [
     [collarInner, collarJoin],
-    [collarOuter, collarJoin],
+    [collarNeck, collarJoin],
+    [collarNeck, rise],
+    [collarOuter, rise + collarOuter - collarNeck],
     [collarOuter, collarTop],
     [collarInner, collarTop],
   ];
-  const collar = Manifold.revolve(new CrossSection(collarProfile, "Positive"), 80);
   const cableRadius = collarInner - 0.8;
-  const cable = Manifold.cylinder(collarTop + 4 - (collarJoin - 6), cableRadius, cableRadius, 64).translate([0, 0, collarJoin - 6]);
-  const cutters = holes.map(hole => {
-    const cylinder = Manifold.cylinder(rise + wallThickness + 7, hole.radius, hole.radius, 32);
-    try {
-      return cylinder.translate([hole.x, hole.y, -5]);
-    } finally {
-      cylinder.delete();
-    }
-  });
-  const apertures = Manifold.union(cutters);
-  cutters.forEach(cutter => cutter.delete());
-  const parts = [dome, collar];
-  const joined = Manifold.union(parts);
-  parts.forEach(part => part.delete());
-  const model = joined.subtract(apertures).subtract(cable);
-  joined.delete(); apertures.delete(); cable.delete();
-  if (model.status() !== "NoError" || model.isEmpty()) {
-    model.delete();
-    throw new Error("Mask solid is not printable.");
-  }
-  const bounds = model.boundingBox();
-  const mesh = model.getMesh() as unknown as { vertProperties: Float32Array; triVerts: Uint32Array };
-  model.delete();
-  return {
-    positions: mesh.vertProperties.slice(),
-    indices: mesh.triVerts.slice(),
-    bounds: {
-      min: [bounds.min[0], bounds.min[1], bounds.min[2]],
-      max: [bounds.max[0], bounds.max[1], bounds.max[2]],
-    },
-    triangles: mesh.triVerts.length / 3,
+  const allocated: Array<{ delete(): void }> = [];
+  const own = <T extends { delete(): void }>(object: T) => {
+    allocated.push(object);
+    return object;
   };
+  try {
+    const dome = own(Manifold.revolve(own(new CrossSection(profile, "Positive")), 96));
+    const collar = own(Manifold.revolve(own(new CrossSection(collarProfile, "Positive")), 80));
+    const cableCylinder = own(Manifold.cylinder(collarTop + 10 - collarJoin, cableRadius, cableRadius, 64));
+    const cable = own(cableCylinder.translate([0, 0, collarJoin - 6]));
+    const cutters = holes.map(hole => {
+      const cylinder = own(Manifold.cylinder(rise + wallThickness + 7, hole.radius, hole.radius, 32));
+      return own(cylinder.translate([hole.x, hole.y, -5]));
+    });
+    const apertures = own(Manifold.union(cutters));
+    const pierced = own(dome.subtract(apertures));
+    const joined = own(Manifold.union([pierced, collar]));
+    const model = own(joined.subtract(cable));
+    if (model.status() !== "NoError" || model.isEmpty()) {
+      throw new Error("Mask solid is not printable.");
+    }
+    const bounds = model.boundingBox();
+    const mesh = model.getMesh();
+    return {
+      positions: mesh.vertProperties.slice(),
+      indices: mesh.triVerts.slice(),
+      bounds,
+      triangles: mesh.triVerts.length / 3,
+    };
+  } finally {
+    for (const object of allocated.reverse()) object.delete();
+  }
 }
 
 export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
