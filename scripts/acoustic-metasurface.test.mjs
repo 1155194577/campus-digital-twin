@@ -110,16 +110,24 @@ test("the simulation is deterministic", () => {
   assert.deepEqual(Array.from(first.spectrum.map(point => point.transmissionLoss)), Array.from(second.spectrum.map(point => point.transmissionLoss)));
 });
 
-test("recording the transmitted tail keeps the default sweep's candidate ranking stable", () => {
+test("the direct spectrum preserves the ranking from long pulse recordings", () => {
   const candidates = [9, 11].map(thickness => ({ ...defaultMetasurfaceParams, bandCount: 10, thickness }));
-  const options = { withField: false, comparison: false };
-  const scores = candidates.map(params => simulateMetasurface(params, options).bandAverageTransmissionLoss);
+  const options = { withField: false, comparison: false, frequencies: bandAverageFrequencies };
+  const simulations = candidates.map(params => simulateMetasurface(params, options));
+  const scores = simulations.map(simulation => simulation.bandAverageTransmissionLoss);
   assert.ok(scores[1] > scores[0], `expected the 11 mm candidate to beat 9 mm, got ${scores.join(", ")} dB`);
   candidates.forEach((params, i) => {
-    const extended = simulateMetasurface(params, { ...options, minimumDurationUs: 60_000 });
-    assert.ok(extended.settled);
-    assert.ok(Math.abs(scores[i] - extended.bandAverageTransmissionLoss) < 0.15,
-      `${params.thickness} mm candidate changed from ${scores[i]} to ${extended.bandAverageTransmissionLoss} dB`);
+    const layout = buildLayout(params);
+    const recording = { record: true, durationUs: 60_000 };
+    const reference = runWave({ ...layout, rows: 1, solid: new Uint8Array(layout.columns) }, recording).record;
+    const transmitted = runWave(layout, recording).record;
+    for (const point of simulations[i].spectrum) {
+      const incident = goertzelMagnitude(reference, point.frequency, layout.dt);
+      const outgoing = goertzelMagnitude(transmitted, point.frequency, layout.dt);
+      const extendedLoss = 20 * Math.log10(incident / outgoing);
+      assert.ok(Math.abs(point.transmissionLoss - extendedLoss) < 0.15,
+        `${params.thickness} mm at ${point.frequency} Hz: direct ${point.transmissionLoss} vs recorded ${extendedLoss} dB`);
+    }
   });
 });
 
