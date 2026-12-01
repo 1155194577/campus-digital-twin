@@ -4,6 +4,8 @@ interface Assets {
 
 interface Env {
   MISTRAL_API_KEY?: string;
+  ASR_ENDPOINT?: string;
+  ASR_API_KEY?: string;
   ASSETS: Assets;
 }
 
@@ -41,8 +43,78 @@ async function readBody(request: Request) {
   }
 }
 
+async function readBodyBytes(request: Request, limit: number) {
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) return null;
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+
+async function handleVoiceAsr(request: Request, env: Env): Promise<Response> {
+  if (request.method === "GET") {
+    if (!env.ASR_ENDPOINT) {
+      return errorResponse("The voice backend is not configured on this deployment; voice input is unavailable.", 503);
+    }
+    return json({ available: true }, 200);
+  }
+  if (request.method !== "POST") {
+    const response = errorResponse("Use POST to send audio to the voice backend.", 405);
+    response.headers.set("Allow", "GET, POST");
+    return response;
+  }
+  const url = new URL(request.url);
+  const origin = request.headers.get("Origin");
+  if (origin !== url.origin) return errorResponse("Cross-origin voice calls are not allowed.", 403);
+  if (!env.ASR_ENDPOINT) {
+    return errorResponse("The voice backend is not configured on this deployment; voice input is unavailable.", 503);
+  }
+  if (Number(request.headers.get("content-length")) > MAX_AUDIO_BYTES) return errorResponse("Audio clip too large.", 413);
+  const body = await readBodyBytes(request, MAX_AUDIO_BYTES);
+  if (body === null) return errorResponse("Audio clip too large.", 413);
+  if (body.byteLength === 0) return errorResponse("Audio clip is empty.", 400);
+  const headers: Record<string, string> = {
+    "Content-Type": request.headers.get("Content-Type") ?? "application/octet-stream",
+  };
+  if (env.ASR_API_KEY) headers.Authorization = `Bearer ${env.ASR_API_KEY}`;
+  let upstream: Response;
+  try {
+    upstream = await fetch(env.ASR_ENDPOINT, { method: "POST", headers, body, redirect: "manual", signal: request.signal });
+  } catch {
+    return errorResponse("The voice backend is unavailable.", 502);
+  }
+  if (!upstream.ok || !upstream.body) {
+    await upstream.body?.cancel().catch(() => {});
+    return errorResponse("The voice backend did not return a transcript.", 502);
+  }
+  return new Response(upstream.body, {
+    status: 200,
+    headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" },
+  });
+}
+
 async function handleAgentRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/api/voice/asr") return handleVoiceAsr(request, env);
   if (url.pathname !== "/api/agent") return env.ASSETS.fetch(request);
   if (request.method !== "POST") {
     const response = errorResponse("Use POST to talk to the agent.", 405);
