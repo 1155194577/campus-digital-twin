@@ -223,20 +223,21 @@ export function designMask(
       for (const holeScale of [0.7, 1, 1.3]) {
         const holeRadius = Math.max(3, Math.min(14, Math.round(base.holeRadius * holeScale * 2) / 2));
         const params: MaskParams = { ...base, style, holes, holeRadius };
+        candidates++;
+        if (!maskHoles(style, holes, holeRadius, params.patternRadius).length) continue;
         const map = simulateIlluminance(params, options);
         const score = eleganceScore(map);
-        candidates++;
         if (!best || score > best.score) best = { params, map, score, candidates: 0 };
       }
     }
   }
-  if (!best) throw new Error("No mask candidates were evaluated.");
   const preview = options.preview ?? options;
   const baseMap = simulateIlluminance(base, preview);
   const baseScore = eleganceScore(baseMap);
+  if (!best) return { params: base, map: baseMap, score: baseScore, candidates };
   const map = options.preview ? simulateIlluminance(best.params, preview) : best.map;
   const score = eleganceScore(map);
-  return score > baseScore
+  return score > baseScore || !maskHoles(base.style, base.holes, base.holeRadius, base.patternRadius).length
     ? { params: best.params, map, score, candidates }
     : { params: base, map: baseMap, score: baseScore, candidates };
 }

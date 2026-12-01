@@ -117,6 +117,12 @@ test("the design optimiser returns a valid candidate with a better or equal scor
   assert.ok(design.map.peak > 0);
 });
 
+test("the optimiser does not replace a ring pattern with an aperture-free mask", () => {
+  const base = { ...defaultMaskParams, style: "rings", patternRadius: 30 };
+  const { params } = designMask(base, { rays: 65536, resolution: 64, preview: {} });
+  assert.ok(maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius).length > 0);
+});
+
 test("a lower-scoring preview cannot replace the current mask", () => {
   const base = { ...defaultMaskParams, style: "spiral", patternRadius: 75, holeRadius: 5.5, bulbRadius: 35 };
   const current = simulateIlluminance(base);
