@@ -90,6 +90,22 @@ test("ring apertures swallowed by the cable bore do not project onto the wall", 
   assert.ok(energyAt(params.patternRadius) > 0);
 });
 
+test("petal apertures that clear the cable bore after sizing are kept", () => {
+  const params = { ...defaultMaskParams, holes: 12, holeRadius: 14, patternRadius: 60, bulbRadius: 2 };
+  const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
+  assert.equal(holes.length, 12);
+  const centerRadius = 0.58 * params.patternRadius;
+  const spacedRadius = centerRadius * Math.sin(Math.PI / 12) - 0.5;
+  for (const hole of holes) {
+    assert.ok(Math.abs(hole.radius - spacedRadius) < 1e-9);
+    assert.ok(Math.hypot(hole.x, hole.y) - hole.radius >= 21.9);
+  }
+  const { energy, extent, columns } = simulateIlluminance(params, { resolution: 151 });
+  const magnification = (params.maskDistance + params.wallDistance) / params.maskDistance;
+  const x = Math.floor(columns * (0.5 + centerRadius * magnification / extent));
+  assert.ok(energy[Math.floor(columns / 2) * columns + x] > 0);
+});
+
 test("large holes still leave material between apertures and around the rim", () => {
   const params = { ...defaultMaskParams, holeRadius: 14, patternRadius: 30 };
   for (const style of ["petals", "rings", "spiral"]) {
