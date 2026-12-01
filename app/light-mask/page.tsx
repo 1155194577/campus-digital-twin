@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, Lightbulb, LoaderCircle, Sparkles } from "lucide-react";
+import dynamic from "next/dynamic";
+import { ArrowLeft, Download, Lightbulb, LightbulbOff, LoaderCircle, Sparkles } from "lucide-react";
+import type { MaskSolidResponse } from "./buildMaskSolid.worker";
 import {
   buildMaskSTL,
   defaultMaskParams,
@@ -15,8 +17,11 @@ import {
   type IlluminationMap,
   type MaskParams,
   type MaskPrintStats,
+  type MaskSolid,
   type MaskStyle,
 } from "@/lib/light-mask";
+
+const MaskScene = dynamic(() => import("@/components/mask-scene"), { ssr: false });
 
 const WARM_STOPS: Array<[number, number, number]> = [
   [12, 10, 24],
@@ -66,8 +71,38 @@ export default function LightMaskPage() {
   const [progress, setProgress] = useState("");
   const [readout, setReadout] = useState<string | null>(null);
   const [download, setDownload] = useState<{ url: string; stats: MaskPrintStats } | null>(null);
+  const [preview, setPreview] = useState<{ shape: Pick<MaskParams, "style" | "holes" | "holeRadius" | "patternRadius">; solid: MaskSolid | null } | null>(null);
+  const [bulbOn, setBulbOn] = useState(true);
   const wallCanvas = useRef<HTMLCanvasElement>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { style, holes, holeRadius, patternRadius } = params;
+  const shape = useMemo(() => ({ style, holes, holeRadius, patternRadius }), [style, holes, holeRadius, patternRadius]);
+  const currentPreview = preview?.shape === shape ? preview : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    let worker: Worker | null = null;
+    const finish = (solid: MaskSolid | null) => {
+      if (!cancelled) setPreview({ shape, solid });
+      worker?.terminate();
+      worker = null;
+    };
+    const timer = setTimeout(() => {
+      try {
+        worker = new Worker(new URL("./buildMaskSolid.worker.ts", import.meta.url));
+        worker.onmessage = ({ data }: MessageEvent<MaskSolidResponse>) => finish(data);
+        worker.onerror = () => finish(null);
+        worker.postMessage(shape);
+      } catch {
+        finish(null);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      worker?.terminate();
+    };
+  }, [shape]);
 
   useEffect(() => {
     const canvas = wallCanvas.current;
@@ -196,9 +231,20 @@ export default function LightMaskPage() {
               {busy === "stl" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
               Download mask STL
             </button>
+            <button type="button" className="sim-button sim-bulb" onClick={() => setBulbOn(on => !on)} aria-pressed={bulbOn}>
+              {bulbOn ? <Lightbulb size={15} aria-hidden="true" /> : <LightbulbOff size={15} aria-hidden="true" />}
+              {bulbOn ? "Bulb on" : "Bulb off"}
+            </button>
           </div>
         </section>
         {progress && <p className="sim-progress" role="status">{progress}</p>}
+        <figure className="sim-scene-figure">
+          <MaskScene solid={currentPreview?.solid ?? null} bulbOn={bulbOn} bulbRadius={params.bulbRadius} />
+          {(!currentPreview || !currentPreview.solid) && <p className="sim-progress" role="status">
+            {currentPreview ? "The 3D shade could not be built. Try different aperture settings." : "Building the 3D shade…"}
+          </p>}
+          <figcaption>3D shade preview · drag to orbit, scroll to zoom · a point light shows the shade’s shadows on the backdrop</figcaption>
+        </figure>
         <figure className="sim-figure sim-wall-figure">
           <canvas ref={wallCanvas} width={120} height={120} className="sim-canvas sim-wall" aria-label="Simulated wall illumination behind the light mask" role="img" />
           <figcaption>Wall illuminance · soft shadows from the extended bulb source</figcaption>
@@ -214,7 +260,8 @@ export default function LightMaskPage() {
         <p className="sim-note">
           Rays sample the apparent disk of the spherical Lambertian bulb from the wall. The bulb’s solid angle and each ray’s
           incidence angle determine the relative illuminance, including penumbrae and spill around the thin-mask approximation.
-          The exported STL has a shade plate of radius {maskRadius(params).toFixed(0)} mm and a fixed-size socket collar not included in the optical model.
+          The exported STL is the same dished solid shown above: a shade of radius {maskRadius(params).toFixed(0)} mm with the aperture
+          pattern cut through its curved wall, a fixed-size socket collar and cable hole on top, 3 mm walls.
           Check the fit and use only with a suitable low-temperature light source.
         </p>
       </div>

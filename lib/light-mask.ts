@@ -1,4 +1,4 @@
-import initManifold, { type Manifold } from "manifold-3d";
+import initManifold from "manifold-3d";
 import { BufferGeometry, Float32BufferAttribute, Mesh } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { printerBed } from "./campus-stl.ts";
@@ -50,10 +50,12 @@ export const defaultMaskParams: MaskParams = {
   wallDistance: 420,
 };
 
-const maskThickness = 4;
+const wallThickness = 3;
 const collarHeight = 20;
 const collarOuter = 32.2;
 const collarInner = 21.7;
+const collarKeepout = collarOuter + wallThickness;
+const cableRadius = collarInner - 0.8;
 const maskMargin = 12;
 const minWeb = 1;
 export const defaultTraceRays = 360000;
@@ -76,17 +78,19 @@ export function maskRadius(params: Pick<MaskParams, "patternRadius">) {
 export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, patternRadius: number): Hole[] {
   const result: Hole[] = [];
   const count = Math.max(3, Math.round(holes));
+  const plateRadius = maskRadius({ patternRadius });
+  const targetCenter = collarKeepout + Math.min(holeRadius, (plateRadius - minWeb - collarKeepout) / 2);
   if (style === "petals") {
-    const tier = patternRadius * 0.58;
+    const tier = Math.max(patternRadius * 0.58, targetCenter);
     for (let i = 0; i < count; i++) {
       const angle = (2 * Math.PI * i) / count;
       result.push({ x: tier * Math.cos(angle), y: tier * Math.sin(angle), radius: holeRadius });
     }
-    result.push({ x: 0, y: 0, radius: holeRadius * 1.5 });
   } else if (style === "rings") {
     for (let ring = 0; ring < 3; ring++) {
-      const ringRadius = patternRadius * (0.32 + 0.34 * ring);
-      const points = Math.max(4, Math.round((2 * Math.PI * ringRadius) / (2.7 * holeRadius)));
+      const nominalRadius = patternRadius * (0.32 + 0.34 * ring);
+      const points = Math.max(4, Math.round((2 * Math.PI * nominalRadius) / (2.7 * holeRadius)));
+      const ringRadius = ring === 2 ? Math.max(nominalRadius, targetCenter) : nominalRadius;
       const offset = ring % 2 === 0 ? 0 : Math.PI / points;
       for (let i = 0; i < points; i++) {
         const angle = offset + (2 * Math.PI * i) / points;
@@ -95,25 +99,32 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
     }
   } else {
     let angle = 0;
-    let radius = 0;
+    let radius = collarKeepout + Math.min(holeRadius * 0.6, (plateRadius - minWeb - collarKeepout) / 2);
+    const endRadius = Math.max(radius, patternRadius);
     const pitch = 2.4 * holeRadius;
-    while (radius <= patternRadius) {
+    while (radius <= endRadius) {
       const step = pitch / Math.max(Math.hypot(radius, pitch), 1);
-      result.push({ x: radius * Math.cos(angle), y: radius * Math.sin(angle), radius: holeRadius * (0.6 + 0.4 * (radius / patternRadius)) });
+      const targetRadius = holeRadius * (0.6 + 0.4 * radius / endRadius);
+      result.push({ x: radius * Math.cos(angle), y: radius * Math.sin(angle), radius: Math.min(targetRadius, radius - collarKeepout) });
       angle += step;
       radius += (pitch / (2 * Math.PI)) * step;
     }
   }
-  const plateRadius = maskRadius({ patternRadius });
-  return result.map((hole, index) => {
+  const collarClearance = (hole: Hole) => Math.hypot(hole.x, hole.y) - collarKeepout;
+  const candidates = result.filter(hole => collarClearance(hole) > 0);
+  const spacedRadius = (hole: Hole, neighbors: Hole[]) => {
     let radius = Math.min(hole.radius, plateRadius - Math.hypot(hole.x, hole.y) - minWeb);
-    for (let i = 0; i < result.length; i++) {
-      if (i === index) continue;
-      const other = result[i];
+    for (const other of neighbors) {
+      if (other === hole) continue;
       radius = Math.min(radius, (Math.hypot(hole.x - other.x, hole.y - other.y) - minWeb) / 2);
     }
-    return { ...hole, radius };
-  }).filter(hole => hole.radius > 0);
+    return radius;
+  };
+  const kept = candidates.filter(hole => {
+    const radius = spacedRadius(hole, candidates);
+    return radius > 0 && radius <= collarClearance(hole) + 1e-9;
+  });
+  return kept.map(hole => ({ ...hole, radius: Math.min(spacedRadius(hole, kept), collarClearance(hole)) }));
 }
 
 export function simulateIlluminance(
@@ -222,20 +233,21 @@ export function designMask(
       for (const holeScale of [0.7, 1, 1.3]) {
         const holeRadius = Math.max(3, Math.min(14, Math.round(base.holeRadius * holeScale * 2) / 2));
         const params: MaskParams = { ...base, style, holes, holeRadius };
+        candidates++;
+        if (!maskHoles(style, holes, holeRadius, params.patternRadius).length) continue;
         const map = simulateIlluminance(params, options);
         const score = eleganceScore(map);
-        candidates++;
         if (!best || score > best.score) best = { params, map, score, candidates: 0 };
       }
     }
   }
-  if (!best) throw new Error("No mask candidates were evaluated.");
   const preview = options.preview ?? options;
   const baseMap = simulateIlluminance(base, preview);
   const baseScore = eleganceScore(baseMap);
+  if (!best) return { params: base, map: baseMap, score: baseScore, candidates };
   const map = options.preview ? simulateIlluminance(best.params, preview) : best.map;
   const score = eleganceScore(map);
-  return score > baseScore
+  return score > baseScore || !maskHoles(base.style, base.holes, base.holeRadius, base.patternRadius).length
     ? { params: best.params, map, score, candidates }
     : { params: base, map: baseMap, score: baseScore, candidates };
 }
@@ -259,54 +271,88 @@ export type MaskPrintStats = {
   bytes: number;
 };
 
-export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
+export type MaskSolid = {
+  positions: Float32Array;
+  indices: Uint32Array;
+  bounds: { min: [number, number, number]; max: [number, number, number] };
+  triangles: number;
+};
+
+export async function buildMaskSolid(params: Pick<MaskParams, "style" | "holes" | "holeRadius" | "patternRadius">): Promise<MaskSolid> {
   const { CrossSection, Manifold } = await loadSolidKernel();
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
   const shadeRadius = maskRadius(params);
-  const shade = CrossSection.circle(shadeRadius, 96);
-  const holeShapes = holes.map(hole => {
-    const circle = CrossSection.circle(hole.radius, 28);
-    try {
-      return circle.translate([hole.x, hole.y]);
-    } finally {
-      circle.delete();
-    }
-  });
-  const openings = CrossSection.union(holeShapes);
-  const plate = shade.subtract(openings);
-  const outer = CrossSection.circle(collarOuter, 80);
-  const inner = CrossSection.circle(collarInner, 80);
-  const collar = outer.subtract(inner);
-  const parts: Manifold[] = [];
-  const plateSolid = plate.extrude(maskThickness);
-  const collarExtrusion = collar.extrude(collarHeight);
+  const rise = shadeRadius * 0.45;
+  const capRadius = (shadeRadius * shadeRadius + rise * rise) / (2 * rise);
+  const innerRadius = capRadius - wallThickness;
+  const yOuter = (r: number) => rise - capRadius + Math.sqrt(Math.max(capRadius * capRadius - r * r, 0));
+  const yInner = (r: number) => rise - capRadius + Math.sqrt(Math.max(innerRadius * innerRadius - r * r, 0));
+  const samples = 28;
+  const profile: Array<[number, number]> = [];
+  for (let i = 0; i <= samples; i++) {
+    const r = (i / samples) * shadeRadius;
+    profile.push([r, yInner(r)]);
+  }
+  for (let i = samples; i >= 0; i--) {
+    const r = (i / samples) * shadeRadius;
+    profile.push([r, yOuter(r)]);
+  }
+  const collarTop = rise + collarHeight;
+  const collarJoin = yInner(collarInner) - 1;
+  const collarNeck = collarInner + wallThickness;
+  const collarProfile: Array<[number, number]> = [
+    [collarInner, collarJoin],
+    [collarNeck, collarJoin],
+    [collarNeck, rise],
+    [collarOuter, rise + collarOuter - collarNeck],
+    [collarOuter, collarTop],
+    [collarInner, collarTop],
+  ];
+  const allocated: Array<{ delete(): void }> = [];
+  const own = <T extends { delete(): void }>(object: T) => {
+    allocated.push(object);
+    return object;
+  };
   try {
-    parts.push(plateSolid, collarExtrusion.translate([0, 0, -collarHeight]));
+    const dome = own(Manifold.revolve(own(new CrossSection(profile, "Positive")), 96));
+    const collar = own(Manifold.revolve(own(new CrossSection(collarProfile, "Positive")), 80));
+    const cableCylinder = own(Manifold.cylinder(collarTop + 10 - collarJoin, cableRadius, cableRadius, 64));
+    const cable = own(cableCylinder.translate([0, 0, collarJoin - 6]));
+    const cutters = holes.map(hole => {
+      const cylinder = own(Manifold.cylinder(rise + wallThickness + 7, hole.radius, hole.radius, 32));
+      return own(cylinder.translate([hole.x, hole.y, -5]));
+    });
+    const pierced = cutters.length ? own(dome.subtract(own(Manifold.union(cutters)))) : dome;
+    const joined = own(Manifold.union([pierced, collar]));
+    const model = own(joined.subtract(cable));
+    if (model.status() !== "NoError" || model.isEmpty()) {
+      throw new Error("Mask solid is not printable.");
+    }
+    const bounds = model.boundingBox();
+    const mesh = model.getMesh();
+    return {
+      positions: mesh.vertProperties.slice(),
+      indices: mesh.triVerts.slice(),
+      bounds,
+      triangles: mesh.triVerts.length / 3,
+    };
   } finally {
-    collarExtrusion.delete();
+    for (const object of allocated.reverse()) object.delete();
   }
-  shade.delete(); holeShapes.forEach(h => h.delete()); openings.delete();
-  outer.delete(); inner.delete(); collar.delete();
-  plate.delete();
-  const model = Manifold.union(parts);
-  parts.forEach(p => p.delete());
-  if (model.status() !== "NoError" || model.isEmpty()) {
-    model.delete();
-    throw new Error("Mask solid is not printable.");
-  }
-  const bounds = model.boundingBox();
-  const mesh = model.getMesh() as unknown as { vertProperties: Float32Array; triVerts: Uint32Array };
-  model.delete();
+}
+
+export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
+  const solid = await buildMaskSolid(params);
   const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(mesh.vertProperties, 3));
-  geometry.setIndex(Array.from(mesh.triVerts));
+  geometry.setAttribute("position", new Float32BufferAttribute(solid.positions, 3));
+  geometry.setIndex(Array.from(solid.indices));
   const parsed = new STLExporter().parse(new Mesh(geometry), { binary: true }) as DataView;
   geometry.dispose();
   const data = new Uint8Array(parsed.buffer, parsed.byteOffset, parsed.byteLength);
   const triangles = (data.byteLength - 84) / 50;
-  const widthMm = Math.round(bounds.max[0] - bounds.min[0]);
-  const depthMm = Math.round(bounds.max[1] - bounds.min[1]);
-  const heightMm = Math.round(bounds.max[2] - bounds.min[2]);
+  const widthMm = Math.round(solid.bounds.max[0] - solid.bounds.min[0]);
+  const depthMm = Math.round(solid.bounds.max[1] - solid.bounds.min[1]);
+  const heightMm = Math.round(solid.bounds.max[2] - solid.bounds.min[2]);
   return {
     data,
     stats: {

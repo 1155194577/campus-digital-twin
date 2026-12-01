@@ -104,4 +104,6 @@ test("the turbine page renders solver controls and honest model notes", () => {
   assert.match(page, /annualEnergy/);
   assert.match(page, /lattice-Boltzmann/i);
   assert.match(page, /reduced-Reynolds|reduced-Re/i);
+  assert.match(page, /TurbineScene/);
+  assert.match(page, /tipSpeedRatio=\{params\.tipSpeedRatio\}/);
 });

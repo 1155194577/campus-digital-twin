@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { ArrowLeft, Gauge, LoaderCircle, Wind } from "lucide-react";
 import {
   annualEnergy,
@@ -13,6 +14,8 @@ import {
   type PowerCurvePoint,
 } from "@/lib/wind-turbine";
 import type { TurbineRequest, TurbineResponse } from "./simulateSavonius.worker";
+
+const TurbineScene = dynamic(() => import("@/components/turbine-scene"), { ssr: false });
 
 const defaultParams = {
   windSpeed: 6,
@@ -223,6 +226,14 @@ export default function WindTurbinePage() {
           </div>
         </section>
         {progress && <p className="sim-progress" role="status">{progress}</p>}
+        <TurbineScene
+          windSpeed={params.windSpeed}
+          tipSpeedRatio={params.tipSpeedRatio}
+          bucketRadius={params.bucketRadius}
+          overlapRatio={params.overlapRatio}
+          aspectRatio={params.aspectRatio}
+        />
+        <p className="sim-scene-hint">3D rotor spins at the physical tip speed λ·U/R of your settings — drag to orbit, raise the wind to spin faster.</p>
         <div className="sim-canvases">
           <figure className="sim-figure">
             <canvas ref={fieldCanvas} width={224} height={154} className="sim-canvas" aria-label="Simulated flow speed around the Savonius rotor" role="img" />
@@ -237,7 +248,8 @@ export default function WindTurbinePage() {
         <p className="sim-note">
           The solver is a D2Q9 lattice-Boltzmann flow with moving bounce-back blades and momentum-exchange torque sampling.
           It is a 2D reduced-Reynolds model: it reproduces the wake, self-starting direction and torque ripple of a Savonius,
-          but absolute Cp is not field-accurate.
+          but absolute Cp is not field-accurate. The 3D rotor above is kinematic — it spins at λ·U/R — while the CFD panel
+          computes the actual torque and power from the flow field.
         </p>
       </div>
     </div>
