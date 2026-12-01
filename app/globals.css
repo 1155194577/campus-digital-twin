@@ -411,6 +411,29 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
 .pa-sizes button.selected{background:#2b4c8c;border-color:#2b4c8c;color:#fff}
 .pa-spinner{animation:pa-spin 1s linear infinite}
 @keyframes pa-spin{to{transform:rotate(360deg)}}
+.sim-page{height:auto;min-height:100dvh}
+.sim-panel{flex:none;width:min(860px,100%);max-width:none;gap:14px}
+.sim-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 18px}
+.sim-controls label{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:#9aa4b5;font-weight:600}
+.sim-controls output{color:#e8ebf0;font-weight:700}
+.sim-controls input[type=range]{width:100%;accent-color:#2b4c8c;cursor:pointer}
+.sim-styles{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.sim-styles button{background:#1b212c;border:1px solid #2a3140;color:#c7cfdb;border-radius:999px;padding:7px 14px;font-size:12.5px;cursor:pointer;text-transform:capitalize}
+.sim-styles button:hover{border-color:#4a5a78;color:#fff}
+.sim-styles button.selected{background:#2b4c8c;border-color:#2b4c8c;color:#fff}
+.sim-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.sim-button{display:inline-flex;align-items:center;gap:7px;background:#2b4c8c;color:#fff;border:none;border-radius:10px;padding:10px 14px;font-size:13px;font-weight:700;cursor:pointer}
+.sim-button:hover{background:#35599f}
+.sim-button:disabled{opacity:.55;cursor:default}
+.sim-progress{margin:0;font-size:13px;color:#8eafff}
+.sim-canvases{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.sim-figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.sim-canvas{width:100%;height:auto;border-radius:10px;border:1px solid #232833;background:#0c0f14}
+.sim-wall{max-width:460px;image-rendering:auto}
+.sim-wall-figure{align-items:flex-start}
+.sim-figure figcaption{font-size:11.5px;color:#9aa4b5}
+.sim-readout{margin:0;font-size:13.5px;line-height:1.55;color:#c7cfdb;background:#1b212c;border:1px solid #2a3140;border-radius:10px;padding:10px 12px}
+.sim-note{margin:0;font-size:12px;line-height:1.5;color:#7d879b}
 .pa-note{font-size:9px;line-height:1.6;color:#9aa89f;margin:10px 0 0}
 
 .vh-page{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#101318;color:#e8ebf0;font-family:var(--font),"NA Print Chinese",sans-serif}

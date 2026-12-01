@@ -54,6 +54,22 @@
           "GIS data",
           "Digital twins"
         ]
+      },
+      {
+        "title": "Sustainable energy CFD",
+        "description": "Simulate airflow around vertical-axis wind turbines in the browser to find rotors that harvest more energy.",
+        "specialties": [
+          "Computational fluid dynamics",
+          "Savonius rotors"
+        ]
+      },
+      {
+        "title": "Optical simulation",
+        "description": "Trace light from physical sources through apertures to design luminaires and beautiful shadow patterns.",
+        "specialties": [
+          "Ray tracing",
+          "Illumination design"
+        ]
       }
     ]
   },
@@ -109,6 +125,44 @@
         ],
         "imageLabel": "Tactile STL render",
         "action": "View the tactile map tool"
+      },
+      {
+        "category": "CFD · Sustainable energy",
+        "title": "Savonius wind turbine studio",
+        "description": [
+          {
+            "text": "A lattice-Boltzmann flow solver spins a vertical-axis Savonius rotor blade by blade, measures its torque and power coefficient, and estimates annual energy, all computed live in the browser."
+          }
+        ],
+        "action": "Open the turbine studio",
+        "process": {
+          "title": "WIND TO POWER",
+          "steps": [
+            "Rasterise the spinning rotor",
+            "Solve the flow field each step",
+            "Accumulate torque into annual energy"
+          ],
+          "caption": "CFD pipeline"
+        }
+      },
+      {
+        "category": "Optics · Illumination design",
+        "title": "Physically traced light masks",
+        "description": [
+          {
+            "text": "Rays from a Lambertian bulb are traced through pierced masks onto the wall, so penumbrae and ambient spill emerge from real optics, and the most elegant mask exports as a printable STL."
+          }
+        ],
+        "action": "Open the light mask studio",
+        "process": {
+          "title": "BULB TO BEAM",
+          "steps": [
+            "Sample the spherical bulb source",
+            "Block rays at the mask apertures",
+            "Score elegance and print the mask"
+          ],
+          "caption": "Optics pipeline"
+        }
       }
     ]
   },

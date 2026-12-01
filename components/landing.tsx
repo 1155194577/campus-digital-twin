@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, Bot, Box, Eye, FlaskConical, Globe2, Languages, Phone, Share2 } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Bot, Box, Eye, FlaskConical, Globe2, Languages, Lightbulb, Phone, Share2, Wind } from "lucide-react";
 import BookDemoButton from "@/components/book-demo";
 import LegacyExplorerLink from "@/components/legacy-explorer-link";
 import enJson from "@/app/i18n/en.json";
@@ -16,12 +16,14 @@ type DescriptionSegment = { text?: string; link?: { label: string; href: string 
 
 const dictionaries: Record<LandingLanguage, Dict> = { en: enJson, zh: zhJson as unknown as Dict };
 
-const capabilityIcons = [Box, FlaskConical, Globe2];
+const capabilityIcons = [Box, FlaskConical, Globe2, Wind, Lightbulb];
 
 const projectMeta = [
   { href: "https://github.com/1155194577/3d-print" },
   { href: "/explore", image: "/showcase/campus-map.webp" },
   { href: "https://github.com/1155194577/py-touch-mapper-hk", image: "/showcase/hkstp-tactile.webp" },
+  { href: "/wind-turbine" },
+  { href: "/light-mask" },
 ];
 
 const goalHrefs: Record<number, string> = {
@@ -180,10 +182,10 @@ export default function LandingPage() {
                     ) : (
                       <figure className={styles.projectArt}>
                         <div className={styles.workflow}>
-                          <p>{t.work.processTitle}</p>
-                          <ol>{t.work.processSteps.map(step => <li key={step}>{step}</li>)}</ol>
+                          <p>{project.process ? project.process.title : t.work.processTitle}</p>
+                          <ol>{(project.process ? project.process.steps : t.work.processSteps).map(step => <li key={step}>{step}</li>)}</ol>
                         </div>
-                        <figcaption>{t.work.processCaption}</figcaption>
+                        <figcaption>{project.process ? project.process.caption : t.work.processCaption}</figcaption>
                       </figure>
                     )}
                     <div className={styles.projectCopy}>
