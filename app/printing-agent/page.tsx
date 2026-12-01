@@ -58,7 +58,7 @@ export default function PrintingAgentPage() {
   const mountedRef = useRef(true);
   const asrAbortRef = useRef<AbortController | null>(null);
   const spokenUpToRef = useRef(1);
-  const sendRef = useRef<(text: string) => Promise<void>>(async () => {});
+  const sendRef = useRef<(text: string, clearDraft?: boolean) => Promise<void>>(async () => {});
 
   useEffect(() => {
     const transcript = transcriptRef.current;
@@ -236,12 +236,12 @@ export default function PrintingAgentPage() {
     }
   };
 
-  const send = async (text: string) => {
+  const send = async (text: string, clearDraft = true) => {
     const trimmed = text.trim();
     if (!trimmed || abortRef.current) return;
     const id = nextId.current++;
     setMessages(current => [...current, { id, from: "user", text: trimmed }]);
-    setDraft("");
+    if (clearDraft) setDraft("");
     if (!campus) {
       appendAgentMessage("Give me a second — the campus data is still loading.");
       return;
@@ -304,7 +304,7 @@ export default function PrintingAgentPage() {
         const text = await transcribeSegment(segment, controller.signal);
         if (!mountedRef.current || controller.signal.aborted) return;
         setVoiceStatus(null);
-        await sendRef.current(text);
+        await sendRef.current(text, false);
       } catch (error) {
         if (controller.signal.aborted || !mountedRef.current) return;
         if (error instanceof VoiceBackendError && (error.status === 404 || error.status === 503)) {
