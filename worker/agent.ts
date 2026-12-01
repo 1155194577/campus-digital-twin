@@ -71,20 +71,27 @@ async function readBodyBytes(request: Request, limit: number) {
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 
 async function handleVoiceAsr(request: Request, env: Env): Promise<Response> {
+  if (request.method === "GET") {
+    if (!env.ASR_ENDPOINT) {
+      return errorResponse("The voice backend is not configured on this deployment; voice input is unavailable.", 503);
+    }
+    return json({ available: true }, 200);
+  }
+  if (request.method !== "POST") {
+    const response = errorResponse("Use POST to send audio to the voice backend.", 405);
+    response.headers.set("Allow", "GET, POST");
+    return response;
+  }
   const url = new URL(request.url);
   const origin = request.headers.get("Origin");
   if (origin !== url.origin) return errorResponse("Cross-origin voice calls are not allowed.", 403);
-  if (request.method !== "POST") {
-    const response = errorResponse("Use POST to send audio to the voice backend.", 405);
-    response.headers.set("Allow", "POST");
-    return response;
-  }
   if (!env.ASR_ENDPOINT) {
     return errorResponse("The voice backend is not configured on this deployment; voice input is unavailable.", 503);
   }
   if (Number(request.headers.get("content-length")) > MAX_AUDIO_BYTES) return errorResponse("Audio clip too large.", 413);
   const body = await readBodyBytes(request, MAX_AUDIO_BYTES);
   if (body === null) return errorResponse("Audio clip too large.", 413);
+  if (body.byteLength === 0) return errorResponse("Audio clip is empty.", 400);
   const headers: Record<string, string> = {
     "Content-Type": request.headers.get("Content-Type") ?? "application/octet-stream",
   };

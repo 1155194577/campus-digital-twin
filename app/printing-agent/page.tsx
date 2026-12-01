@@ -12,7 +12,7 @@ import { AGENT_ENDPOINT, agentRequest, createSseParser, finishToolCalls, keepRec
 import type { AgentMessage, StreamDelta } from "@/lib/agent-client";
 import { executeTool, parseToolArguments } from "@/lib/agent-tools";
 import type { ToolAttachment } from "@/lib/agent-tools";
-import { VoiceInput, cancelSpeech, speak, transcribeSegment } from "@/lib/voice-client";
+import { VoiceBackendError, VoiceInput, cancelSpeech, checkVoiceAvailable, speak, transcribeSegment } from "@/lib/voice-client";
 import type { VoiceSegment } from "@/lib/voice-client";
 import type { Campus } from "@/lib/types";
 
@@ -53,6 +53,10 @@ export default function PrintingAgentPage() {
   const downloadUrls = useRef(new Set<string>());
   const voiceRef = useRef<VoiceInput | null>(null);
   const busyRef = useRef(false);
+  const transcribingRef = useRef(false);
+  const voiceStartingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const asrAbortRef = useRef<AbortController | null>(null);
   const spokenUpToRef = useRef(1);
   const sendRef = useRef<(text: string) => Promise<void>>(async () => {});
 
@@ -62,9 +66,12 @@ export default function PrintingAgentPage() {
   }, [messages]);
 
   useEffect(() => {
+    mountedRef.current = true;
     const urls = downloadUrls.current;
     return () => {
+      mountedRef.current = false;
       abortRef.current?.abort();
+      asrAbortRef.current?.abort();
       voiceRef.current?.stop();
       cancelSpeech();
       for (const url of urls) URL.revokeObjectURL(url);
@@ -260,8 +267,8 @@ export default function PrintingAgentPage() {
   };
 
   useEffect(() => {
-    voiceRef.current?.setCaptureEnabled(!busy && !speaking);
-  }, [busy, speaking]);
+    voiceRef.current?.setCaptureEnabled(!busy && !speaking && !transcribing);
+  }, [busy, speaking, transcribing]);
 
   useEffect(() => {
     if (!voiceMode) {
@@ -277,17 +284,37 @@ export default function PrintingAgentPage() {
     speak(pending.map(message => message.text).join(" "), () => setSpeaking(false));
   }, [voiceMode, busy, messages]);
 
+  const stopVoiceMode = () => {
+    asrAbortRef.current?.abort();
+    asrAbortRef.current = null;
+    voiceRef.current?.stop();
+    voiceRef.current = null;
+    setVoiceMode(false);
+    setListening(false);
+  };
+
   const handleVoiceSegment = (segment: VoiceSegment) => {
-    if (busyRef.current) return;
+    if (busyRef.current || transcribingRef.current) return;
+    transcribingRef.current = true;
     setTranscribing(true);
+    const controller = new AbortController();
+    asrAbortRef.current = controller;
     void (async () => {
       try {
-        const text = await transcribeSegment(segment);
+        const text = await transcribeSegment(segment, controller.signal);
+        if (!mountedRef.current || controller.signal.aborted) return;
+        setVoiceStatus(null);
         await sendRef.current(text);
       } catch (error) {
+        if (controller.signal.aborted || !mountedRef.current) return;
+        if (error instanceof VoiceBackendError && (error.status === 404 || error.status === 503)) {
+          stopVoiceMode();
+        }
         setVoiceStatus(error instanceof Error ? error.message : "Voice transcription failed.");
       } finally {
-        setTranscribing(false);
+        if (asrAbortRef.current === controller) asrAbortRef.current = null;
+        transcribingRef.current = false;
+        if (mountedRef.current) setTranscribing(false);
       }
     })();
   };
@@ -296,24 +323,39 @@ export default function PrintingAgentPage() {
 
   const toggleVoice = async () => {
     if (voiceMode) {
-      voiceRef.current?.stop();
-      voiceRef.current = null;
-      setVoiceMode(false);
-      setListening(false);
+      stopVoiceMode();
+      setVoiceStatus(null);
       return;
     }
-    const input = new VoiceInput({
-      onSegment: segment => onSegmentRef.current(segment),
-      onSustainedSpeech: () => cancelSpeech(),
-      onListeningChange: setListening,
-    });
+    if (voiceStartingRef.current) return;
+    voiceStartingRef.current = true;
     try {
+      await checkVoiceAvailable();
+      if (!mountedRef.current) return;
+      const input = new VoiceInput({
+        onSegment: segment => onSegmentRef.current(segment),
+        onSustainedSpeech: () => {
+          cancelSpeech();
+          setSpeaking(false);
+        },
+        onListeningChange: setListening,
+        onError: error => setVoiceStatus(error.message),
+      });
       await input.start();
+      if (!mountedRef.current) {
+        input.stop();
+        return;
+      }
+      spokenUpToRef.current = nextId.current;
       voiceRef.current = input;
       setVoiceMode(true);
       setVoiceStatus(null);
     } catch (error) {
-      setVoiceStatus(error instanceof Error ? error.message : "Microphone access was denied.");
+      if (mountedRef.current) {
+        setVoiceStatus(error instanceof Error ? error.message : "Microphone access was denied.");
+      }
+    } finally {
+      voiceStartingRef.current = false;
     }
   };
 
@@ -375,7 +417,7 @@ export default function PrintingAgentPage() {
             </button>
           </form>
           {voiceStatus && <p className="pa-voice-status" role="status">{voiceStatus}</p>}
-          <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. With voice input on, each spoken segment is also sent to the configured speech backend for transcription, and replies are read aloud in your browser.</p>
+          <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. Without the backend, the page falls back to on-device matching. With voice input on, each spoken segment is sent to the configured speech backend for transcription, and replies are read aloud in your browser.</p>
         </section>
         <section className="pa-viewer" aria-label="3D model preview">
           <PrintViewer model={viewerModel} />

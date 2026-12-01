@@ -27,6 +27,7 @@ export class VoiceInput {
   private readonly onSegment: (segment: VoiceSegment) => void;
   private readonly onSustainedSpeech?: () => void;
   private readonly onListeningChange?: (listening: boolean) => void;
+  private readonly onError?: (error: Error) => void;
   private readonly silenceMs: number;
   private readonly maxSegmentMs: number;
   private readonly minSegmentMs: number;
@@ -52,6 +53,7 @@ export class VoiceInput {
     this.onSegment = options.onSegment;
     this.onSustainedSpeech = options.onSustainedSpeech;
     this.onListeningChange = options.onListeningChange;
+    this.onError = options.onError;
     this.silenceMs = options.silenceMs ?? 700;
     this.maxSegmentMs = options.maxSegmentMs ?? 15000;
     this.minSegmentMs = options.minSegmentMs ?? 400;
@@ -69,9 +71,19 @@ export class VoiceInput {
     } catch {
       throw new Error("Microphone access was denied or unavailable.");
     }
+    if (this.stopped) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
     this.stream = stream;
     const context = new AudioContext();
     if (context.state === "suspended") await context.resume().catch(() => {});
+    if (this.stopped) {
+      void context.close().catch(() => {});
+      stream.getTracks().forEach(track => track.stop());
+      this.stream = null;
+      return;
+    }
     const source = context.createMediaStreamSource(stream);
     const analyser = context.createAnalyser();
     analyser.fftSize = 1024;
@@ -152,6 +164,7 @@ export class VoiceInput {
       this.recorder = recorder;
     } catch {
       this.recorder = null;
+      this.onError?.(new Error("Audio recording could not start."));
     }
   }
 
@@ -168,11 +181,26 @@ export class VoiceInput {
   }
 }
 
+export class VoiceBackendError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "VoiceBackendError";
+    this.status = status;
+  }
+}
+
+const UNAVAILABLE_MESSAGE = "The voice backend is not configured on this deployment; voice input is unavailable.";
+
+let speechToken = 0;
+
 export function speechSupported() {
   return typeof window !== "undefined" && "speechSynthesis" in window;
 }
 
 export function cancelSpeech() {
+  speechToken += 1;
   if (speechSupported()) window.speechSynthesis.cancel();
 }
 
@@ -184,6 +212,10 @@ export function speak(text: string, onEnd?: () => void) {
     return;
   }
   cancelSpeech();
+  const token = speechToken;
+  const finish = () => {
+    if (token === speechToken) onEnd?.();
+  };
   const utterance = new SpeechSynthesisUtterance(text);
   const voices = window.speechSynthesis.getVoices();
   const wanted = CJK.test(text) ? /^(zh|yue|cmn)/i : /^en/i;
@@ -191,9 +223,24 @@ export function speak(text: string, onEnd?: () => void) {
   if (voice) utterance.voice = voice;
   utterance.lang = voice?.lang ?? (CJK.test(text) ? "zh-HK" : "en-US");
   utterance.rate = 1.05;
-  utterance.onend = () => onEnd?.();
-  utterance.onerror = () => onEnd?.();
+  utterance.onend = finish;
+  utterance.onerror = finish;
   window.speechSynthesis.speak(utterance);
+}
+
+export async function checkVoiceAvailable(signal?: AbortSignal): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(VOICE_ASR_ENDPOINT, { method: "GET", signal });
+  } catch {
+    throw new VoiceBackendError("The voice backend is unavailable.", 502);
+  }
+  const payload = (await response.json().catch(() => null)) as { available?: unknown; error?: { message?: unknown } } | null;
+  if (!response.ok || payload?.available !== true) {
+    const fallback = response.status === 404 || response.status === 503 ? UNAVAILABLE_MESSAGE : "The voice backend is unavailable.";
+    const message = typeof payload?.error?.message === "string" ? payload.error.message : fallback;
+    throw new VoiceBackendError(message, response.status);
+  }
 }
 
 export async function transcribeSegment(segment: VoiceSegment, signal?: AbortSignal): Promise<string> {
@@ -205,8 +252,9 @@ export async function transcribeSegment(segment: VoiceSegment, signal?: AbortSig
   });
   const payload = (await response.json().catch(() => null)) as { text?: unknown; error?: { message?: unknown } } | null;
   if (!response.ok) {
-    const message = typeof payload?.error?.message === "string" ? payload.error.message : "The voice backend is unavailable.";
-    throw new Error(message);
+    const fallback = response.status === 404 || response.status === 503 ? UNAVAILABLE_MESSAGE : "The voice backend is unavailable.";
+    const message = typeof payload?.error?.message === "string" ? payload.error.message : fallback;
+    throw new VoiceBackendError(message, response.status);
   }
   const text = typeof payload?.text === "string" ? payload.text.trim() : "";
   if (!text) throw new Error("The voice backend returned no words for that clip.");

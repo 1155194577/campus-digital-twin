@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { agentRequest, createSseParser, finishToolCalls, keepRecentTurns, mergeToolCalls, readChatChunk } from "../lib/agent-client.ts";
 import { agentSystemPrompt, agentTools, executeTool, parseToolArguments } from "../lib/agent-tools.ts";
+import { VoiceBackendError, checkVoiceAvailable, transcribeSegment } from "../lib/voice-client.ts";
 import worker from "../worker/agent.ts";
 
 const root = new URL("..", import.meta.url);
@@ -196,7 +197,7 @@ test("the worker proxies only same-origin POSTs to a fixed upstream model", asyn
   assert.equal(wrangler.main, "worker/agent.ts");
   assert.equal(wrangler.assets.directory, "./out");
   assert.equal(wrangler.assets.binding, "ASSETS");
-  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent"]);
+  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent", "/api/voice/asr"]);
 
   const emissions = ["data: first\n\n", "data: [DONE]\n\n"];
   const send = body => worker.fetch(new Request("https://twin.example/api/agent", {
@@ -234,4 +235,70 @@ test("the worker proxies only same-origin POSTs to a fixed upstream model", asyn
   assert.equal((await send(body)).status, 502);
   upstream.mock.mockImplementation(async () => Response.redirect("https://other.example/"));
   assert.equal((await send(body)).status, 502);
+});
+
+test("the worker handles voice ASR availability, origin checks, limits and proxying", async t => {
+  const assets = { fetch: async () => new Response("asset", { status: 200 }) };
+  const url = "https://twin.example/api/voice/asr";
+  const unconfigured = { ASSETS: assets };
+  const configured = { ASR_ENDPOINT: "https://asr.example/transcribe", ASR_API_KEY: "asr-secret", ASSETS: assets };
+
+  const getUnconfigured = await worker.fetch(new Request(url, { method: "GET" }), unconfigured);
+  assert.equal(getUnconfigured.status, 503);
+
+  const getConfigured = await worker.fetch(new Request(url, { method: "GET" }), configured);
+  assert.equal(getConfigured.status, 200);
+  assert.deepEqual(await getConfigured.json(), { available: true });
+
+  const put = await worker.fetch(new Request(url, { method: "PUT" }), configured);
+  assert.equal(put.status, 405);
+  assert.equal(put.headers.get("allow"), "GET, POST");
+
+  const foreign = await worker.fetch(new Request(url, { method: "POST", headers: { Origin: "https://evil.example" }, body: new Uint8Array([1, 2, 3]) }), configured);
+  assert.equal(foreign.status, 403);
+
+  const missingOrigin = await worker.fetch(new Request(url, { method: "POST", body: new Uint8Array([1, 2, 3]) }), configured);
+  assert.equal(missingOrigin.status, 403);
+
+  const headers = { Origin: "https://twin.example", "Content-Type": "audio/webm;codecs=opus" };
+  assert.equal((await worker.fetch(new Request(url, { method: "POST", headers, body: new Uint8Array([1, 2, 3]) }), unconfigured)).status, 503);
+  assert.equal((await worker.fetch(new Request(url, { method: "POST", headers, body: new Uint8Array(0) }), configured)).status, 400);
+  assert.equal((await worker.fetch(new Request(url, { method: "POST", headers: { ...headers, "Content-Length": String(11 * 1024 * 1024) }, body: new Uint8Array([1]) }), configured)).status, 413);
+
+  const upstream = t.mock.method(globalThis, "fetch", async (target, options) => {
+    assert.equal(target, "https://asr.example/transcribe");
+    assert.equal(options.method, "POST");
+    assert.equal(options.redirect, "manual");
+    assert.equal(options.headers["Content-Type"], "audio/webm;codecs=opus");
+    assert.equal(options.headers.Authorization, "Bearer asr-secret");
+    assert.deepEqual(Array.from(options.body), [1, 2, 3, 4]);
+    return new Response(JSON.stringify({ text: "Print New Asia College" }), { headers: { "Content-Type": "application/json" } });
+  });
+
+  const ok = await worker.fetch(new Request(url, { method: "POST", headers, body: new Uint8Array([1, 2, 3, 4]) }), configured);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { text: "Print New Asia College" });
+  assert.equal(upstream.mock.callCount(), 1);
+
+  upstream.mock.mockImplementation(async () => Response.redirect("https://other.example/"));
+  assert.equal((await worker.fetch(new Request(url, { method: "POST", headers, body: new Uint8Array([1]) }), configured)).status, 502);
+
+  upstream.mock.mockImplementation(async () => { throw new Error("down"); });
+  assert.equal((await worker.fetch(new Request(url, { method: "POST", headers, body: new Uint8Array([1]) }), configured)).status, 502);
+});
+
+test("voice client reports backend availability and transcribes segments", async t => {
+  const mockFetch = t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ available: true }), { status: 200 }));
+  await checkVoiceAvailable();
+  assert.equal(mockFetch.mock.callCount(), 1);
+
+  mockFetch.mock.mockImplementation(async () => new Response("Not Found", { status: 404 }));
+  await assert.rejects(() => checkVoiceAvailable(), error => error instanceof VoiceBackendError && error.status === 404 && /not configured/.test(error.message));
+
+  mockFetch.mock.mockImplementation(async () => new Response(JSON.stringify({ text: "  Print Shaw College  " }), { status: 200 }));
+  const text = await transcribeSegment({ audio: new Blob([new Uint8Array([1, 2])]), mimeType: "audio/webm" });
+  assert.equal(text, "Print Shaw College");
+
+  mockFetch.mock.mockImplementation(async () => new Response(JSON.stringify({ text: "   " }), { status: 200 }));
+  await assert.rejects(() => transcribeSegment({ audio: new Blob([new Uint8Array([1])]), mimeType: "audio/webm" }), /no words/);
 });
