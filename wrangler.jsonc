@@ -2,8 +2,10 @@
   "$schema": "https://unpkg.com/wrangler@4.167.0/config-schema.json",
   "name": "campus-digital-twin",
   "compatibility_date": "2025-09-01",
+  "main": "worker/agent.ts",
   "assets": {
     "directory": "./out",
+    "binding": "ASSETS",
     "not_found_handling": "404-page"
   }
 }
