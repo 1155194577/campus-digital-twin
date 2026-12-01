@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bot, CornerDownLeft, Download, LoaderCircle, Printer, User } from "lucide-react";
+import PrintViewer, { type PrintViewerModel } from "@/components/print-viewer";
 import { buildCampusSTL, printerBed } from "@/lib/campus-stl";
 import type { PrintStats, PrintTerrain } from "@/lib/campus-stl";
 import { decodeCampusTerrain } from "@/lib/campus-terrain";
@@ -37,6 +38,7 @@ export default function PrintingAgentPage() {
   const [terrain, setTerrain] = useState<TerrainGrid | null>(null);
   const [targetSize, setTargetSize] = useState(120);
   const [busy, setBusy] = useState(false);
+  const [viewerModel, setViewerModel] = useState<PrintViewerModel | null>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<AgentMessage[]>([]);
   const nextId = useRef(1);
@@ -91,8 +93,12 @@ export default function PrintingAgentPage() {
   };
 
   const toAttachment = (model: ToolAttachment): Attachment => {
-    const url = URL.createObjectURL(new Blob([model.data.buffer as ArrayBuffer], { type: "model/stl" }));
+    const data = model.data.byteOffset === 0 && model.data.byteLength === model.data.buffer.byteLength
+      ? model.data.buffer as ArrayBuffer
+      : model.data.slice().buffer as ArrayBuffer;
+    const url = URL.createObjectURL(new Blob([data], { type: "model/stl" }));
     downloadUrls.current.add(url);
+    setViewerModel({ data, filename: model.filename });
     return { filename: model.filename, url, stats: model.stats, notes: model.notes };
   };
 
@@ -246,44 +252,49 @@ export default function PrintingAgentPage() {
           <p>Campus 3D printing concierge · Creality K1C · CUHK Library · builds real STL files in your browser</p>
         </div>
       </header>
-      <main className="pa-panel" aria-label="Printing agent chat">
-        <div className="pa-transcript" ref={transcriptRef} tabIndex={0} role="log" aria-live="polite" aria-label="Conversation">
-          {messages.map(message => (
-            <div className={`pa-row pa-${message.from}`} key={message.id}>
-              <span className="pa-avatar" aria-hidden="true">{message.from === "agent" ? <Bot size={16} /> : <User size={16} />}</span>
-              <div className="pa-bubble">
-                <p>{message.text}</p>
-                {message.attachment && (
-                  <a className="pa-download" href={message.attachment.url} download={message.attachment.filename}>
-                    <Download size={14} aria-hidden="true" /> Download {message.attachment.filename}
-                  </a>
-                )}
+      <main className="pa-main">
+        <section className="pa-panel" aria-label="Printing agent chat">
+          <div className="pa-transcript" ref={transcriptRef} tabIndex={0} role="log" aria-live="polite" aria-label="Conversation">
+            {messages.map(message => (
+              <div className={`pa-row pa-${message.from}`} key={message.id}>
+                <span className="pa-avatar" aria-hidden="true">{message.from === "agent" ? <Bot size={16} /> : <User size={16} />}</span>
+                <div className="pa-bubble">
+                  <p>{message.text}</p>
+                  {message.attachment && (
+                    <a className="pa-download" href={message.attachment.url} download={message.attachment.filename}>
+                      <Download size={14} aria-hidden="true" /> Download {message.attachment.filename}
+                    </a>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-        <div className="pa-chips" role="group" aria-label="Quick prompts">
-          {QUICK_PROMPTS.map(prompt => (
-            <button key={prompt} type="button" onClick={() => void send(prompt)}>{prompt}</button>
-          ))}
-          <span className="pa-sizes" role="group" aria-label="Model size">
-            {SIZES.map(size => (
-              <button key={size} type="button" className={size === targetSize ? "selected" : ""} aria-pressed={size === targetSize} onClick={() => setTargetSize(size)}>{size} mm</button>
             ))}
-          </span>
-        </div>
-        <form className="pa-composer" onSubmit={onSubmit}>
-          <input
-            value={draft}
-            onChange={event => setDraft(event.target.value)}
-            placeholder="Which part of campus do you want to print?"
-            aria-label="Message the printing agent"
-          />
-          <button type="submit" disabled={busy || !campus} aria-label="Send">
-            {busy ? <LoaderCircle size={16} className="pa-spinner" aria-hidden="true" /> : <CornerDownLeft size={16} aria-hidden="true" />} Send
-          </button>
-        </form>
-        <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. Without the backend, the page falls back to on-device matching.</p>
+          </div>
+          <div className="pa-chips" role="group" aria-label="Quick prompts">
+            {QUICK_PROMPTS.map(prompt => (
+              <button key={prompt} type="button" onClick={() => void send(prompt)}>{prompt}</button>
+            ))}
+            <span className="pa-sizes" role="group" aria-label="Model size">
+              {SIZES.map(size => (
+                <button key={size} type="button" className={size === targetSize ? "selected" : ""} aria-pressed={size === targetSize} onClick={() => setTargetSize(size)}>{size} mm</button>
+              ))}
+            </span>
+          </div>
+          <form className="pa-composer" onSubmit={onSubmit}>
+            <input
+              value={draft}
+              onChange={event => setDraft(event.target.value)}
+              placeholder="Which part of campus do you want to print?"
+              aria-label="Message the printing agent"
+            />
+            <button type="submit" disabled={busy || !campus} aria-label="Send">
+              {busy ? <LoaderCircle size={16} className="pa-spinner" aria-hidden="true" /> : <CornerDownLeft size={16} aria-hidden="true" />} Send
+            </button>
+          </form>
+          <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. Without the backend, the page falls back to on-device matching.</p>
+        </section>
+        <section className="pa-viewer" aria-label="3D model preview">
+          <PrintViewer model={viewerModel} />
+        </section>
       </main>
     </div>
   );
