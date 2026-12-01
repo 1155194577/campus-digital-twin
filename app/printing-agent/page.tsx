@@ -122,7 +122,8 @@ export default function PrintingAgentPage() {
   };
 
   const agentTurn = async (text: string, signal: AbortSignal, campus: Campus) => {
-    const history = keepRecentTurns([...historyRef.current, { role: "user", content: text }], HISTORY_LIMIT);
+    const history = keepRecentTurns(historyRef.current, HISTORY_LIMIT - 1);
+    history.push({ role: "user", content: text });
 
     let messageId: number | null = null;
     let streamed = "";
@@ -191,7 +192,10 @@ export default function PrintingAgentPage() {
           history.push({ role: "tool", tool_call_id: call.id, name: call.function.name, content: outcome.content });
         }
       }
-      appendAgentMessage("I stopped after several tool rounds to stay on budget. Please ask again.");
+      const reply = "I stopped after several tool rounds to stay on budget. Please ask again.";
+      history.push({ role: "assistant", content: reply });
+      historyRef.current = keepRecentTurns(history, HISTORY_LIMIT);
+      appendAgentMessage(reply);
       return true;
     } catch {
       if (signal.aborted) return true;
