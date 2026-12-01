@@ -7,12 +7,12 @@ export const printerLine = "The Creality K1C in the CUHK Library has a 220 × 22
 
 export const collegeAliases: Record<Exclude<CuhkRegion, "non-college">, string[]> = {
   "chung-chi": ["Chung Chi College", "崇基學院", "崇基"],
-  "new-asia": ["New Asia College", "新亞書院", "新亞"],
+  "new-asia": ["New Asia College", "New Asia", "新亞書院", "新亞"],
   united: ["United College", "聯合書院", "聯合"],
   shaw: ["Shaw College", "逸夫書院", "逸夫"],
   morningside: ["Morningside College", "晨興書院", "晨興"],
   "sh-ho": ["S.H. Ho College", "善衡書院", "善衡"],
-  "cw-chu": ["CW Chu College", "敬文書院", "敬文"],
+  "cw-chu": ["CW Chu College", "C. W. Chu College", "敬文書院", "敬文"],
   "wu-yee-sun": ["Wu Yee Sun College", "伍宜孫書院", "伍宜孫"],
   "lee-woo-sing": ["Lee Woo Sing College", "和聲書院", "和聲"],
 };
@@ -47,48 +47,85 @@ function normalize(value: string) {
   return value.normalize("NFKC").toLowerCase().replace(/[·，。！？,!.?'"'""()（）]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function matchingBuilding(campus: Campus, term: string): Feature | null {
-  let best: Feature | null = null;
+function affirmativeClauses(text: string) {
+  const prompt = text.normalize("NFKC");
+  const clauses: string[] = [];
+  let start = 0;
+  let excludedFrom: number | undefined;
+  let excludesObject = false;
+  const markers = /(\b(?:instead\s+of|rather\s+than)\b|除了)|(\b(?:do\s+)?not\b(?!\s+only\b)|不要)|(\bbut\b|而是|而要|但是?|以外|之外)|\b(?:(?:3d\s+)?print|make|model(?!\s+of\b))\b|打印|列印/gi;
+  for (const match of prompt.matchAll(markers)) {
+    const [marker, objectExclusion, prohibition, contrast] = match;
+    const end = match.index + marker.length;
+    if (objectExclusion || prohibition) {
+      if (excludedFrom === undefined) clauses.push(prompt.slice(start, match.index));
+      excludedFrom = end;
+      excludesObject = Boolean(objectExclusion);
+    } else if (excludedFrom !== undefined) {
+      const beforeRequest = prompt.slice(excludedFrom, match.index);
+      if (contrast || /[,.。]\s*(?:please\s+)?$/i.test(beforeRequest) || (excludesObject && beforeRequest.trim())) {
+        start = end;
+        excludedFrom = undefined;
+      }
+      excludesObject = false;
+    }
+  }
+  if (excludedFrom === undefined) clauses.push(prompt.slice(start));
+  return clauses.map(normalize).filter(Boolean);
+}
+
+function matchLength(clauses: string[], names: string[]) {
+  return names.reduce((longest, name) => {
+    const normalized = normalize(name);
+    return clauses.some(clause => clause.includes(normalized)) ? Math.max(longest, normalized.length) : longest;
+  }, 0);
+}
+
+function matchingBuilding(campus: Campus, clauses: string[]) {
+  let best: { feature: Feature; length: number } | undefined;
   for (const feature of campus.features) {
     if (feature.kind !== "building" || !feature.name) continue;
-    const names = [feature.name, feature.localName ?? ""].map(normalize).filter(Boolean);
-    if (names.some(name => term.includes(name)) && (!best || feature.name.length > best.name.length)) {
-      best = feature;
-    }
+    const length = matchLength(clauses, [feature.name, feature.localName ?? ""]);
+    if (length > (best?.length ?? 0)) best = { feature, length };
   }
   return best;
 }
 
 export function resolveRequest(text: string, campus: Campus): PrintRequest | null {
-  const prompt = normalize(text);
-  if (!prompt) return null;
+  const clauses = affirmativeClauses(text);
+  if (!clauses.length) return null;
+  let best: PrintRequest | null = null;
+  let bestLength = 0;
   const station = stationFor("cuhk");
   for (const [region, aliases] of Object.entries(collegeAliases) as [Exclude<CuhkRegion, "non-college">, string[]][]) {
-    if (aliases.some(alias => prompt.includes(normalize(alias)))) {
-      const bounds = regionBounds(campus, region);
-      if (bounds) return { label: cuhkRegions[region].name, summary: "college region", bounds };
-    }
+    const length = matchLength(clauses, aliases);
+    if (length <= bestLength) continue;
+    const bounds = regionBounds(campus, region);
+    if (!bounds) continue;
+    best = { label: cuhkRegions[region].name, summary: "college region", bounds };
+    bestLength = length;
   }
-  if (station && (prompt.includes("university station") || prompt.includes("大學站") || prompt.includes("大學附近"))) {
+  const stationLength = matchLength(clauses, ["University Station", "MTR University Station", "大學站", "港鐵大學站", "大學附近"]);
+  if (station && stationLength > bestLength) {
     const [x, z] = projectPlace(station, campus.center);
-    return {
+    best = {
       label: "University Station",
       summary: "area within 250 m of the station",
       bounds: margin({ minX: x, minZ: z, maxX: x, maxZ: z }, 250),
     };
+    bestLength = stationLength;
   }
-  const around = /(?:around|near|附近|周邊|周边)\s*(.+)/.exec(prompt) ?? /(.+)\s*(?:around|near|附近)/.exec(prompt);
-  const target = around ? around[1] : prompt;
-  const building = matchingBuilding(campus, target);
-  if (building) {
-    const nearby = around !== null;
+  const match = matchingBuilding(campus, clauses);
+  if (match && match.length > bestLength) {
+    const building = match.feature;
+    const nearby = clauses.some(clause => /\b(?:nearby|around|near|surrounding)\b|附近|周邊|周边|一帶|一带/.test(clause));
     return {
       label: building.name,
       summary: nearby ? "area within 150 m of the building" : "building and its immediate surroundings",
       bounds: margin(boundsOf(building.points), nearby ? 150 : 40),
     };
   }
-  return null;
+  return best;
 }
 
 export function suggestions() {

@@ -83,7 +83,7 @@ def clean_name(description, key):
 
 
 def direction_of(description):
-    match = DIRECTION.search(fix_typos(description))
+    match = DIRECTION.search(KEY_SUFFIX.sub("", fix_typos(description)))
     return f"{match.group(1)}bound" if match else None
 
 

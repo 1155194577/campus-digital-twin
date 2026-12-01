@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { agentRequest, createSseParser, mergeToolCalls, readChatChunk } from "../lib/agent-client.ts";
+import { agentRequest, createSseParser, finishToolCalls, keepRecentTurns, mergeToolCalls, readChatChunk } from "../lib/agent-client.ts";
 import { agentSystemPrompt, agentTools, executeTool, parseToolArguments } from "../lib/agent-tools.ts";
 import worker from "../worker/agent.ts";
 
@@ -102,7 +102,56 @@ test("tool call fragments merge across stream chunks", () => {
   assert.deepEqual(parseToolArguments(merged[0].function.arguments), { query: "New Asia College" });
 });
 
+test("SSE handles split CRLF, comments, and multiline event data", () => {
+  const events = [];
+  let finished = false;
+  const parser = createSseParser(payload => events.push(payload), () => { finished = true; });
+  parser(':keep-alive\r');
+  parser('\ndata: {"a":\r\ndata: 1}\r\n\r');
+  parser('\ndata: [DONE]\r\n\r\n');
+  assert.deepEqual(events, ['{"a":\n1}']);
+  assert.equal(finished, true);
+  assert.deepEqual(readChatChunk("null"), { content: "", toolCalls: [], finished: false });
+});
+
+test("parallel tool calls collect index-only fragments without changing their IDs", () => {
+  const merged = mergeToolCalls([], [
+    { index: 1, function: { arguments: '{"query":' } },
+    { id: "stl", index: 0, function: { name: "build_stl", arguments: '{"query":' } },
+    { index: 0, function: { arguments: '"Shaw College"}' } },
+    { index: 1, id: "lookup", function: { name: "resolve_selection", arguments: '"New Asia College"}' } },
+  ]);
+  assert.deepEqual(finishToolCalls(merged), [
+    { id: "lookup", type: "function", function: { name: "resolve_selection", arguments: '{"query":"New Asia College"}' } },
+    { id: "stl", type: "function", function: { name: "build_stl", arguments: '{"query":"Shaw College"}' } },
+  ]);
+  assert.deepEqual(finishToolCalls([]), []);
+  assert.throws(() => finishToolCalls([{ index: 0 }]), /incomplete tool call/);
+});
+
+test("history eviction drops complete turns including all tool results", () => {
+  const prior = [{ role: "user" }, { role: "assistant" }, { role: "tool" }, { role: "tool" }, { role: "assistant" }];
+  const current = [{ role: "user" }, { role: "assistant" }];
+  assert.deepEqual(keepRecentTurns([...prior, ...current], 5), current);
+  assert.deepEqual(keepRecentTurns([...prior, ...current], 7), [...prior, ...current]);
+  assert.deepEqual(keepRecentTurns([], 24), []);
+  assert.deepEqual(keepRecentTurns(prior, 4), prior, "a single oversized turn must retain all tool results");
+});
+
+test("history retains the newest oversized turn without Array.prototype.findLastIndex", () => {
+  const newest = [{ role: "user" }, { role: "assistant" }, { role: "tool" }, { role: "assistant" }];
+  const history = [{ role: "user" }, { role: "assistant" }, ...newest];
+  history.findLastIndex = undefined;
+  assert.deepEqual(keepRecentTurns(history, 3), newest);
+  assert.deepEqual(keepRecentTurns([{ role: "assistant" }], 3), []);
+});
+
+test("the page saves the tool results and final assistant message when the round budget is exhausted", () => {
+  assert.match(page, /history\.push\(\{ role: "tool", tool_call_id: call\.id, name: call\.function\.name, content: outcome\.content \}\);\s*\}\s*\}\s*const reply = "I stopped after several tool rounds[^"]*";\s*history\.push\(\{ role: "assistant", content: reply \}\);\s*historyRef\.current = keepRecentTurns\(history, HISTORY_LIMIT\);/);
+});
+
 test("the page streams from the worker proxy and falls back on-device", () => {
+  assert.match(page, /const agentTurn = [\s\S]*?try \{\s*const history = keepRecentTurns/);
   assert.match(page, /AGENT_ENDPOINT/);
   assert.match(page, /createSseParser/);
   assert.match(page, /executeTool/);
@@ -127,22 +176,62 @@ test("the worker rejects unconfigured, cross-origin and non-POST agent calls", a
   const foreign = await worker.fetch(new Request(url, { method: "POST", headers: { Origin: "https://evil.example" }, body: "{}" }), configured);
   assert.equal(foreign.status, 403);
 
-  const unconfigured = await worker.fetch(new Request(url, { method: "POST", body: "{}" }), configured);
+  const missingOrigin = await worker.fetch(new Request(url, { method: "POST", body: "{}" }), configured);
+  assert.equal(missingOrigin.status, 403);
+
+  const headers = { Origin: new URL(url).origin };
+  const unconfigured = await worker.fetch(new Request(url, { method: "POST", headers, body: "{}" }), configured);
   assert.equal(unconfigured.status, 503);
 
-  const malformed = await worker.fetch(new Request(url, { method: "POST", body: "not json" }), { MISTRAL_API_KEY: "set", ASSETS: assets });
+  const malformed = await worker.fetch(new Request(url, { method: "POST", headers, body: "not json" }), { MISTRAL_API_KEY: "set", ASSETS: assets });
   assert.equal(malformed.status, 400);
 });
 
-test("the worker proxies only same-origin POSTs to a fixed upstream model", () => {
+test("the worker proxies only same-origin POSTs to a fixed upstream model", async t => {
   assert.match(workerSource, /pathname !== "\/api\/agent".*ASSETS\.fetch/s, "non-agent paths must fall through to static assets");
   assert.match(workerSource, /MISTRAL_API_KEY/);
   assert.match(workerSource, /request\.method !== "POST"/);
   assert.match(workerSource, /origin !== url\.origin/);
-  assert.match(workerSource, /payload\.stream = true/);
-  assert.match(workerSource, /payload\.model = MODEL/);
   assert.ok(!/sk-/.test(workerSource), "no API key material may be committed");
   assert.equal(wrangler.main, "worker/agent.ts");
   assert.equal(wrangler.assets.directory, "./out");
   assert.equal(wrangler.assets.binding, "ASSETS");
+  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent"]);
+
+  const emissions = ["data: first\n\n", "data: [DONE]\n\n"];
+  const send = body => worker.fetch(new Request("https://twin.example/api/agent", {
+    method: "POST",
+    headers: { Origin: "https://twin.example" },
+    body,
+  }), { MISTRAL_API_KEY: "mock", ASSETS: {} });
+  const upstream = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "https://api.mistral.ai/v1/chat/completions");
+    assert.equal(options.headers.Authorization, "Bearer mock");
+    assert.equal(options.redirect, "manual");
+    assert.deepEqual(JSON.parse(options.body), {
+      messages: [{ role: "user", content: "hello" }],
+      stream: true,
+      model: "mistral-small-latest",
+      temperature: 0.3,
+    });
+    return new Response(emissions.join(""), { headers: { "Content-Type": "text/event-stream" } });
+  });
+  for (const invalid of ["", "null", "[]", '{"messages":[]}']) {
+    assert.equal((await send(invalid)).status, 400);
+  }
+  assert.equal((await send("漢".repeat(90_000))).status, 413);
+  assert.equal(upstream.mock.callCount(), 0);
+  const body = JSON.stringify({ model: "other-model", stream: false, n: 20, messages: [{ role: "user", content: "hello" }] });
+  const response = await send(body);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/event-stream");
+  assert.equal(await response.text(), emissions.join(""));
+  assert.equal(upstream.mock.callCount(), 1);
+
+  upstream.mock.mockImplementation(async () => { throw new Error("unavailable"); });
+  assert.equal((await send(body)).status, 502);
+  upstream.mock.mockImplementation(async () => new Response("{}"));
+  assert.equal((await send(body)).status, 502);
+  upstream.mock.mockImplementation(async () => Response.redirect("https://other.example/"));
+  assert.equal((await send(body)).status, 502);
 });

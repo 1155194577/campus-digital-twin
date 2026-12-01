@@ -33,7 +33,9 @@ def main():
         + "".join(f"{o['zh']}{o['categoryZh']}{o['zhAddress']}" for o in d["orgs"])
         for d in vi_hk["districts"]
     )
-    codepoints.update(ord(char) for char in "".join(names) + print_ui + "涼亭" + landing_ui + vi_zh if ord(char) > 127)
+    cctv = json.loads((root / "public/data/td-cctv.json").read_text(encoding="utf-8"))
+    cctv_zh = "".join(camera.get("localName") or "" for camera in cctv["cameras"])
+    codepoints.update(ord(char) for char in "".join(names) + print_ui + "涼亭" + landing_ui + vi_zh + cctv_zh if ord(char) > 127)
 
     with TTFont(args.font, recalcTimestamp=False) as font:
         if missing := codepoints - font.getBestCmap().keys():
