@@ -118,6 +118,7 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
 
   function downloadTactileSheet() {
     if (!venue || !plan) return;
+    setError("");
     setTactileBusy("svg");
     try {
       const sheet = tactileIndoorSheet(venue, plan);
@@ -131,6 +132,7 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
 
   function downloadTactilePlate() {
     if (!venue || !plan) return;
+    setError("");
     setTactileBusy("stl");
     try {
       const model = tactileIndoorSTL(venue, plan);
@@ -182,7 +184,7 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
           <label htmlFor="indoor-feature">Room or amenity</label>
           <select ref={featureSelect} id="indoor-feature" value={selectedFeature} onChange={event => chooseFeature(event.target.value)}>
             <option value="">Choose a feature</option>
-            {featureLabels.map((label, index) => <option key={index} value={index}>{label}</option>)}
+            {featureLabels.map((label, index) => <option key={index} value={index}>{index + 1}. {label}</option>)}
           </select>
         </div>}
         {selectedFeature !== "" && <p className="indoor-feature-label">{featureLabels[Number(selectedFeature)]}</p>}

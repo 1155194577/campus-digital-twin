@@ -64,7 +64,7 @@ The indoor map of University Station (`public/data/cuhk-mtr-indoor.json`) comes 
 
 Indoor geometry, labels and points of interest are **© Mapxus and The Chinese University of Hong Kong**. The snapshot is included for display within this project only; it is not openly licensed like the OpenStreetMap data above. Consult Mapxus and CUHK before any other use or redistribution.
 
-The tactile sheets (`*-tactile.svg`) and tactile plates (`*-tactile.stl`) offered by the indoor plan viewer are derived artifacts generated in the browser from these two indoor snapshots, and inherit their display-only licensing. Braille on them is UEB grade 1 transcribing the English feature labels and floor names; no braille source data is used.
+The tactile sheets (`*-tactile.svg`) and tactile plates (`*-tactile.stl`) offered by the indoor plan viewer are derived artifacts generated in the browser from these two indoor snapshots, and inherit their display-only licensing. Braille on them is UEB grade 1 transcribing sheet titles and feature numbers; no braille source data is used.
 
 ## Student hostels
 
