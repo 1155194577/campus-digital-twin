@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot, CornerDownLeft, Download, LoaderCircle, Printer, User } from "lucide-react";
+import { Bot, CornerDownLeft, Download, LoaderCircle, Mic, MicOff, Printer, User } from "lucide-react";
 import PrintViewer, { type PrintViewerModel } from "@/components/print-viewer";
 import { buildCampusSTL, printerBed } from "@/lib/campus-stl";
 import type { PrintStats, PrintTerrain } from "@/lib/campus-stl";
@@ -12,6 +12,8 @@ import { AGENT_ENDPOINT, agentRequest, createSseParser, finishToolCalls, keepRec
 import type { AgentMessage, StreamDelta } from "@/lib/agent-client";
 import { executeTool, parseToolArguments } from "@/lib/agent-tools";
 import type { ToolAttachment } from "@/lib/agent-tools";
+import { VoiceInput, cancelSpeech, speak, transcribeSegment } from "@/lib/voice-client";
+import type { VoiceSegment } from "@/lib/voice-client";
 import type { Campus } from "@/lib/types";
 
 type Attachment = { filename: string; url: string; stats: PrintStats; notes: string[] };
@@ -38,12 +40,21 @@ export default function PrintingAgentPage() {
   const [terrain, setTerrain] = useState<TerrainGrid | null>(null);
   const [targetSize, setTargetSize] = useState(120);
   const [busy, setBusy] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const [viewerModel, setViewerModel] = useState<PrintViewerModel | null>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<AgentMessage[]>([]);
   const nextId = useRef(1);
   const abortRef = useRef<AbortController | null>(null);
   const downloadUrls = useRef(new Set<string>());
+  const voiceRef = useRef<VoiceInput | null>(null);
+  const busyRef = useRef(false);
+  const spokenUpToRef = useRef(1);
+  const sendRef = useRef<(text: string) => Promise<void>>(async () => {});
 
   useEffect(() => {
     const transcript = transcriptRef.current;
@@ -54,6 +65,8 @@ export default function PrintingAgentPage() {
     const urls = downloadUrls.current;
     return () => {
       abortRef.current?.abort();
+      voiceRef.current?.stop();
+      cancelSpeech();
       for (const url of urls) URL.revokeObjectURL(url);
       urls.clear();
     };
@@ -227,6 +240,7 @@ export default function PrintingAgentPage() {
       return;
     }
     setBusy(true);
+    busyRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -234,13 +248,73 @@ export default function PrintingAgentPage() {
       if (!handled) await localTurn(trimmed, controller.signal);
     } finally {
       setBusy(false);
+      busyRef.current = false;
       abortRef.current = null;
     }
   };
+  sendRef.current = send;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     void send(draft);
+  };
+
+  useEffect(() => {
+    voiceRef.current?.setCaptureEnabled(!busy && !speaking);
+  }, [busy, speaking]);
+
+  useEffect(() => {
+    if (!voiceMode) {
+      cancelSpeech();
+      setSpeaking(false);
+      return;
+    }
+    if (busy) return;
+    const pending = messages.filter(message => message.from === "agent" && message.id >= spokenUpToRef.current);
+    if (!pending.length) return;
+    spokenUpToRef.current = nextId.current;
+    setSpeaking(true);
+    speak(pending.map(message => message.text).join(" "), () => setSpeaking(false));
+  }, [voiceMode, busy, messages]);
+
+  const handleVoiceSegment = (segment: VoiceSegment) => {
+    if (busyRef.current) return;
+    setTranscribing(true);
+    void (async () => {
+      try {
+        const text = await transcribeSegment(segment);
+        await sendRef.current(text);
+      } catch (error) {
+        setVoiceStatus(error instanceof Error ? error.message : "Voice transcription failed.");
+      } finally {
+        setTranscribing(false);
+      }
+    })();
+  };
+  const onSegmentRef = useRef(handleVoiceSegment);
+  onSegmentRef.current = handleVoiceSegment;
+
+  const toggleVoice = async () => {
+    if (voiceMode) {
+      voiceRef.current?.stop();
+      voiceRef.current = null;
+      setVoiceMode(false);
+      setListening(false);
+      return;
+    }
+    const input = new VoiceInput({
+      onSegment: segment => onSegmentRef.current(segment),
+      onSustainedSpeech: () => cancelSpeech(),
+      onListeningChange: setListening,
+    });
+    try {
+      await input.start();
+      voiceRef.current = input;
+      setVoiceMode(true);
+      setVoiceStatus(null);
+    } catch (error) {
+      setVoiceStatus(error instanceof Error ? error.message : "Microphone access was denied.");
+    }
   };
 
   return (
@@ -280,6 +354,16 @@ export default function PrintingAgentPage() {
             </span>
           </div>
           <form className="pa-composer" onSubmit={onSubmit}>
+            <button
+              type="button"
+              className={`pa-mic${voiceMode && listening ? " listening" : ""}`}
+              onClick={() => void toggleVoice()}
+              aria-pressed={voiceMode}
+              aria-label={voiceMode ? "Stop voice input" : "Start voice input"}
+              title={voiceMode ? "Stop voice input" : "Speak to the agent"}
+            >
+              {transcribing ? <LoaderCircle size={16} className="pa-spinner" aria-hidden="true" /> : voiceMode ? <Mic size={16} aria-hidden="true" /> : <MicOff size={16} aria-hidden="true" />}
+            </button>
             <input
               value={draft}
               onChange={event => setDraft(event.target.value)}
@@ -290,7 +374,8 @@ export default function PrintingAgentPage() {
               {busy ? <LoaderCircle size={16} className="pa-spinner" aria-hidden="true" /> : <CornerDownLeft size={16} aria-hidden="true" />} Send
             </button>
           </form>
-          <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. Without the backend, the page falls back to on-device matching.</p>
+          {voiceStatus && <p className="pa-voice-status" role="status">{voiceStatus}</p>}
+          <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. With voice input on, each spoken segment is also sent to the configured speech backend for transcription, and replies are read aloud in your browser.</p>
         </section>
         <section className="pa-viewer" aria-label="3D model preview">
           <PrintViewer model={viewerModel} />
