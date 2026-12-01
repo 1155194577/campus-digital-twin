@@ -4,16 +4,20 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, AudioLines, Download, LoaderCircle, Sparkles } from "lucide-react";
 import {
+  barrierTileSize,
   buildBarrierSTL,
   defaultMetasurfaceParams,
-  designBarrier,
   foldedPathMm,
-  simulateMetasurface,
+  maxBandCount,
+  maxPanelThickness,
+  minBandCount,
+  minPanelThickness,
   unitCellHeight,
   type MetasurfaceSimulation,
   type SpectrumPoint,
   type WaveField,
 } from "@/lib/acoustic-metasurface";
+import type { SolverRequest, SolverResponse } from "./solver.worker";
 
 function drawField(canvas: HTMLCanvasElement, field: WaveField) {
   const context = canvas.getContext("2d");
@@ -55,20 +59,25 @@ function drawSpectrum(canvas: HTMLCanvasElement, spectrum: SpectrumPoint[], stra
   context.fillStyle = "#141a24";
   context.fillRect(0, 0, width, height);
   if (!spectrum.length) return;
+  const minFrequency = spectrum[0].frequency;
   const maxFrequency = spectrum[spectrum.length - 1].frequency;
-  const losses = spectrum.map(point => point.transmissionLoss);
-  const maxLoss = Math.max(20, ...losses, ...(straight ?? []).map(point => point.transmissionLoss));
-  const px = (frequency: number) => 30 + (frequency / maxFrequency) * (width - 42);
-  const py = (loss: number) => height - 22 - (loss / maxLoss) * (height - 36);
-  context.strokeStyle = "#2a3140";
-  context.beginPath();
-  context.moveTo(30, py(0));
-  context.lineTo(width - 12, py(0));
-  context.stroke();
+  const losses = [...spectrum, ...(straight ?? [])].map(point => point.transmissionLoss);
+  const minLoss = 10 * Math.floor(Math.min(0, ...losses) / 10);
+  const maxLoss = 10 * Math.ceil(Math.max(20, ...losses) / 10);
+  const px = (frequency: number) => 46 + ((frequency - minFrequency) / (maxFrequency - minFrequency)) * (width - 70);
+  const py = (loss: number) => height - 30 - ((loss - minLoss) / (maxLoss - minLoss)) * (height - 70);
   context.fillStyle = "#9aa4b5";
-  context.font = "11px system-ui";
+  context.font = "13px system-ui";
+  for (let loss = minLoss; loss <= maxLoss; loss += 10) {
+    context.strokeStyle = "#2a3140";
+    context.beginPath();
+    context.moveTo(46, py(loss));
+    context.lineTo(width - 24, py(loss));
+    context.stroke();
+    context.fillText(String(loss), 22, py(loss) + 4);
+  }
   for (const frequency of [500, 2000, 4000, 6000]) {
-    context.fillText(String(frequency), px(frequency) - 10, height - 6);
+    context.fillText(String(frequency), px(frequency) - 14, height - 10);
   }
   const drawCurve = (points: SpectrumPoint[], color: string) => {
     context.strokeStyle = color;
@@ -84,14 +93,14 @@ function drawSpectrum(canvas: HTMLCanvasElement, spectrum: SpectrumPoint[], stra
   drawCurve(spectrum, "#e8a13a");
   context.lineWidth = 1;
   context.fillStyle = "#e8a13a";
-  context.fillText("labyrinth", 34, 14);
+  context.fillText("labyrinth", 46, 20);
   if (straight) {
     context.fillStyle = "#6b7687";
-    context.fillText("straight holes", 34, 28);
+    context.fillText("straight holes", 125, 20);
   }
   context.fillStyle = "#9aa4b5";
   context.save();
-  context.translate(8, height / 2 + 20);
+  context.translate(12, height / 2 + 20);
   context.rotate(-Math.PI / 2);
   context.fillText("TL dB", 0, 0);
   context.restore();
@@ -106,7 +115,8 @@ export default function AcousticMetasurfacePage() {
   const [download, setDownload] = useState<{ url: string; widthMm: number; depthMm: number; heightMm: number; fitsBed: boolean } | null>(null);
   const fieldCanvas = useRef<HTMLCanvasElement>(null);
   const spectrumCanvas = useRef<HTMLCanvasElement>(null);
-  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const solverWorker = useRef<Worker | null>(null);
+  const { stacks, widthRepeats } = barrierTileSize(params);
 
   useEffect(() => {
     const canvas = fieldCanvas.current;
@@ -118,56 +128,71 @@ export default function AcousticMetasurfacePage() {
     if (spectrumCanvas.current) drawSpectrum(spectrumCanvas.current, simulation?.spectrum ?? [], simulation?.straightSpectrum ?? null);
   }, [simulation]);
   useEffect(() => () => {
-    if (pending.current !== null) clearTimeout(pending.current);
+    solverWorker.current?.terminate();
+  }, []);
+  useEffect(() => () => {
     if (download) URL.revokeObjectURL(download.url);
   }, [download]);
 
   const changeParams = (changes: Partial<typeof defaultMetasurfaceParams>) => {
-    setParams(current => ({ ...current, ...changes }));
+    setParams(current => {
+      const next = { ...current, ...changes };
+      return { ...next, thickness: Math.max(next.thickness, minPanelThickness(next.channelWidth)) };
+    });
     setSimulation(null);
     setReadout(null);
     setDownload(null);
     setProgress("");
   };
 
-  const runWave = () => {
-    if (busy) return;
-    setBusy("wave");
-    setProgress("Propagating the acoustic pulse\u2026");
-    pending.current = setTimeout(() => {
-      const result = simulateMetasurface(params);
-      setSimulation(result);
-      const straightPoint = result.straightSpectrum?.find(point => point.frequency === 1000);
-      const labyrinthPoint = result.spectrum.find(point => point.frequency === 1000);
-      setReadout(
-        `${params.thickness.toFixed(1)} mm panel with ${params.channelWidth.toFixed(1)} mm channels and ${params.bandCount} coils: ` +
-        `the labyrinth folds a ${foldedPathMm(params).toFixed(0)} mm acoustic path into the panel (${(foldedPathMm(params) / params.thickness).toFixed(1)}\u00d7 its thickness) ` +
-        `and keeps ${(result.metrics.openFraction * 100).toFixed(0)} % open to air. ` +
-        `Average blockage 0.5\u20132 kHz: ${result.bandAverageTransmissionLoss.toFixed(1)} dB (peak ${result.peak.transmissionLoss.toFixed(1)} dB at ${result.peak.frequency} Hz). ` +
-        `Straight holes with the same open area: ${straightPoint ? straightPoint.transmissionLoss.toFixed(1) : "?"} dB at 1 kHz versus ${labyrinthPoint ? labyrinthPoint.transmissionLoss.toFixed(1) : "?"} dB for the labyrinth.`,
-      );
+  const runSolver = (kind: SolverRequest["kind"]) => {
+    if (busy || solverWorker.current) return;
+    setBusy(kind);
+    if (kind === "design") setDownload(null);
+    setProgress(kind === "design" ? "Screening coil and thickness candidates…" : "Propagating the acoustic pulse…");
+    const finish = () => {
+      solverWorker.current?.terminate();
+      solverWorker.current = null;
       setBusy(null);
       setProgress("");
-    }, 30);
-  };
-
-  const runDesign = () => {
-    if (busy) return;
-    setBusy("design");
-    setProgress("Screening coil and thickness candidates\u2026");
-    pending.current = setTimeout(() => {
-      const design = designBarrier(params);
-      const before = simulateMetasurface(params, { withField: false, comparison: false });
-      setParams(design.params);
-      setSimulation(design);
-      setReadout(
-        `Screened coil and thickness candidates and chose ${design.params.bandCount} coils at ${design.params.thickness.toFixed(1)} mm: ` +
-        `average blockage 0.5\u20132 kHz ${design.bandAverageTransmissionLoss.toFixed(1)} dB versus ${before.bandAverageTransmissionLoss.toFixed(1)} dB for the starting design, ` +
-        `weighing ${design.metrics.arealMass.toFixed(1)} kg/m\u00b2. Select Download tile STL to export it.`,
-      );
-      setBusy(null);
-      setProgress("");
-    }, 30);
+    };
+    const fail = () => {
+      setReadout("The acoustic calculation could not be completed.");
+      finish();
+    };
+    try {
+      const worker = new Worker(new URL("./solver.worker.ts", import.meta.url));
+      solverWorker.current = worker;
+      worker.onerror = fail;
+      worker.onmessageerror = fail;
+      worker.onmessage = ({ data }: MessageEvent<SolverResponse>) => {
+        const { result, startingLoss } = data;
+        setSimulation(result);
+        if (startingLoss !== undefined) {
+          setParams(result.params);
+          setReadout(
+            `Screened coil and thickness candidates and chose ${result.params.bandCount} coils at ${result.params.thickness.toFixed(1)} mm: ` +
+            `average blockage 0.5–2 kHz ${result.bandAverageTransmissionLoss.toFixed(1)} dB versus ${startingLoss.toFixed(1)} dB for the starting design, ` +
+            `weighing ${result.metrics.arealMass.toFixed(1)} kg/m². Select Download tile STL to export it.`,
+          );
+        } else {
+          const straightPoint = result.straightSpectrum?.find(point => point.frequency === 1000);
+          const labyrinthPoint = result.spectrum.find(point => point.frequency === 1000);
+          const path = foldedPathMm(params);
+          setReadout(
+            `${params.thickness.toFixed(1)} mm panel with ${params.channelWidth.toFixed(1)} mm channels and ${params.bandCount} coils: ` +
+            `the labyrinth folds a ${path.toFixed(0)} mm acoustic path into the panel (${(path / params.thickness).toFixed(1)}× its thickness) ` +
+            `and keeps ${(result.metrics.openFraction * 100).toFixed(0)} % open to air. ` +
+            `Average blockage 0.5–2 kHz: ${result.bandAverageTransmissionLoss.toFixed(1)} dB (peak ${result.peak.transmissionLoss.toFixed(1)} dB at ${result.peak.frequency} Hz). ` +
+            `Straight holes with the same open area: ${straightPoint ? straightPoint.transmissionLoss.toFixed(1) : "?"} dB at 1 kHz versus ${labyrinthPoint ? labyrinthPoint.transmissionLoss.toFixed(1) : "?"} dB for the labyrinth.`,
+          );
+        }
+        finish();
+      };
+      worker.postMessage({ kind, params } satisfies SolverRequest);
+    } catch {
+      fail();
+    }
   };
 
   const runExport = async () => {
@@ -192,26 +217,26 @@ export default function AcousticMetasurfacePage() {
         <Link className="pa-home" href="/"><ArrowLeft size={14} aria-hidden="true" /> meshPotato</Link>
         <div className="pa-title">
           <h1><AudioLines size={18} aria-hidden="true" /> Acoustic metasurface studio</h1>
-          <p>Full-wave simulation of a 3D printed labyrinth sound barrier that blocks noise while staying thin and ventilated.</p>
+          <p>Simulate, compare and print a thin, ventilated labyrinth sound barrier.</p>
         </div>
       </header>
       <div className="pa-panel sim-panel">
         <section className="sim-controls" aria-label="Barrier parameters">
           <label>Panel thickness <output>{params.thickness.toFixed(1)} mm</output>
-            <input type="range" min={6} max={30} step={0.5} disabled={busy !== null} value={params.thickness} onChange={event => changeParams({ thickness: Number(event.target.value) })} />
+            <input type="range" min={minPanelThickness(params.channelWidth)} max={maxPanelThickness} step={0.5} disabled={busy !== null} value={params.thickness} onChange={event => changeParams({ thickness: Number(event.target.value) })} />
           </label>
           <label>Channel width <output>{params.channelWidth.toFixed(1)} mm</output>
             <input type="range" min={0.8} max={2.5} step={0.1} disabled={busy !== null} value={params.channelWidth} onChange={event => changeParams({ channelWidth: Number(event.target.value) })} />
           </label>
           <label>Serpentine coils <output>{params.bandCount}</output>
-            <input type="range" min={4} max={14} step={2} disabled={busy !== null} value={params.bandCount} onChange={event => changeParams({ bandCount: Number(event.target.value) })} />
+            <input type="range" min={minBandCount} max={maxBandCount} step={2} disabled={busy !== null} value={params.bandCount} onChange={event => changeParams({ bandCount: Number(event.target.value) })} />
           </label>
           <div className="sim-actions">
-            <button type="button" className="sim-button" onClick={runWave} disabled={busy !== null}>
+            <button type="button" className="sim-button" onClick={() => runSolver("wave")} disabled={busy !== null}>
               {busy === "wave" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <AudioLines size={15} aria-hidden="true" />}
               Run wave simulation
             </button>
-            <button type="button" className="sim-button" onClick={runDesign} disabled={busy !== null}>
+            <button type="button" className="sim-button" onClick={() => runSolver("design")} disabled={busy !== null}>
               {busy === "design" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
               Design barrier
             </button>
@@ -224,32 +249,34 @@ export default function AcousticMetasurfacePage() {
         {progress && <p className="sim-progress" role="status">{progress}</p>}
         <div className="sim-canvases">
           <figure className="sim-figure">
-            <canvas ref={fieldCanvas} width={216} height={108} className="sim-canvas" aria-label="Simulated pressure field through the labyrinth barrier" role="img" />
+            <canvas ref={fieldCanvas} width={simulation?.field.columns ?? 420} height={simulation?.field.rows ?? 210} className="sim-canvas" aria-label="Simulated pressure field through the labyrinth barrier" role="img" />
             <figcaption>Pressure field · red = compression, blue = rarefaction, orange = printed walls</figcaption>
           </figure>
           <figure className="sim-figure">
-            <canvas ref={spectrumCanvas} width={216} height={108} className="sim-canvas" aria-label="Transmission loss spectrum of the barrier" role="img" />
+            <canvas ref={spectrumCanvas} width={420} height={210} className="sim-canvas" aria-label="Transmission loss spectrum of the barrier" role="img" />
             <figcaption>Transmission loss · labyrinth vs straight holes of the same open area</figcaption>
           </figure>
         </div>
-        <p className="sim-scene-hint">Each unit cell is {unitCellHeight(params).toFixed(1)} mm tall; the exported tile stacks 3 cells × 2 columns.</p>
+        <p className="sim-scene-hint">Each unit cell is {unitCellHeight(params).toFixed(1)} mm tall; the exported tile stacks {stacks} cells × {widthRepeats} columns.</p>
         {readout && <p className="sim-readout" role="status">{readout}</p>}
+        {simulation && <p className="sim-scene-hint">
+          Printed PETG: {simulation.metrics.arealMass.toFixed(1)} kg/m². Mass-law reference at 1 kHz for the same average loss:
+          {" "}{simulation.metrics.massLawArealMass.toFixed(1)} kg/m² ({simulation.metrics.steelMm.toFixed(2)} mm of steel
+          or {simulation.metrics.concreteMm.toFixed(2)} mm of concrete).
+        </p>}
         {download && (
           <a className="pa-download" href={download.url} download="acoustic-metasurface-tile.stl">
             <Download size={15} aria-hidden="true" />
-            acoustic-metasurface-tile.stl · {download.widthMm} × {download.depthMm} × {download.heightMm} mm
+            acoustic-metasurface-tile.stl · {download.widthMm.toFixed(1)} × {download.depthMm.toFixed(1)} × {download.heightMm.toFixed(1)} mm
             {download.fitsBed ? "" : " · exceeds the 220 × 220 × 250 mm bed"}
           </a>
         )}
         <p className="sim-note">
           The solver is a finite-difference time-domain wave equation on a staggered grid with rigid wall boundaries and a
           graded absorbing sponge, excited by a Gaussian-plane pulse and analysed with a Goertzel transform into a transmission
-          loss spectrum. Traditional barriers stop sound with sheer mass; this barrier instead forces the wave through a
-          folded {foldedPathMm(params).toFixed(0)} mm channel inside a {params.thickness.toFixed(0)} mm panel, so the same {params.thickness.toFixed(0)} mm of
-          printed PETG ({simulation ? simulation.metrics.arealMass.toFixed(1) : "8"} kg/m²) blocks several times more mid-frequency
-          sound than straight holes of the same open area, while air and water still pass through. This lossless 2D model is a
-          lower bound: real narrow printed channels add viscous losses that absorb further energy, and very low frequencies
-          always pass a ventilated barrier.
+          loss spectrum. The folded channel lets air through while changing how sound is transmitted; it can also transmit
+          more sound than the straight channel at a resonant frequency. This lossless 2D model does not predict real-world
+          performance: channel losses, finite panel edges, print tolerances and mounting also matter.
         </p>
       </div>
     </div>

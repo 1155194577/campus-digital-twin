@@ -12,6 +12,7 @@ export const steelDensity = 7850;
 export const wallToChannelRatio = 3;
 export const minBandCount = 4;
 export const maxBandCount = 14;
+export const maxPanelThickness = 30;
 
 export type MetasurfaceParams = {
   thickness: number;
@@ -26,15 +27,39 @@ export const defaultMetasurfaceParams: MetasurfaceParams = {
 };
 
 export function clampBandCount(bandCount: number) {
-  return Math.max(minBandCount, Math.min(maxBandCount, Math.round(bandCount)));
+  return Math.max(minBandCount, Math.min(maxBandCount, 2 * Math.round(bandCount / 2)));
+}
+
+export function minPanelThickness(channelWidth: number) {
+  return Math.max(6, Math.ceil(8 * channelWidth) / 2);
 }
 
 export function unitCellHeight(params: Pick<MetasurfaceParams, "channelWidth" | "bandCount">) {
-  return params.bandCount * (1 + wallToChannelRatio) * params.channelWidth + params.channelWidth;
+  return (params.bandCount * (1 + wallToChannelRatio) + 3) * params.channelWidth;
 }
 
 export function foldedPathMm(params: Pick<MetasurfaceParams, "thickness" | "channelWidth" | "bandCount">) {
-  return params.bandCount * params.thickness + (params.bandCount - 1) * params.channelWidth;
+  const { bandCount, thickness, channelWidth } = params;
+  return thickness + bandCount * (thickness + (wallToChannelRatio - 2) * channelWidth);
+}
+
+function channelRuns(thickness: number, channel: number, coilCount: number) {
+  const runs: { x: number; y: number; width: number; height: number }[] = [];
+  for (let band = 0; band <= coilCount; band++) {
+    const y = channel + band * (1 + wallToChannelRatio) * channel;
+    const x = band === 0 ? 0 : channel;
+    const end = band === coilCount ? thickness : thickness - channel;
+    runs.push({ x, y, width: end - x, height: channel });
+    if (band < coilCount) {
+      runs.push({
+        x: band % 2 === 0 ? thickness - 2 * channel : channel,
+        y: y + channel,
+        width: channel,
+        height: wallToChannelRatio * channel,
+      });
+    }
+  }
+  return runs;
 }
 
 export type SpectrumPoint = { frequency: number; transmissionLoss: number; transmission: number };
@@ -76,8 +101,10 @@ export function massLawArealMass(transmissionLoss: number, frequency: number) {
 
 export const bandAverageFrequencies = [500, 750, 1000, 1500, 2000];
 
-export const defaultSpectrumFrequencies = Array.from({ length: 20 }, (_, index) =>
-  Math.round(500 * Math.pow(6000 / 500, index / 19)));
+export const defaultSpectrumFrequencies = [...new Set([
+  ...bandAverageFrequencies,
+  ...Array.from({ length: 20 }, (_, index) => Math.round(500 * Math.pow(6000 / 500, index / 19))),
+])].sort((a, b) => a - b);
 
 type BarrierLayout = {
   columns: number;
@@ -99,9 +126,8 @@ const airPaddingMm = 20;
 export function buildLayout(params: MetasurfaceParams): BarrierLayout {
   const channelCells = channelCellsPerChannel;
   const dx = params.channelWidth / channelCells;
-  const wallCells = wallToChannelRatio * channelCells;
-  const thicknessCells = Math.max(6, Math.round(params.thickness / dx));
-  const rows = params.bandCount * (1 + wallToChannelRatio) * channelCells + channelCells;
+  const thicknessCells = Math.round(params.thickness / dx);
+  const rows = unitCellHeight({ ...params, channelWidth: channelCells });
   const spongeCells = Math.max(16, Math.round(spongeMm / dx));
   const paddingCells = Math.round(airPaddingMm / dx);
   const columns = spongeCells + paddingCells + thicknessCells + paddingCells + spongeCells;
@@ -111,36 +137,9 @@ export function buildLayout(params: MetasurfaceParams): BarrierLayout {
   for (let x = barrierStart; x < barrierEnd; x++) {
     for (let y = 0; y < rows; y++) solid[y * columns + x] = 1;
   }
-  const bandStride = (1 + wallToChannelRatio) * channelCells;
-  const last = params.bandCount - 1;
-  for (let band = 0; band < params.bandCount; band++) {
-    const bandBase = band * bandStride;
-    const even = band % 2 === 0;
-    let airStart: number;
-    let airEnd: number;
-    if (band === 0) {
-      airStart = barrierStart;
-      airEnd = barrierEnd - channelCells;
-    } else if (band === last) {
-      airStart = barrierStart + channelCells;
-      airEnd = barrierEnd;
-    } else if (even) {
-      airStart = barrierStart;
-      airEnd = barrierEnd - channelCells;
-    } else {
-      airStart = barrierStart + channelCells;
-      airEnd = barrierEnd - channelCells;
-    }
-    for (let y = bandBase; y < bandBase + channelCells; y++) {
-      for (let x = airStart; x < airEnd; x++) solid[y * columns + x] = 0;
-    }
-    if (band < last) {
-      const connectorStart = even ? barrierEnd - 2 * channelCells : barrierStart + channelCells;
-      for (let y = bandBase + channelCells; y < bandBase + channelCells + wallCells; y++) {
-        for (let x = connectorStart; x < connectorStart + channelCells; x++) {
-          solid[y * columns + x] = 0;
-        }
-      }
+  for (const run of channelRuns(thicknessCells, channelCells, params.bandCount)) {
+    for (let y = run.y; y < run.y + run.height; y++) {
+      for (let x = run.x; x < run.x + run.width; x++) solid[y * columns + barrierStart + x] = 0;
     }
   }
   const dt = (0.66 * dx) / speedOfSoundMmPerMicrosecond;
@@ -183,13 +182,13 @@ export function runWave(
   }
   let snapshot: Float32Array | null = null;
   let receiverPeak = -1;
-  let receiverPeakStep = 0;
 
   for (let step = 0; step < steps; step++) {
     const time = step * dt;
+    const pulse = Math.sin(2 * Math.PI * (pulseCenter * 1e-6) * time) *
+      Math.exp(-Math.pow((time - pulseDelay) / pulseWidth, 2));
     for (let y = 0; y < rows; y++) {
-      pressure[y * columns + sourceColumn] += Math.sin(2 * Math.PI * (pulseCenter * 1e-6) * time) *
-        Math.exp(-Math.pow((time - pulseDelay) / pulseWidth, 2));
+      pressure[y * columns + sourceColumn] += pulse;
     }
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < columns; x++) {
@@ -231,14 +230,12 @@ export function runWave(
       for (let y = 0; y < rows; y++) sum += pressure[y * columns + receiverColumn];
       const value = sum / rows;
       record[step] = value;
-      if (Math.abs(value) > receiverPeak) {
+      if (options.snapshot && Math.abs(value) > receiverPeak) {
         receiverPeak = Math.abs(value);
-        receiverPeakStep = step;
-        if (options.snapshot) snapshot = pressure.slice();
+        snapshot = pressure.slice();
       }
     }
   }
-  void receiverPeakStep;
   return { record, snapshot, steps };
 }
 
@@ -271,26 +268,11 @@ function spectrumFromRecords(
   });
 }
 
-function averageLoss(spectrum: SpectrumPoint[], frequencies: number[]) {
-  const relevant = spectrum.filter(point => point.frequency >= frequencies[0] && point.frequency <= frequencies[frequencies.length - 1]);
-  const pool = relevant.length > 0 ? relevant : spectrum;
-  return pool.reduce((sum, point) => sum + point.transmissionLoss, 0) / pool.length;
-}
-
 function straightSolid(layout: BarrierLayout) {
   const { columns, rows, solid, barrierStart, barrierEnd } = layout;
   const straight = new Uint8Array(columns * rows);
-  for (let x = barrierStart; x < barrierEnd; x++) {
-    for (let y = 0; y < rows; y++) straight[y * columns + x] = 1;
-  }
-  const channelCells = channelCellsPerChannel;
-  const bandStride = (1 + wallToChannelRatio) * channelCells;
   for (let y = 0; y < rows; y++) {
-    const band = Math.floor(y / bandStride);
-    const within = y - band * bandStride;
-    if (within < channelCells) {
-      for (let x = barrierStart; x < barrierEnd; x++) straight[y * columns + x] = 0;
-    }
+    if (solid[y * columns + barrierStart]) straight.fill(1, y * columns + barrierStart, y * columns + barrierEnd);
   }
   return straight;
 }
@@ -311,18 +293,14 @@ export function simulateMetasurface(
     straightSpectrum = spectrumFromRecords(reference.record!, straight.record!, frequencies, layout.dt);
   }
   const peak = spectrum.reduce((best, point) => (point.transmissionLoss > best.transmissionLoss ? point : best), spectrum[0]);
-  const bandAverageTransmissionLoss = averageLoss(spectrum, bandAverageFrequencies);
-  let openCells = 0;
-  let barrierCells = 0;
-  for (let x = layout.barrierStart; x < layout.barrierEnd; x++) {
-    for (let y = 0; y < layout.rows; y++) {
-      barrierCells++;
-      if (!layout.solid[y * layout.columns + x]) openCells++;
-    }
-  }
-  const openFraction = openCells / barrierCells;
+  const band = spectrumFromRecords(reference.record!, barrier.record!, bandAverageFrequencies, layout.dt);
+  const bandAverageTransmissionLoss = band.reduce((sum, point) => sum + point.transmissionLoss, 0) / band.length;
+  const cellHeight = unitCellHeight(params);
+  const openFraction = params.channelWidth / cellHeight;
+  const voidArea = channelRuns(params.thickness, params.channelWidth, params.bandCount)
+    .reduce((area, run) => area + run.width * run.height, 0);
   const path = foldedPathMm(params);
-  const arealMass = (params.thickness * 1e-3) * (1 - openFraction) * petgDensity;
+  const arealMass = (params.thickness - (voidArea / cellHeight) * (1 - 2 * openFraction)) * 1e-3 * petgDensity;
   const massLawArealMassValue = massLawArealMass(bandAverageTransmissionLoss, 1000);
   const metrics: BarrierMetrics = {
     arealMass,
@@ -335,7 +313,7 @@ export function simulateMetasurface(
   const snapshot = barrier.snapshot ?? new Float32Array(layout.columns * layout.rows);
   return {
     params,
-    unitCellHeight: unitCellHeight(params),
+    unitCellHeight: cellHeight,
     spectrum,
     straightSpectrum,
     peak,
@@ -356,7 +334,7 @@ export function simulateMetasurface(
 
 export function designBarrier(
   base: MetasurfaceParams,
-  options: { frequencies?: number[] } = {},
+  options: { frequencies?: number[]; withField?: boolean } = {},
 ): MetasurfaceSimulation {
   const score = (simulation: MetasurfaceSimulation) => simulation.bandAverageTransmissionLoss;
   let bestParams: MetasurfaceParams | null = null;
@@ -366,11 +344,9 @@ export function designBarrier(
     clampBandCount(base.bandCount),
     clampBandCount(base.bandCount + 2),
   ])];
-  const thicknesses = [...new Set([
-    Math.round(base.thickness * 0.8 * 10) / 10,
-    Math.round(base.thickness * 10) / 10,
-    Math.round(base.thickness * 1.2 * 10) / 10,
-  ])];
+  const thicknesses = [...new Set([0.8, 1, 1.2].map(factor =>
+    Math.max(minPanelThickness(base.channelWidth), Math.min(maxPanelThickness, Math.round(base.thickness * factor * 2) / 2)),
+  ))];
   for (const bandCount of bandCounts) {
     for (const thickness of thicknesses) {
       const candidate = { ...base, bandCount, thickness };
@@ -404,15 +380,18 @@ function loadSolidKernel() {
   });
 }
 
+export function barrierTileSize(params: MetasurfaceParams) {
+  const cellHeight = unitCellHeight(params);
+  const stacks = Math.min(3, Math.floor(printerBed.depth / cellHeight));
+  const widthRepeats = Math.min(2, Math.floor(printerBed.height / cellHeight));
+  return { stacks, widthRepeats, tileHeight: stacks * cellHeight, tileWidth: widthRepeats * cellHeight };
+}
+
 export async function buildBarrierSTL(params: MetasurfaceParams): Promise<{ data: Uint8Array; stats: BarrierPrintStats }> {
   const { Manifold } = await loadSolidKernel();
-  const stacks = 3;
-  const widthRepeats = 2;
+  const { stacks, widthRepeats, tileHeight, tileWidth } = barrierTileSize(params);
   const channel = params.channelWidth;
-  const bandStride = (1 + wallToChannelRatio) * channel;
   const cellHeight = unitCellHeight(params);
-  const tileHeight = stacks * cellHeight;
-  const tileWidth = widthRepeats * cellHeight;
   const voids: Manifold[] = [];
   const addBox = (sx: number, sy: number, sz: number, ox: number, oy: number, oz: number) => {
     const box = Manifold.cube([sx, sy, sz]);
@@ -422,25 +401,26 @@ export async function buildBarrierSTL(params: MetasurfaceParams): Promise<{ data
       box.delete();
     }
   };
+  const runs = channelRuns(params.thickness, channel, params.bandCount);
   for (let stack = 0; stack < stacks; stack++) {
     const stackBase = stack * cellHeight;
-    for (let band = 0; band < params.bandCount; band++) {
-      const bandBase = stackBase + band * bandStride;
-      const even = band % 2 === 0;
-      const airStart = band === params.bandCount - 1 ? channel : even ? 0 : channel;
-      const airEnd = even || band === params.bandCount - 1
-        ? params.thickness - (even ? channel : 0)
-        : params.thickness - channel;
-      addBox(airEnd - airStart, channel, tileWidth, airStart, bandBase, 0);
-      if (band < params.bandCount - 1) {
-        const connectorStart = even ? params.thickness - 2 * channel : channel;
-        addBox(channel, wallToChannelRatio * channel, tileWidth, connectorStart, bandBase + channel, 0);
+    for (let column = 0; column < widthRepeats; column++) {
+      for (const [index, run] of runs.entries()) {
+        const overlap = run.height > channel ? channel / 2 : 0;
+        const inlet = index === 0 ? channel : 0;
+        const outlet = index === runs.length - 1 ? channel : 0;
+        addBox(
+          run.width + inlet + outlet, run.height + 2 * overlap, cellHeight - 2 * channel,
+          run.x - inlet, stackBase + run.y - overlap, column * cellHeight + channel,
+        );
       }
     }
   }
   const openings = Manifold.union(voids);
   voids.forEach(v => v.delete());
-  const tile = Manifold.cube([params.thickness, tileHeight, tileWidth]).subtract(openings);
+  const block = Manifold.cube([params.thickness, tileHeight, tileWidth]);
+  const tile = block.subtract(openings);
+  block.delete();
   openings.delete();
   if (tile.status() !== "NoError" || tile.isEmpty()) {
     tile.delete();
@@ -456,9 +436,9 @@ export async function buildBarrierSTL(params: MetasurfaceParams): Promise<{ data
   geometry.dispose();
   const data = new Uint8Array(parsed.buffer, parsed.byteOffset, parsed.byteLength);
   const triangles = (data.byteLength - 84) / 50;
-  const widthMm = Math.round(bounds.max[0] - bounds.min[0]);
-  const depthMm = Math.round(bounds.max[1] - bounds.min[1]);
-  const heightMm = Math.round(bounds.max[2] - bounds.min[2]);
+  const widthMm = bounds.max[0] - bounds.min[0];
+  const depthMm = bounds.max[1] - bounds.min[1];
+  const heightMm = bounds.max[2] - bounds.min[2];
   return {
     data,
     stats: {

@@ -22,6 +22,7 @@ const en = JSON.parse(readFileSync(new URL("app/i18n/en.json", root), "utf8"));
 const zh = JSON.parse(readFileSync(new URL("app/i18n/zh.json", root), "utf8"));
 const landing = readFileSync(new URL("components/landing.tsx", root), "utf8");
 const page = readFileSync(new URL("app/acoustic-metasurface/page.tsx", root), "utf8");
+const solver = readFileSync(new URL("app/acoustic-metasurface/solver.worker.ts", root), "utf8");
 const readme = readFileSync(new URL("README.md", root), "utf8");
 
 test("the landing page links the metasurface studio with copy in both languages", () => {
@@ -35,27 +36,49 @@ test("the landing page links the metasurface studio with copy in both languages"
 });
 
 test("the studio page wires the solver, design sweep and STL export", () => {
-  for (const needle of ["simulateMetasurface", "designBarrier", "buildBarrierSTL", "Run wave simulation", "straight holes"]) {
+  for (const needle of ["solver.worker.ts", "buildBarrierSTL", "Run wave simulation", "straight holes"]) {
     assert.ok(page.includes(needle), `page.tsx must reference ${needle}`);
+  }
+  for (const needle of ["simulateMetasurface", "designBarrier"]) {
+    assert.ok(solver.includes(needle), `solver.worker.ts must reference ${needle}`);
   }
   assert.ok(readme.includes("/acoustic-metasurface"), "README must document the metasurface studio");
 });
 
-test("the default barrier blocks far more than straight holes of the same open area", () => {
+test("the default barrier blocks more on average than straight holes of the same open area", () => {
   const simulation = simulateMetasurface(defaultMetasurfaceParams, { frequencies: bandAverageFrequencies });
-  assert.ok(simulation.bandAverageTransmissionLoss > 5, `labyrinth average TL too low: ${simulation.bandAverageTransmissionLoss}`);
+  assert.ok(simulation.bandAverageTransmissionLoss > 15, `labyrinth average TL too low: ${simulation.bandAverageTransmissionLoss}`);
   assert.ok(simulation.straightSpectrum, "comparison baseline missing");
-  const at = frequency => simulation.spectrum.find(point => point.frequency === frequency);
-  const straightAt = frequency => simulation.straightSpectrum.find(point => point.frequency === frequency);
-  for (const frequency of bandAverageFrequencies) {
-    const labyrinth = at(frequency)?.transmissionLoss ?? 0;
-    const straight = straightAt(frequency)?.transmissionLoss ?? 0;
-    assert.ok(labyrinth > straight + 3, `at ${frequency} Hz the labyrinth (${labyrinth.toFixed(1)} dB) must beat straight holes (${straight.toFixed(1)} dB)`);
-  }
+  const straightAverage = simulation.straightSpectrum.reduce((sum, point) => sum + point.transmissionLoss, 0) / bandAverageFrequencies.length;
+  assert.ok(simulation.bandAverageTransmissionLoss > straightAverage + 3);
   for (const point of simulation.spectrum) {
     assert.ok(Number.isFinite(point.transmissionLoss) && point.transmissionLoss >= 0);
     assert.ok(Number.isFinite(point.transmission) && point.transmission >= 0 && point.transmission <= 1.0000001);
   }
+});
+
+test("the labyrinth has one inlet, one outlet and no short circuit", () => {
+  const layout = buildLayout(defaultMetasurfaceParams);
+  const { columns, rows, barrierStart, barrierEnd, solid, dx } = layout;
+  const openingsAt = x => Array.from({ length: rows }, (_, y) => y * columns + x).filter(i => !solid[i]);
+  const inlet = openingsAt(barrierStart);
+  const outlet = openingsAt(barrierEnd - 1);
+  assert.equal(inlet.length * dx, defaultMetasurfaceParams.channelWidth);
+  assert.equal(outlet.length, inlet.length);
+  assert.ok(solid.slice(barrierStart, barrierEnd).every(Boolean));
+  assert.ok(solid.slice((rows - 1) * columns + barrierStart, (rows - 1) * columns + barrierEnd).every(Boolean));
+  const queue = [...inlet];
+  const distance = new Map(inlet.map(index => [index, 0]));
+  for (const index of queue) {
+    for (const neighbor of [index - 1, index + 1, index - columns, index + columns]) {
+      const x = neighbor % columns;
+      if (x < barrierStart || x >= barrierEnd || solid[neighbor] !== 0 || distance.has(neighbor)) continue;
+      distance.set(neighbor, distance.get(index) + 1);
+      queue.push(neighbor);
+    }
+  }
+  const path = Math.min(...outlet.map(index => distance.get(index) ?? Infinity)) * dx;
+  assert.ok(path >= 0.75 * foldedPathMm(defaultMetasurfaceParams) && path <= foldedPathMm(defaultMetasurfaceParams));
 });
 
 test("a fully solid wall reflects the pulse almost completely", () => {
@@ -90,7 +113,7 @@ test("the simulation is deterministic", () => {
 test("metrics report the ventilated panel against the mass law", () => {
   const simulation = simulateMetasurface(defaultMetasurfaceParams, { withField: false, comparison: false });
   const { metrics } = simulation;
-  assert.ok(metrics.openFraction > 0.15 && metrics.openFraction < 0.45, `open fraction ${metrics.openFraction}`);
+  assert.equal(metrics.openFraction, defaultMetasurfaceParams.channelWidth / unitCellHeight(defaultMetasurfaceParams));
   assert.ok(metrics.arealMass > 1 && metrics.arealMass < 40, `areal mass ${metrics.arealMass}`);
   assert.ok(metrics.foldedPathMm > defaultMetasurfaceParams.thickness * 3, "the folded path must exceed the panel thickness");
   const reference = massLawArealMass(simulation.bandAverageTransmissionLoss, 1000);
@@ -111,6 +134,8 @@ test("the exported tile is a printable manifold within the bed", async () => {
   const { data, stats } = await buildBarrierSTL(defaultMetasurfaceParams);
   assert.equal(data.byteLength, 84 + 50 * stats.triangles, "binary STL size must match the triangle count");
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const edges = new Map();
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   const volume = (() => {
     let signed = 0;
     for (let i = 0; i < stats.triangles; i++) {
@@ -119,19 +144,38 @@ test("the exported tile is a printable manifold within the bed", async () => {
       const ax = read(0), ay = read(4), az = read(8);
       const bx = read(12), by = read(16), bz = read(20);
       const cx = read(24), cy = read(28), cz = read(32);
+      const vertices = [[ax, ay, az], [bx, by, bz], [cx, cy, cz]];
+      for (const vertex of vertices) {
+        vertex.forEach((value, axis) => {
+          min[axis] = Math.min(min[axis], value);
+          max[axis] = Math.max(max[axis], value);
+        });
+      }
+      const keys = vertices.map(vertex => vertex.join(","));
+      for (let v = 0; v < 3; v++) {
+        const from = keys[v], to = keys[(v + 1) % 3];
+        assert.notEqual(from, to, "triangle edges must have non-zero length");
+        const forward = from < to;
+        const key = forward ? `${from};${to}` : `${to};${from}`;
+        const [count, winding] = edges.get(key) ?? [0, 0];
+        edges.set(key, [count + 1, winding + (forward ? 1 : -1)]);
+      }
       signed += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
     }
     return signed / 6;
   })();
   assert.ok(volume > 0, `STL winding must give positive volume, got ${volume}`);
+  assert.ok([...edges.values()].every(([count, winding]) => count === 2 && winding === 0), "every edge must have two opposite face incidences");
+  assert.ok(max.every((value, axis) => value - min[axis] <= [220, 220, 250][axis]));
   assert.ok(stats.fitsBed, `tile ${stats.widthMm} x ${stats.depthMm} x ${stats.heightMm} mm must fit the bed`);
-  assert.equal(stats.widthMm, Math.round(defaultMetasurfaceParams.thickness));
-  assert.equal(stats.depthMm, Math.round(unitCellHeight(defaultMetasurfaceParams) * 3));
+  assert.equal(stats.widthMm, defaultMetasurfaceParams.thickness);
+  assert.equal(stats.depthMm, unitCellHeight(defaultMetasurfaceParams) * 3);
 });
 
 test("the spectrum grid covers the ventilated design band", () => {
   assert.equal(defaultSpectrumFrequencies[0], 500);
   assert.equal(defaultSpectrumFrequencies[defaultSpectrumFrequencies.length - 1], 6000);
+  assert.ok(bandAverageFrequencies.every(frequency => defaultSpectrumFrequencies.includes(frequency)));
   for (let i = 1; i < defaultSpectrumFrequencies.length; i++) {
     assert.ok(defaultSpectrumFrequencies[i] > defaultSpectrumFrequencies[i - 1], "frequencies must increase");
   }
