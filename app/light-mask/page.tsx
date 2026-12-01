@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowLeft, Download, Lightbulb, LightbulbOff, LoaderCircle, Sparkles } from "lucide-react";
+import type { MaskSolidResponse } from "./buildMaskSolid.worker";
 import {
-  buildMaskSolid,
   buildMaskSTL,
   defaultMaskParams,
   defaultTraceRays,
@@ -81,18 +81,26 @@ export default function LightMaskPage() {
 
   useEffect(() => {
     let cancelled = false;
+    let worker: Worker | null = null;
+    const finish = (solid: MaskSolid | null) => {
+      if (!cancelled) setPreview({ shape, solid });
+      worker?.terminate();
+      worker = null;
+    };
     const timer = setTimeout(() => {
-      buildMaskSolid(shape)
-        .then(result => {
-          if (!cancelled) setPreview({ shape, solid: result });
-        })
-        .catch(() => {
-          if (!cancelled) setPreview({ shape, solid: null });
-        });
+      try {
+        worker = new Worker(new URL("./buildMaskSolid.worker.ts", import.meta.url));
+        worker.onmessage = ({ data }: MessageEvent<MaskSolidResponse>) => finish(data);
+        worker.onerror = () => finish(null);
+        worker.postMessage(shape);
+      } catch {
+        finish(null);
+      }
     }, 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      worker?.terminate();
     };
   }, [shape]);
 

@@ -185,6 +185,7 @@ test("the light mask page renders the tracer controls and physics notes", () => 
   assert.match(page, /designMask/);
   assert.match(page, /buildMaskSTL/);
   assert.match(page, /buildMaskSolid/);
+  assert.match(page, /new Worker\(new URL\("\.\/buildMaskSolid\.worker\.ts", import\.meta\.url\)\)/);
   assert.match(page, /MaskScene/);
   assert.match(page, /bulbOn/);
   assert.match(page, /Lambertian/i);
