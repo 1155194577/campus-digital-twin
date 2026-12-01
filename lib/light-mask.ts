@@ -105,16 +105,21 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
     }
   }
   const plateRadius = maskRadius({ patternRadius });
-  const apertures = result.filter(hole => Math.hypot(hole.x, hole.y) > cableRadius + minWeb);
-  return apertures.map((hole, index) => {
+  const boreClearance = (hole: Hole) => Math.hypot(hole.x, hole.y) - cableRadius - minWeb;
+  const candidates = result.filter(hole => boreClearance(hole) > 0);
+  const spacedRadius = (hole: Hole, neighbors: Hole[]) => {
     let radius = Math.min(hole.radius, plateRadius - Math.hypot(hole.x, hole.y) - minWeb);
-    for (let i = 0; i < apertures.length; i++) {
-      if (i === index) continue;
-      const other = apertures[i];
+    for (const other of neighbors) {
+      if (other === hole) continue;
       radius = Math.min(radius, (Math.hypot(hole.x - other.x, hole.y - other.y) - minWeb) / 2);
     }
-    return { ...hole, radius };
-  }).filter(hole => hole.radius > 0 && Math.hypot(hole.x, hole.y) - hole.radius >= cableRadius + minWeb);
+    return radius;
+  };
+  const kept = candidates.filter(hole => {
+    const radius = spacedRadius(hole, candidates);
+    return radius > 0 && radius <= boreClearance(hole);
+  });
+  return kept.map(hole => ({ ...hole, radius: Math.min(spacedRadius(hole, kept), boreClearance(hole)) }));
 }
 
 export function simulateIlluminance(

@@ -90,6 +90,15 @@ test("ring apertures swallowed by the cable bore do not project onto the wall", 
   assert.ok(energyAt(params.patternRadius) > 0);
 });
 
+test("discarded inner ring holes do not shrink the remaining apertures", () => {
+  const holes = maskHoles("rings", 7, 11, 35);
+  assert.equal(holes.length, 7);
+  for (const hole of holes) {
+    assert.ok(Math.abs(Math.hypot(hole.x, hole.y) - 35) < 1e-9);
+    assert.ok(Math.abs(hole.radius - 11) < 1e-9);
+  }
+});
+
 test("petal apertures that clear the cable bore after sizing are kept", () => {
   const params = { ...defaultMaskParams, holes: 12, holeRadius: 14, patternRadius: 60, bulbRadius: 2 };
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
