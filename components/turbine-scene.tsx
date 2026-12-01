@@ -94,7 +94,7 @@ export default function TurbineScene(props: TurbineSceneProps) {
     const resize = () => {
       const width = container.clientWidth, height = container.clientHeight;
       if (!width || !height) return;
-      renderer.setSize(width, height, false);
+      renderer.setSize(width, height);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     };

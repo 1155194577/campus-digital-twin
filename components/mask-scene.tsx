@@ -117,7 +117,7 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
     const resize = () => {
       const width = container.clientWidth, height = container.clientHeight;
       if (!width || !height) return;
-      renderer.setSize(width, height, false);
+      renderer.setSize(width, height);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       invalidate();
