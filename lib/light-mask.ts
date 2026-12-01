@@ -48,7 +48,7 @@ export const defaultMaskParams: MaskParams = {
   wallDistance: 420,
 };
 
-const maskThickness = 4;
+const wallThickness = 3;
 const collarHeight = 20;
 const collarOuter = 32.2;
 const collarInner = 21.7;
@@ -244,26 +244,54 @@ export type MaskPrintStats = {
   bytes: number;
 };
 
-export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
+export type MaskSolid = {
+  positions: Float32Array;
+  indices: Uint32Array;
+  bounds: { min: [number, number, number]; max: [number, number, number] };
+  triangles: number;
+};
+
+export async function buildMaskSolid(params: MaskParams): Promise<MaskSolid> {
   const { CrossSection, Manifold } = await loadSolidKernel();
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
   const shadeRadius = maskRadius(params);
-  const shade = CrossSection.circle(shadeRadius, 96);
-  const holeShapes = holes.map(hole => CrossSection.circle(hole.radius, 28).translate([hole.x, hole.y]));
-  const openings = CrossSection.union(holeShapes);
-  const plate = shade.subtract(openings);
-  const outer = CrossSection.circle(collarOuter, 80);
-  const inner = CrossSection.circle(collarInner, 80);
-  const collar = outer.subtract(inner);
-  const parts: Manifold[] = [];
-  const plateSolid = plate.extrude(maskThickness);
-  const collarSolid = collar.extrude(collarHeight).translate([0, 0, -collarHeight]);
-  parts.push(plateSolid, collarSolid);
-  shade.delete(); holeShapes.forEach(h => h.delete()); openings.delete();
-  outer.delete(); inner.delete(); collar.delete();
-  plate.delete();
-  const model = Manifold.union(parts);
-  parts.forEach(p => p.delete());
+  const rise = shadeRadius * 0.45;
+  const capRadius = (shadeRadius * shadeRadius + rise * rise) / (2 * rise);
+  const innerRadius = capRadius - wallThickness;
+  const yOuter = (r: number) => rise - capRadius + Math.sqrt(Math.max(capRadius * capRadius - r * r, 0));
+  const yInner = (r: number) => rise - capRadius + Math.sqrt(Math.max(innerRadius * innerRadius - r * r, 0));
+  const samples = 28;
+  const profile: Array<[number, number]> = [];
+  for (let i = 0; i <= samples; i++) {
+    const r = (i / samples) * shadeRadius;
+    profile.push([r, yInner(r)]);
+  }
+  profile.push([shadeRadius, yOuter(shadeRadius)]);
+  for (let i = samples; i >= 0; i--) {
+    const r = (i / samples) * shadeRadius;
+    profile.push([r, yOuter(r)]);
+  }
+  const dome = Manifold.revolve(new CrossSection(profile, "Positive"), 96);
+  const collarTop = rise + collarHeight;
+  const collarJoin = yInner(collarInner) - 1;
+  const collarProfile: Array<[number, number]> = [
+    [collarInner, collarJoin],
+    [collarOuter, collarJoin],
+    [collarOuter, collarTop],
+    [collarInner, collarTop],
+  ];
+  const collar = Manifold.revolve(new CrossSection(collarProfile, "Positive"), 80);
+  const cableRadius = collarInner - 0.8;
+  const cable = Manifold.cylinder(collarTop + 4 - (collarJoin - 6), cableRadius, cableRadius, 64).translate([0, 0, collarJoin - 6]);
+  const cutters = holes.map(hole =>
+    Manifold.cylinder(rise + wallThickness + 7, hole.radius, hole.radius, 32).translate([hole.x, hole.y, -5]));
+  const apertures = Manifold.union(cutters);
+  cutters.forEach(cutter => cutter.delete());
+  const parts = [dome, collar];
+  const joined = Manifold.union(parts);
+  parts.forEach(part => part.delete());
+  const model = joined.subtract(apertures).subtract(cable);
+  joined.delete(); apertures.delete(); cable.delete();
   if (model.status() !== "NoError" || model.isEmpty()) {
     model.delete();
     throw new Error("Mask solid is not printable.");
@@ -271,16 +299,29 @@ export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Arr
   const bounds = model.boundingBox();
   const mesh = model.getMesh() as unknown as { vertProperties: Float32Array; triVerts: Uint32Array };
   model.delete();
+  return {
+    positions: mesh.vertProperties.slice(),
+    indices: mesh.triVerts.slice(),
+    bounds: {
+      min: [bounds.min[0], bounds.min[1], bounds.min[2]],
+      max: [bounds.max[0], bounds.max[1], bounds.max[2]],
+    },
+    triangles: mesh.triVerts.length / 3,
+  };
+}
+
+export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
+  const solid = await buildMaskSolid(params);
   const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(mesh.vertProperties, 3));
-  geometry.setIndex(Array.from(mesh.triVerts));
+  geometry.setAttribute("position", new Float32BufferAttribute(solid.positions, 3));
+  geometry.setIndex(Array.from(solid.indices));
   const parsed = new STLExporter().parse(new Mesh(geometry), { binary: true }) as DataView;
   geometry.dispose();
   const data = new Uint8Array(parsed.buffer, parsed.byteOffset, parsed.byteLength);
   const triangles = (data.byteLength - 84) / 50;
-  const widthMm = Math.round(bounds.max[0] - bounds.min[0]);
-  const depthMm = Math.round(bounds.max[1] - bounds.min[1]);
-  const heightMm = Math.round(bounds.max[2] - bounds.min[2]);
+  const widthMm = Math.round(solid.bounds.max[0] - solid.bounds.min[0]);
+  const depthMm = Math.round(solid.bounds.max[1] - solid.bounds.min[1]);
+  const heightMm = Math.round(solid.bounds.max[2] - solid.bounds.min[2]);
   return {
     data,
     stats: {
