@@ -24,6 +24,7 @@ const projectMeta = [
   { href: "https://github.com/1155194577/py-touch-mapper-hk", image: "/showcase/hkstp-tactile.webp" },
   { href: "/wind-turbine" },
   { href: "/light-mask" },
+  { href: "/acoustic-metasurface" },
 ];
 
 const goalHrefs: Record<number, string> = {

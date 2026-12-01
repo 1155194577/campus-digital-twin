@@ -163,6 +163,25 @@
           ],
           "caption": "Optics pipeline"
         }
+      },
+      {
+        "category": "Acoustics · Metamaterials",
+        "title": "Printed acoustic metasurfaces",
+        "description": [
+          {
+            "text": "A finite-difference wave solver pushes an acoustic pulse through 3D printed labyrinth barriers: a 9 mm ventilated panel folds an 80 mm sound path inside itself and blocks noise that straight holes of the same open area let straight through."
+          }
+        ],
+        "action": "Open the metasurface studio",
+        "process": {
+          "title": "NOISE TO QUIET",
+          "steps": [
+            "Mesh the labyrinth cross-section",
+            "Propagate the pressure wave in time",
+            "Rank the blockage and print the tile"
+          ],
+          "caption": "Acoustics pipeline"
+        }
       }
     ]
   },
