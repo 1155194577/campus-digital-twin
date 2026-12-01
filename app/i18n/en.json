@@ -163,6 +163,25 @@
           ],
           "caption": "Optics pipeline"
         }
+      },
+      {
+        "category": "Acoustics · Metamaterials",
+        "title": "Printed acoustic metasurfaces",
+        "description": [
+          {
+            "text": "Simulate sound through a 3D printed labyrinth: a 9 mm ventilated panel folds a 91 mm sound path inside itself. Compare it with straight holes of the same open area, then export a tile to print."
+          }
+        ],
+        "action": "Open the metasurface studio",
+        "process": {
+          "title": "NOISE TO QUIET",
+          "steps": [
+            "Mesh the labyrinth cross-section",
+            "Propagate the pressure wave in time",
+            "Rank the blockage and print the tile"
+          ],
+          "caption": "Acoustics pipeline"
+        }
       }
     ]
   },
