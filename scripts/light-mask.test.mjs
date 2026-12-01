@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  buildMaskSolid,
   buildMaskSTL,
   defaultMaskParams,
   designMask,
@@ -112,6 +113,20 @@ test("a lower-scoring preview cannot replace the current mask", () => {
   assert.equal(design.score, eleganceScore(current));
 });
 
+test("the mask solid is a dished 3D shade with a mounting collar", async () => {
+  for (const style of ["petals", "rings", "spiral"]) {
+    const solid = await buildMaskSolid({ ...defaultMaskParams, style });
+    const [x0, y0, z0] = solid.bounds.min, [x1, y1, z1] = solid.bounds.max;
+    const width = x1 - x0, depth = y1 - y0, height = z1 - z0;
+    assert.equal(solid.indices.length % 3, 0, "index buffer must be triangles");
+    assert.equal(solid.positions.length % 3, 0);
+    assert.ok(solid.triangles > 500, `${style}: too few triangles`);
+    for (const value of solid.positions) assert.ok(Number.isFinite(value));
+    assert.ok(Math.abs(width - depth) < 2, `${style}: dish must be round, got ${width} x ${depth} mm`);
+    assert.ok(height > 40 && height < 120, `${style}: dome + collar must stand tall, got ${height} mm`);
+  }
+});
+
 test("the exported mask is a printable binary STL within the bed", async () => {
   const { data, stats } = await buildMaskSTL(defaultMaskParams);
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -119,6 +134,7 @@ test("the exported mask is a printable binary STL within the bed", async () => {
   assert.equal(data.byteLength, 84 + 50 * triangles, "binary STL must be 84 + 50 * triangles bytes");
   assert.ok(triangles > 100);
   assert.equal(stats.triangles, triangles);
+  assert.ok(stats.heightMm > 40, "the solid must be the dished shade, not a flat plate");
   assert.ok(stats.fitsBed, `mask must fit the 220 x 220 x 250 mm bed, got ${stats.widthMm} x ${stats.depthMm} x ${stats.heightMm} mm`);
   let volume = 0;
   for (let i = 0; i < triangles; i++) {
@@ -133,6 +149,9 @@ test("the light mask page renders the tracer controls and physics notes", () => 
   assert.match(page, /simulateIlluminance/);
   assert.match(page, /designMask/);
   assert.match(page, /buildMaskSTL/);
+  assert.match(page, /buildMaskSolid/);
+  assert.match(page, /MaskScene/);
+  assert.match(page, /bulbOn/);
   assert.match(page, /Lambertian/i);
   assert.match(page, /penumbra|inverse-square/i);
 });
