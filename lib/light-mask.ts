@@ -255,7 +255,14 @@ export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Arr
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
   const shadeRadius = maskRadius(params);
   const shade = CrossSection.circle(shadeRadius, 96);
-  const holeShapes = holes.map(hole => CrossSection.circle(hole.radius, 28).translate([hole.x, hole.y]));
+  const holeShapes = holes.map(hole => {
+    const circle = CrossSection.circle(hole.radius, 28);
+    try {
+      return circle.translate([hole.x, hole.y]);
+    } finally {
+      circle.delete();
+    }
+  });
   const openings = CrossSection.union(holeShapes);
   const plate = shade.subtract(openings);
   const outer = CrossSection.circle(collarOuter, 80);
@@ -263,8 +270,12 @@ export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Arr
   const collar = outer.subtract(inner);
   const parts: Manifold[] = [];
   const plateSolid = plate.extrude(maskThickness);
-  const collarSolid = collar.extrude(collarHeight).translate([0, 0, -collarHeight]);
-  parts.push(plateSolid, collarSolid);
+  const collarExtrusion = collar.extrude(collarHeight);
+  try {
+    parts.push(plateSolid, collarExtrusion.translate([0, 0, -collarHeight]));
+  } finally {
+    collarExtrusion.delete();
+  }
   shade.delete(); holeShapes.forEach(h => h.delete()); openings.delete();
   outer.delete(); inner.delete(); collar.delete();
   plate.delete();
