@@ -56,6 +56,11 @@ test("the printing agent page splits chat and an interactive 3D viewer", () => {
   assert.match(viewer, /Arrow keys to orbit, plus and minus to zoom, Shift and arrow keys to pan, R or 0 to reset/);
   assert.match(viewer, /container\.addEventListener\("keydown", onKeyDown\)/);
   assert.match(css, /\.pa-viewer-host:focus-visible\{outline:/);
+  assert.match(viewer, /<summary>Camera controls<\/summary>/);
+  assert.match(viewer, /<button[^>]*type="button"[^>]*aria-label=\{\x60\$\{label\} \$\{direction\}\x60\}/);
+  assert.match(viewer, /<button[^>]*type="button"[^>]*aria-label="Zoom in"/);
+  assert.match(viewer, /<button[^>]*type="button"[^>]*aria-label="Zoom out"/);
+  assert.match(viewer, /<button type="button" onClick=\{\(\) => sceneRef\.current\?\.moveCamera\("reset"\)\}>Reset<\/button>/);
 });
 
 test("the fitted preview stays in frame when resized from wide to narrow", () => {

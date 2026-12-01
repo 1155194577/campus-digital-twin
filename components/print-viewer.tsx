@@ -8,6 +8,14 @@ import { printFitDistance, resizePrintCamera } from "@/lib/print-viewer-camera";
 
 export type PrintViewerModel = { data: ArrayBuffer; filename: string };
 
+type CameraAction = "orbit" | "pan" | "zoom" | "reset";
+const directions = [
+  { label: "left", symbol: "←", x: -1, y: 0 },
+  { label: "up", symbol: "↑", x: 0, y: 1 },
+  { label: "down", symbol: "↓", x: 0, y: -1 },
+  { label: "right", symbol: "→", x: 1, y: 0 },
+];
+
 export default function PrintViewer({ model }: { model: PrintViewerModel | null }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -17,6 +25,7 @@ export default function PrintViewer({ model }: { model: PrintViewerModel | null 
     mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null;
     fit: (geometry: THREE.BufferGeometry) => void;
     invalidate: () => void;
+    moveCamera: (action: CameraAction, x?: number, y?: number) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -94,36 +103,45 @@ export default function PrintViewer({ model }: { model: PrintViewerModel | null 
     const invalidate = () => {
       if (frame === null) frame = requestAnimationFrame(render);
     };
-    sceneRef.current = { scene, mesh: null, fit, invalidate };
-    controls.addEventListener("change", invalidate);
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!fittedDistance || event.altKey || event.ctrlKey || event.metaKey) return;
-      const key = event.key.toLowerCase();
-      const x = key === "arrowright" ? 1 : key === "arrowleft" ? -1 : 0;
-      const y = key === "arrowup" ? 1 : key === "arrowdown" ? -1 : 0;
+    const moveCamera = (action: CameraAction, x = 0, y = 0) => {
+      if (!fittedDistance) return;
       const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
-      if (key === "r" || key === "0") {
+      if (action === "reset") {
         resetCamera();
-      } else if (key === "+" || key === "=" || key === "-") {
-        const distance = offset.length() * (key === "-" ? 1.15 : 1 / 1.15);
+      } else if (action === "zoom") {
+        const distance = offset.length() * (x < 0 ? 1.15 : 1 / 1.15);
         camera.position.copy(controls.target).add(offset.setLength(THREE.MathUtils.clamp(distance, controls.minDistance, controls.maxDistance)));
-      } else if ((x || y) && event.shiftKey) {
+      } else if (action === "pan") {
         const shift = new THREE.Vector3(x, y, 0).applyQuaternion(camera.quaternion).multiplyScalar(offset.length() * 0.08);
         controls.target.add(shift);
         camera.position.add(shift);
-      } else if (x || y) {
+      } else {
         const orbit = new THREE.Spherical().setFromVector3(offset);
         const step = Math.PI / 24;
         orbit.theta += x * step;
         orbit.phi = THREE.MathUtils.clamp(orbit.phi - y * step, controls.minPolarAngle, controls.maxPolarAngle);
         camera.position.copy(controls.target).add(offset.setFromSpherical(orbit.makeSafe()));
+      }
+      controls.update();
+      invalidate();
+    };
+    sceneRef.current = { scene, mesh: null, fit, invalidate, moveCamera };
+    controls.addEventListener("change", invalidate);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!fittedDistance || event.altKey || event.ctrlKey || event.metaKey) return;
+      const key = event.key.toLowerCase();
+      const direction = directions.find(({ label }) => key === `arrow${label}`);
+      if (direction) {
+        moveCamera(event.shiftKey ? "pan" : "orbit", direction.x, direction.y);
+      } else if (key === "+" || key === "=" || key === "-") {
+        moveCamera("zoom", key === "-" ? -1 : 1);
+      } else if (key === "r" || key === "0") {
+        moveCamera("reset");
       } else {
         return;
       }
       event.preventDefault();
-      controls.update();
-      invalidate();
     };
     container.addEventListener("keydown", onKeyDown);
 
@@ -185,6 +203,25 @@ export default function PrintViewer({ model }: { model: PrintViewerModel | null 
     <div ref={containerRef} className="pa-viewer-host" role={model && !unavailable ? "group" : undefined}
       tabIndex={model && !unavailable ? 0 : undefined}
       aria-label={model && !unavailable ? `Interactive 3D preview of ${model.filename}. Arrow keys to orbit, plus and minus to zoom, Shift and arrow keys to pan, R or 0 to reset.` : undefined} />
+    {model && !unavailable && (
+      <details className="pa-viewer-controls">
+        <summary>Camera controls</summary>
+        {(["Orbit", "Pan"] as const).map(label => (
+          <div className="pa-viewer-control-row" key={label}>
+            <span>{label}</span>
+            {directions.map(({ label: direction, symbol, x, y }) => (
+              <button key={direction} type="button" aria-label={`${label} ${direction}`} onClick={() => sceneRef.current?.moveCamera(label === "Orbit" ? "orbit" : "pan", x, y)}>{symbol}</button>
+            ))}
+          </div>
+        ))}
+        <div className="pa-viewer-control-row">
+          <span>Zoom</span>
+          <button type="button" aria-label="Zoom in" onClick={() => sceneRef.current?.moveCamera("zoom", 1)}>+</button>
+          <button type="button" aria-label="Zoom out" onClick={() => sceneRef.current?.moveCamera("zoom", -1)}>−</button>
+          <button type="button" onClick={() => sceneRef.current?.moveCamera("reset")}>Reset</button>
+        </div>
+      </details>
+    )}
     {unavailable
       ? <span className="pa-viewer-empty">WebGL is unavailable. You can still download the STL from the chat.</span>
       : model
