@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { printFitDistance, resizePrintCamera } from "@/lib/print-viewer-camera";
 
 export type PrintViewerModel = { data: ArrayBuffer; filename: string };
 
@@ -49,25 +50,37 @@ export default function PrintViewer({ model }: { model: PrintViewerModel | null 
     controls.maxPolarAngle = Math.PI / 2 - 0.02;
 
     let grid: THREE.GridHelper | null = null;
+    const fittedCenter = new THREE.Vector3();
+    let fittedRadius = 0;
+    let fittedDistance = 0;
+    const updateDistanceLimits = () => {
+      controls.minDistance = fittedDistance * 0.1;
+      controls.maxDistance = fittedDistance * 4.2;
+      camera.near = fittedRadius / 50;
+      camera.far = controls.maxDistance + fittedRadius * 5;
+    };
+    const resetCamera = () => {
+      controls.enableDamping = false;
+      controls.update();
+      controls.target.copy(fittedCenter);
+      camera.position.set(0.62, 0.55, 0.62).setLength(fittedDistance).add(fittedCenter);
+      controls.update();
+      controls.enableDamping = true;
+    };
     const fit = (geometry: THREE.BufferGeometry) => {
       geometry.computeBoundingSphere();
       const { center, radius } = geometry.boundingSphere!;
-      const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
-      const limitingHalfFov = Math.atan(Math.tan(halfFov) * Math.min(camera.aspect, 1));
-      const distance = radius / Math.sin(limitingHalfFov) * 1.1;
-      controls.target.copy(center);
-      camera.position.set(0.62, 0.55, 0.62).setLength(distance).add(center);
-      controls.minDistance = radius * 0.3;
-      controls.maxDistance = Math.max(radius * 12, distance * 2);
-      controls.update();
+      fittedCenter.copy(center);
+      fittedRadius = radius;
+      fittedDistance = printFitDistance(radius, camera.fov, camera.aspect);
+      updateDistanceLimits();
+      resetCamera();
       if (grid) {
         scene.remove(grid);
         grid.dispose();
       }
       grid = new THREE.GridHelper(radius * 5, 20, 0x2c3442, 0x1c222c);
       scene.add(grid);
-      camera.near = radius / 50;
-      camera.far = controls.maxDistance + radius * 5;
       camera.updateProjectionMatrix();
     };
 
@@ -84,10 +97,44 @@ export default function PrintViewer({ model }: { model: PrintViewerModel | null 
     sceneRef.current = { scene, mesh: null, fit, invalidate };
     controls.addEventListener("change", invalidate);
 
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!fittedDistance || event.altKey || event.ctrlKey || event.metaKey) return;
+      const key = event.key.toLowerCase();
+      const x = key === "arrowright" ? 1 : key === "arrowleft" ? -1 : 0;
+      const y = key === "arrowup" ? 1 : key === "arrowdown" ? -1 : 0;
+      const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
+      if (key === "r" || key === "0") {
+        resetCamera();
+      } else if (key === "+" || key === "=" || key === "-") {
+        const distance = offset.length() * (key === "-" ? 1.15 : 1 / 1.15);
+        camera.position.copy(controls.target).add(offset.setLength(THREE.MathUtils.clamp(distance, controls.minDistance, controls.maxDistance)));
+      } else if ((x || y) && event.shiftKey) {
+        const shift = new THREE.Vector3(x, y, 0).applyQuaternion(camera.quaternion).multiplyScalar(offset.length() * 0.08);
+        controls.target.add(shift);
+        camera.position.add(shift);
+      } else if (x || y) {
+        const orbit = new THREE.Spherical().setFromVector3(offset);
+        const step = Math.PI / 24;
+        orbit.theta += x * step;
+        orbit.phi = THREE.MathUtils.clamp(orbit.phi - y * step, controls.minPolarAngle, controls.maxPolarAngle);
+        camera.position.copy(controls.target).add(offset.setFromSpherical(orbit.makeSafe()));
+      } else {
+        return;
+      }
+      event.preventDefault();
+      controls.update();
+      invalidate();
+    };
+    container.addEventListener("keydown", onKeyDown);
+
     const resize = () => {
       const { clientWidth: width, clientHeight: height } = container;
       if (!width || !height) return;
-      camera.aspect = width / height;
+      const aspect = width / height;
+      if (camera.aspect !== aspect) {
+        fittedDistance = resizePrintCamera(camera, controls.target, fittedRadius, fittedDistance, aspect);
+        if (fittedDistance) updateDistanceLimits();
+      }
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
       invalidate();
@@ -99,6 +146,7 @@ export default function PrintViewer({ model }: { model: PrintViewerModel | null 
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
       observer.disconnect();
+      container.removeEventListener("keydown", onKeyDown);
       controls.removeEventListener("change", invalidate);
       controls.dispose();
       sceneRef.current?.mesh?.geometry.dispose();
@@ -133,8 +181,10 @@ export default function PrintViewer({ model }: { model: PrintViewerModel | null 
     state.invalidate();
   }, [model]);
 
-  return <div className="pa-viewer-canvas" role="img" aria-label={unavailable ? "3D preview unavailable" : model ? `Interactive 3D preview of ${model.filename}; drag to rotate, scroll to zoom` : "3D preview appears here when the agent builds a model"}>
-    <div ref={containerRef} className="pa-viewer-host" />
+  return <div className="pa-viewer-canvas">
+    <div ref={containerRef} className="pa-viewer-host" role={model && !unavailable ? "group" : undefined}
+      tabIndex={model && !unavailable ? 0 : undefined}
+      aria-label={model && !unavailable ? `Interactive 3D preview of ${model.filename}. Arrow keys to orbit, plus and minus to zoom, Shift and arrow keys to pan, R or 0 to reset.` : undefined} />
     {unavailable
       ? <span className="pa-viewer-empty">WebGL is unavailable. You can still download the STL from the chat.</span>
       : model

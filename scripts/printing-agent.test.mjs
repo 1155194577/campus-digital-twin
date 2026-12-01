@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { PerspectiveCamera, Vector3 } from "three";
 import { buildCampusSTL, printerBed } from "../lib/campus-stl.ts";
 import { decodeCampusTerrain } from "../lib/campus-terrain.ts";
+import { printFitDistance, resizePrintCamera } from "../lib/print-viewer-camera.ts";
 import { collegeAliases, helpReply, printerLine, resolveRequest } from "../lib/printing-agent.ts";
 
 const root = new URL("..", import.meta.url);
@@ -50,6 +52,41 @@ test("the printing agent page splits chat and an interactive 3D viewer", () => {
   assert.match(viewer, /WebGL is unavailable.*download the STL/);
   assert.match(css, /\.pa-main\{flex:1[^}]*display:flex\}/);
   assert.match(css, /\.pa-viewer-canvas/);
+  assert.match(viewer, /tabIndex=\{model && !unavailable \? 0 : undefined\}/);
+  assert.match(viewer, /Arrow keys to orbit, plus and minus to zoom, Shift and arrow keys to pan, R or 0 to reset/);
+  assert.match(viewer, /container\.addEventListener\("keydown", onKeyDown\)/);
+  assert.match(css, /\.pa-viewer-host:focus-visible\{outline:/);
+});
+
+test("the fitted preview stays in frame when resized from wide to narrow", () => {
+  const radius = 60;
+  const camera = new PerspectiveCamera(45, 2);
+  const target = new Vector3(0, 20, 0);
+  const wideFit = printFitDistance(radius, camera.fov, camera.aspect);
+  camera.position.set(1, 1, 1).setLength(wideFit).add(target);
+  const narrowFit = resizePrintCamera(camera, target, radius, wideFit, 0.3);
+  assert.equal(camera.aspect, 0.3);
+  assert.ok(Math.abs(camera.position.distanceTo(target) - narrowFit) < 1e-10);
+  assert.ok(Math.asin(radius / narrowFit) < Math.atan(0.3 * Math.tan(Math.PI / 8)));
+  assert.ok(Math.asin(radius / wideFit) > Math.atan(0.3 * Math.tan(Math.PI / 8)), "the wide fit would clip");
+});
+
+test("resizing a panned, orbited and zoomed preview preserves its direction and zoom ratio", () => {
+  const radius = 30;
+  const camera = new PerspectiveCamera(45, 0.4);
+  const target = new Vector3(10, 17, -5);
+  const initialTarget = target.clone();
+  const direction = new Vector3(-1, 0.5, 2).normalize();
+  const zoomRatio = 0.55;
+  let fitted = printFitDistance(radius, camera.fov, camera.aspect);
+  camera.position.copy(direction).multiplyScalar(fitted * zoomRatio).add(target);
+  for (const aspect of [2, 0.25, 0.4]) {
+    fitted = resizePrintCamera(camera, target, radius, fitted, aspect);
+    const offset = camera.position.clone().sub(target);
+    assert.ok(Math.abs(offset.length() / fitted - zoomRatio) < 1e-10);
+    assert.ok(offset.normalize().distanceTo(direction) < 1e-10);
+    assert.deepEqual(target, initialTarget);
+  }
 });
 
 test("printer mentions include the build volume without hiding the requested campus area", () => {
