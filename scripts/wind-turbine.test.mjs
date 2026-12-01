@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  airDensity,
   annualEnergy,
   bestOperatingPoint,
   defaultCurveRatios,
@@ -79,6 +80,16 @@ test("annual energy uses a Rayleigh wind distribution and stays plausible", () =
   assert.ok(estimate.meanPower > 0);
   assert.ok(Math.abs(estimate.kWhPerYear - estimate.meanPower * 8.76) < 1e-6, "kWh/year must be meanPower * 8760 h / 1000");
   assert.ok(estimate.kWhPerYear < 5000, "a small Savonius cannot produce grid-scale energy");
+});
+
+test("annual energy integrates only between the operating cutoffs", () => {
+  const wind = { sweptArea: 1, powerCoefficient: 0.2, averageWindSpeed: 12 };
+  assert.deepEqual(annualEnergy({ ...wind, cutIn: 20, cutOut: 20 }), { meanPower: 0, kWhPerYear: 0 });
+  const cutIn = 19.9, cutOut = 20;
+  const v = (cutIn + cutOut) / 2;
+  const density = Math.PI * v / (2 * wind.averageWindSpeed ** 2) * Math.exp(-Math.PI * v ** 2 / (4 * wind.averageWindSpeed ** 2));
+  const expected = (cutOut - cutIn) * density * 0.5 * airDensity * wind.powerCoefficient * wind.sweptArea * v ** 3;
+  assert.ok(Math.abs(annualEnergy({ ...wind, cutIn, cutOut }).meanPower - expected) < 1e-6);
 });
 
 test("wind descriptions stay in the breeze range", () => {

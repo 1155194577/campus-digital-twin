@@ -336,9 +336,11 @@ export function annualEnergy(params: {
   const cutIn = params.cutIn ?? 2.5, cutOut = params.cutOut ?? 20;
   let meanPower = 0;
   const binWidth = 0.5;
-  for (let v = cutIn; v <= cutOut; v += binWidth) {
+  for (let lower = cutIn; lower < cutOut; lower += binWidth) {
+    const width = Math.min(binWidth, cutOut - lower);
+    const v = lower + width / 2;
     const probability = Math.PI * v / (2 * averageWindSpeed ** 2) * Math.exp(-Math.PI * v ** 2 / (4 * averageWindSpeed ** 2));
-    meanPower += probability * 0.5 * airDensity * powerCoefficient * sweptArea * v ** 3 * binWidth;
+    meanPower += probability * 0.5 * airDensity * powerCoefficient * sweptArea * v ** 3 * width;
   }
   return { meanPower, kWhPerYear: meanPower * 8760 / 1000 };
 }

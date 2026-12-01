@@ -36,6 +36,8 @@ export type MaskDesign = {
   candidates: number;
 };
 
+type TraceOptions = { rays?: number; resolution?: number; seed?: number };
+
 export const maskStyles: MaskStyle[] = ["petals", "rings", "spiral"];
 
 export const defaultMaskParams: MaskParams = {
@@ -116,7 +118,7 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
 
 export function simulateIlluminance(
   params: MaskParams,
-  options: { rays?: number; resolution?: number; seed?: number } = {},
+  options: TraceOptions = {},
 ): IlluminationMap {
   const { bulbRadius, maskDistance, wallDistance, patternRadius } = params;
   const rays = options.rays ?? defaultTraceRays;
@@ -183,15 +185,21 @@ export function simulateIlluminance(
   let variance = 0;
   for (let i = 0; i < energy.length; i++) variance += (energy[i] - mean) ** 2;
   const contrast = peak > 0 ? Math.sqrt(variance / energy.length) / Math.max(mean, 1e-9) : 0;
-  let symmetryError = 0, symmetryEnergy = 0;
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < Math.floor(columns / 2); x++) {
-      const a = energy[y * columns + x], b = energy[y * columns + (columns - 1 - x)];
-      symmetryError += Math.abs(a - b);
-      symmetryEnergy += a + b;
+  const mirrorSymmetry = (flipX: boolean) => {
+    let error = 0, pairedEnergy = 0;
+    const width = flipX ? Math.floor(columns / 2) : columns;
+    const height = flipX ? rows : Math.floor(rows / 2);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const a = energy[y * columns + x];
+        const b = energy[flipX ? y * columns + columns - 1 - x : (rows - 1 - y) * columns + x];
+        error += Math.abs(a - b);
+        pairedEnergy += a + b;
+      }
     }
-  }
-  const symmetry = symmetryEnergy > 0 ? 1 - symmetryError / symmetryEnergy : 0;
+    return pairedEnergy > 0 ? 1 - error / pairedEnergy : 0;
+  };
+  const symmetry = Math.max(mirrorSymmetry(true), mirrorSymmetry(false));
   let lit = 0;
   for (let i = 0; i < energy.length; i++) if (energy[i] > 0.06 * peak) lit++;
   const coverage = lit / energy.length;
@@ -205,7 +213,7 @@ export function eleganceScore(map: IlluminationMap) {
 
 export function designMask(
   base: MaskParams,
-  options: { rays?: number; resolution?: number } = {},
+  options: TraceOptions & { preview?: TraceOptions } = {},
 ): MaskDesign {
   let best: MaskDesign | null = null;
   let candidates = 0;
@@ -222,7 +230,14 @@ export function designMask(
     }
   }
   if (!best) throw new Error("No mask candidates were evaluated.");
-  return { ...best, candidates };
+  const preview = options.preview ?? options;
+  const baseMap = simulateIlluminance(base, preview);
+  const baseScore = eleganceScore(baseMap);
+  const map = options.preview ? simulateIlluminance(best.params, preview) : best.map;
+  const score = eleganceScore(map);
+  return score > baseScore
+    ? { params: best.params, map, score, candidates }
+    : { params: base, map: baseMap, score: baseScore, candidates };
 }
 
 type SolidKernel = Awaited<ReturnType<typeof initManifold>>;
@@ -249,7 +264,14 @@ export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Arr
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
   const shadeRadius = maskRadius(params);
   const shade = CrossSection.circle(shadeRadius, 96);
-  const holeShapes = holes.map(hole => CrossSection.circle(hole.radius, 28).translate([hole.x, hole.y]));
+  const holeShapes = holes.map(hole => {
+    const circle = CrossSection.circle(hole.radius, 28);
+    try {
+      return circle.translate([hole.x, hole.y]);
+    } finally {
+      circle.delete();
+    }
+  });
   const openings = CrossSection.union(holeShapes);
   const plate = shade.subtract(openings);
   const outer = CrossSection.circle(collarOuter, 80);
@@ -257,8 +279,12 @@ export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Arr
   const collar = outer.subtract(inner);
   const parts: Manifold[] = [];
   const plateSolid = plate.extrude(maskThickness);
-  const collarSolid = collar.extrude(collarHeight).translate([0, 0, -collarHeight]);
-  parts.push(plateSolid, collarSolid);
+  const collarExtrusion = collar.extrude(collarHeight);
+  try {
+    parts.push(plateSolid, collarExtrusion.translate([0, 0, -collarHeight]));
+  } finally {
+    collarExtrusion.delete();
+  }
   shade.delete(); holeShapes.forEach(h => h.delete()); openings.delete();
   outer.delete(); inner.delete(); collar.delete();
   plate.delete();
