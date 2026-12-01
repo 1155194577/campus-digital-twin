@@ -40,7 +40,7 @@ No API keys, database, backend service or pre-commit hooks are required.
 - Download New Asia College as a print-ready sheet (browser print dialog → Save as PDF): A4 landscape with Chinese building names, on-map braille numbering, a braille legend, roads and open space, plus accessibility devices, bus stops and canteens when those snapshots exist, and a note on the Pavilion of Harmony (合一亭) lookout.
 - Indoor plan viewer (CUHK): pick one of the ten mapped library venues or University Station, switch floors, and read rooms, walkways, stairs, lifts, escalators, washrooms, gates and points of interest on a scale-correct per-floor plan.
 - Student hostels for all nine CUHK colleges, audited against each college's official website: mapped hostel buildings carry their official place counts when selected.
-- A [printing agent](/printing-agent) chat on the landing page: tell it which part of the CUHK campus to print and it builds a real STL in your browser. It resolves the nine colleges (English or Chinese names), University Station, or any named building ("around" widens to the neighbourhood), clips building footprints to the selection, extrudes them onto the Lands Department 5 m terrain over a solid 4 mm base, resizes to your chosen maximum size (80/120/160 mm) within the 220 × 220 × 250 mm K1C build volume, drops structures below a 1.5 mm printable-detail floor, and offers the binary STL for download. No account, backend, or print-shop connection is involved; the file is yours to hand to a factory or slicer.
+- A [printing agent](/printing-agent) chat on the landing page: tell it which part of the CUHK campus to print and it builds a real STL in your browser. It resolves the nine colleges (English or Chinese names), University Station, or any named building ("around" widens to the neighbourhood), clips building footprints to the selection, extrudes them onto the Lands Department 5 m terrain over a solid 4 mm base, resizes to your chosen maximum size (80/120/160 mm) within the 220 × 220 × 250 mm K1C build volume, drops structures below a 1.5 mm printable-detail floor, and offers the binary STL for download. When the optional agent backend is configured, a language model streams the conversation and calls the same tools (`list_colleges`, `resolve_selection`, `build_stl`); only the chat text ever leaves the browser — geometry and STL files are built and stay on your device. Without the backend the page falls back to the same deterministic on-device matching. No account, print-shop connection or file upload is involved.
 - SQL portal: query the loaded campus snapshots with read-only SQLite in the browser, with example queries and CSV download.
 - Live traffic CCTV around CUHK and HKSTP: a "Traffic cameras" layer with 31 Transport Department cameras on the Tolo Highway, Ma Liu Shui interchange, University Avenue, Tai Po Road and Tate's Cairn Highway approaches, each opening a card with the live snapshot image that refreshes about every two minutes.
 - A [visual impairment heat map](/vi-heat) of all 18 Hong Kong districts: modelled district VI estimates, the location of VI service organisations with their official sources, and district-level accessibility findings.
@@ -152,7 +152,7 @@ Import this repository, choose the **Next.js** framework preset, and use the def
 
 ## Deploy on Cloudflare Workers
 
-The app can be served as static assets without a Worker script. With Node.js 22.12 or newer:
+The Cloudflare deployment serves the static site and runs the optional chat proxy in a Worker. With Node.js 22.12 or newer:
 
 ```sh
 npm ci
@@ -161,5 +161,7 @@ npm run preview
 ```
 
 Open http://localhost:8787. The Cloudflare build exports to `out/`; it does not change the default Vercel build. Run `npm run cf-build` again before previewing or deploying any changes.
+
+The `worker/agent.ts` script exposes `POST /api/agent`, a streaming proxy to the Mistral chat-completions API (fixed model, forced streaming, 256 KiB body cap, no conversation logging). The Worker requires a matching `Origin` header to block cross-site browser requests; this is not authentication or rate limiting. To enable chat, set `MISTRAL_API_KEY` as a Worker secret with `npx wrangler secret put MISTRAL_API_KEY`. For public deployments, configure a rate limit on this route or a provider usage limit before enabling it. Without the secret the endpoint answers 503 and the printing agent falls back to deterministic on-device matching.
 
 To enable production deployment, make sure the target account has a `workers.dev` subdomain, then add `CLOUDFLARE_API_TOKEN` (with Workers Scripts Edit permission on the target account) and `CLOUDFLARE_ACCOUNT_ID` as GitHub Actions secrets. The **Deploy to Cloudflare** workflow deploys on pushes to `main` and can also be run manually from `main` after the secrets are set. It skips deployment if either secret is missing. For a manual CLI deploy, set the same values in your shell environment, then run `npm run cf-build && npm run deploy`.
