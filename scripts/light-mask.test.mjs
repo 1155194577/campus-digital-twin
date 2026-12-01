@@ -53,6 +53,20 @@ test("re-running the tracer with the same seed reproduces the same map", () => {
   assert.deepEqual(Array.from(first.energy), Array.from(second.energy));
 });
 
+test("odd petals get credit for their top-to-bottom mirror symmetry", () => {
+  const { energy, symmetry, rows, columns } = simulateIlluminance(defaultMaskParams);
+  const rowSize = Math.floor(rows / 2) * columns;
+  let error = 0, pairedEnergy = 0;
+  for (let i = 0; i < rowSize; i++) {
+    const a = energy[i];
+    const b = energy[(rows - 1 - Math.floor(i / columns)) * columns + i % columns];
+    error += Math.abs(a - b);
+    pairedEnergy += a + b;
+  }
+  assert.ok(symmetry > 0.95);
+  assert.equal(symmetry, 1 - error / pairedEnergy);
+});
+
 test("unobstructed spill obeys the Lambertian sphere's solid angle and wall cosine", () => {
   const { extent, energy, columns } = simulateIlluminance(defaultMaskParams, { rays: 40000, resolution: 40 });
   const z = defaultMaskParams.maskDistance + defaultMaskParams.wallDistance;

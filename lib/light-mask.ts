@@ -183,15 +183,21 @@ export function simulateIlluminance(
   let variance = 0;
   for (let i = 0; i < energy.length; i++) variance += (energy[i] - mean) ** 2;
   const contrast = peak > 0 ? Math.sqrt(variance / energy.length) / Math.max(mean, 1e-9) : 0;
-  let symmetryError = 0, symmetryEnergy = 0;
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < Math.floor(columns / 2); x++) {
-      const a = energy[y * columns + x], b = energy[y * columns + (columns - 1 - x)];
-      symmetryError += Math.abs(a - b);
-      symmetryEnergy += a + b;
+  const mirrorSymmetry = (flipX: boolean) => {
+    let error = 0, pairedEnergy = 0;
+    const width = flipX ? Math.floor(columns / 2) : columns;
+    const height = flipX ? rows : Math.floor(rows / 2);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const a = energy[y * columns + x];
+        const b = energy[flipX ? y * columns + columns - 1 - x : (rows - 1 - y) * columns + x];
+        error += Math.abs(a - b);
+        pairedEnergy += a + b;
+      }
     }
-  }
-  const symmetry = symmetryEnergy > 0 ? 1 - symmetryError / symmetryEnergy : 0;
+    return pairedEnergy > 0 ? 1 - error / pairedEnergy : 0;
+  };
+  const symmetry = Math.max(mirrorSymmetry(true), mirrorSymmetry(false));
   let lit = 0;
   for (let i = 0; i < energy.length; i++) if (energy[i] > 0.06 * peak) lit++;
   const coverage = lit / energy.length;
