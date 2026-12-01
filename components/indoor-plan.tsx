@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { DoorOpen, X } from "lucide-react";
+import { Accessibility, DoorOpen, X } from "lucide-react";
 import { defaultFloorId, floorPlan, indoorCategory, indoorFeatureLabel, indoorFeatureSelections, loadIndoorVenues, ringsToPath } from "@/lib/campus-indoor";
 import type { IndoorShape, IndoorVenue } from "@/lib/campus-indoor";
+import { tactileFileStem, tactileIndoorSheet, tactileIndoorSTL } from "@/lib/indoor-tactile";
 
 export default function IndoorPlan({ onClose }: { onClose: () => void }) {
   const [venues, setVenues] = useState<IndoorVenue[] | null>(null);
@@ -13,6 +14,7 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
   const [floorId, setFloorId] = useState("");
   const [selectedFeature, setSelectedFeature] = useState("");
   const [mapChoices, setMapChoices] = useState<string[]>([]);
+  const [tactileBusy, setTactileBusy] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const featureSelect = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -105,6 +107,41 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
     setMapChoices([]);
   }
 
+  function downloadFile(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function downloadTactileSheet() {
+    if (!venue || !plan) return;
+    setTactileBusy("svg");
+    try {
+      const sheet = tactileIndoorSheet(venue, plan);
+      downloadFile(new Blob([sheet.svg], { type: "image/svg+xml" }), `${tactileFileStem(venue, plan)}-tactile.svg`);
+    } catch (cause) {
+      setError(String(cause instanceof Error ? cause.message : cause));
+    } finally {
+      setTactileBusy("");
+    }
+  }
+
+  function downloadTactilePlate() {
+    if (!venue || !plan) return;
+    setTactileBusy("stl");
+    try {
+      const model = tactileIndoorSTL(venue, plan);
+      downloadFile(new Blob([model.data.buffer as ArrayBuffer], { type: "model/stl" }), model.filename);
+    } catch (cause) {
+      setError(String(cause instanceof Error ? cause.message : cause));
+    } finally {
+      setTactileBusy("");
+    }
+  }
+
   function handleMapClick(event: MouseEvent<SVGSVGElement>) {
     const hits = new Set<string>();
     for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
@@ -171,6 +208,11 @@ export default function IndoorPlan({ onClose }: { onClose: () => void }) {
             </circle>
           </g>)}
         </svg>}
+        {plan && <div className="indoor-tactile" role="group" aria-label="Tactile downloads">
+          <span className="indoor-tactile-label"><Accessibility size={14} aria-hidden/>Tactile version</span>
+          <button type="button" onClick={downloadTactileSheet} disabled={tactileBusy !== ""}>Tactile sheet (SVG)</button>
+          <button type="button" onClick={downloadTactilePlate} disabled={tactileBusy !== ""}>Tactile plate (STL)</button>
+        </div>}
         {plan && <footer className="indoor-footer">
           <div className="indoor-legend" aria-label="Legend">
             {legend.map(([label, entry]) => <span key={label} className="indoor-legend-item"><i style={{ background: entry.color }}/>{label} × {entry.count}</span>)}
