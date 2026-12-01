@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  annualEnergy,
+  bestOperatingPoint,
+  defaultCurveRatios,
+  describeWind,
+  outerRadius,
+  powerCurve,
+  simulateSavonius,
+} from "../lib/wind-turbine.ts";
+
+const root = new URL("..", import.meta.url);
+const en = JSON.parse(readFileSync(new URL("app/i18n/en.json", root), "utf8"));
+const zh = JSON.parse(readFileSync(new URL("app/i18n/zh.json", root), "utf8"));
+const landing = readFileSync(new URL("components/landing.tsx", root), "utf8");
+const page = readFileSync(new URL("app/wind-turbine/page.tsx", root), "utf8");
+
+const params = { windSpeed: 6, bucketRadius: 0.25, overlapRatio: 0.15, aspectRatio: 2, tipSpeedRatio: 0.3 };
+
+test("the landing page links the wind turbine studio with copy in both languages", () => {
+  assert.ok(landing.includes('"/wind-turbine"'), "landing.tsx must link /wind-turbine");
+  for (const [dict, name] of [[en, "en"], [zh, "zh"]]) {
+    assert.ok(dict.work.items.some(item => /turbine|葉輪/.test(item.action + item.title)), `${name}: turbine work item missing`);
+    assert.ok(dict.capabilities.items.some(item => /fluid dynamics|流體力學/.test(item.specialties.join(""))), `${name}: CFD capability missing`);
+  }
+});
+
+test("outer radius follows the overlap convention with swept diameter 2r + gap", () => {
+  assert.ok(Math.abs(outerRadius(0.25, 0.15) - 2 * 0.25 / 1.15) < 1e-9);
+  assert.ok(outerRadius(0.25, 0) > outerRadius(0.25, 0.3));
+});
+
+test("the solver is deterministic and produces a finite, plausible torque", () => {
+  const first = simulateSavonius(params, { steps: 1200 });
+  const second = simulateSavonius(params, { steps: 1200 });
+  assert.equal(first.powerCoefficient, second.powerCoefficient);
+  assert.ok(Number.isFinite(first.torquePerMeter));
+  assert.ok(Number.isFinite(first.powerCoefficient));
+  assert.ok(first.powerCoefficient > 0, `expected positive Cp at lambda 0.3, got ${first.powerCoefficient}`);
+  assert.ok(first.powerCoefficient < 0.59, `Cp cannot exceed the Betz limit, got ${first.powerCoefficient}`);
+  assert.ok(first.power > 0);
+  assert.ok(first.latticeReynolds > 100 && first.latticeReynolds < 5000);
+  assert.ok(first.Reynolds > 1e4, "the physical rotor should operate at high Reynolds number");
+});
+
+test("the Savonius self-starts in the simulated rotation direction", () => {
+  const staticRun = simulateSavonius({ ...params, tipSpeedRatio: 0 }, { steps: 1400, startAngle: 2 });
+  assert.ok(staticRun.torquePerMeter > 0, `static torque at theta = 2 rad should drive the rotor, got ${staticRun.torquePerMeter}`);
+});
+
+test("the power curve sweeps the ratio grid and finds a positive best point", () => {
+  assert.deepEqual(defaultCurveRatios, [...defaultCurveRatios].sort((a, b) => a - b));
+  const curve = powerCurve(params, [0.3, 0.5]);
+  assert.equal(curve.length, 2);
+  const best = bestOperatingPoint(curve);
+  assert.ok(best.powerCoefficient > 0.05, `best Cp should be positive, got ${best.powerCoefficient}`);
+  assert.ok(curve.every(point => Number.isFinite(point.powerCoefficient)));
+});
+
+test("annual energy uses a Rayleigh wind distribution and stays plausible", () => {
+  const estimate = annualEnergy({ sweptArea: 0.87, powerCoefficient: 0.16, averageWindSpeed: 6 });
+  assert.ok(estimate.meanPower > 0);
+  assert.ok(Math.abs(estimate.kWhPerYear - estimate.meanPower * 8.76) < 1e-6, "kWh/year must be meanPower * 8760 h / 1000");
+  assert.ok(estimate.kWhPerYear < 5000, "a small Savonius cannot produce grid-scale energy");
+});
+
+test("wind descriptions stay in the breeze range", () => {
+  assert.equal(describeWind(1), "calm air");
+  assert.equal(describeWind(12), "strong breeze");
+});
+
+test("the turbine page renders solver controls and honest model notes", () => {
+  assert.match(page, /simulateSavonius/);
+  assert.match(page, /bestOperatingPoint/);
+  assert.match(page, /defaultCurveRatios/);
+  assert.match(page, /annualEnergy/);
+  assert.match(page, /lattice-Boltzmann/i);
+  assert.match(page, /reduced-Reynolds|reduced-Re/i);
+});
