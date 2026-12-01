@@ -11,6 +11,8 @@ import { AGENT_ENDPOINT, agentRequest, createSseParser, mergeToolCalls, readChat
 import type { AgentMessage, ToolCall } from "@/lib/agent-client";
 import { executeTool, parseToolArguments } from "@/lib/agent-tools";
 import type { ToolAttachment } from "@/lib/agent-tools";
+import PrintViewer from "@/components/print-viewer";
+import type { PrintViewerModel } from "@/components/print-viewer";
 import type { Campus } from "@/lib/types";
 
 type Attachment = { filename: string; url: string; stats: PrintStats; notes: string[] };
@@ -37,6 +39,7 @@ export default function PrintingAgentPage() {
   const [terrain, setTerrain] = useState<TerrainGrid | null>(null);
   const [targetSize, setTargetSize] = useState(120);
   const [busy, setBusy] = useState(false);
+  const [viewerModel, setViewerModel] = useState<PrintViewerModel | null>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<AgentMessage[]>([]);
   const nextId = useRef(1);
@@ -78,12 +81,15 @@ export default function PrintingAgentPage() {
     setMessages(current => current.map(message => message.id === id ? { ...message, ...patch } : message));
   };
 
-  const toAttachment = (model: ToolAttachment): Attachment => ({
-    filename: model.filename,
-    url: URL.createObjectURL(new Blob([model.data.buffer as ArrayBuffer], { type: "model/stl" })),
-    stats: model.stats,
-    notes: model.notes,
-  });
+  const toAttachment = (built: ToolAttachment): Attachment => {
+    setViewerModel({ data: built.data, filename: built.filename });
+    return {
+      filename: built.filename,
+      url: URL.createObjectURL(new Blob([built.data.buffer as ArrayBuffer], { type: "model/stl" })),
+      stats: built.stats,
+      notes: built.notes,
+    };
+  };
 
   const localTurn = async (text: string) => {
     if (!campus) return;
@@ -108,6 +114,7 @@ export default function PrintingAgentPage() {
         stats: model.stats,
         notes: model.notes,
       };
+      setViewerModel({ data: model.data, filename });
       appendAgentMessage(`${request.label} is ready: ${model.stats.buildings} buildings, ${model.stats.triangles.toLocaleString()} triangles, ${model.stats.width.toFixed(0)} × ${model.stats.depth.toFixed(0)} × ${model.stats.height.toFixed(0)} mm, ${formatBytes(model.stats.bytes)}. It fits the ${printerBed.width} × ${printerBed.depth} × ${printerBed.height} mm K1C plate and carries a solid 4 mm base for bed adhesion.${model.notes.length ? ` ${model.notes.join(" ")}` : ""}`, { attachment });
     } catch (error) {
       appendAgentMessage(error instanceof Error ? error.message : "Something went wrong while building the model.");
@@ -227,7 +234,8 @@ export default function PrintingAgentPage() {
           <p>Campus 3D printing concierge · Creality K1C · CUHK Library · builds real STL files in your browser</p>
         </div>
       </header>
-      <main className="pa-panel" aria-label="Printing agent chat">
+      <main className="pa-main">
+        <section className="pa-panel" aria-label="Printing agent chat">
         <div className="pa-transcript" ref={transcriptRef} tabIndex={0} role="log" aria-live="polite" aria-label="Conversation">
           {messages.map(message => (
             <div className={`pa-row pa-${message.from}`} key={message.id}>
@@ -265,6 +273,10 @@ export default function PrintingAgentPage() {
           </button>
         </form>
         <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. Without the backend, the page falls back to on-device matching.</p>
+        </section>
+        <section className="pa-viewer" aria-label="3D model preview">
+          <PrintViewer model={viewerModel} caption={viewerModel ? `${viewerModel.filename} · drag to rotate · scroll to zoom · right-drag to pan` : undefined} />
+        </section>
       </main>
     </div>
   );

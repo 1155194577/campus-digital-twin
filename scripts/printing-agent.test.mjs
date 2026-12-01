@@ -126,3 +126,19 @@ test("tiny structures below the printable floor are skipped and reported", () =>
 test("an empty selection fails with an actionable message", () => {
   assert.throws(() => buildCampusSTL(synthetic, { minX: 0, minZ: 0, maxX: 1, maxZ: 1 }, { targetSize: 100 }), /No buildings large enough/);
 });
+
+test("the printing agent page splits chat and an interactive 3D viewer", () => {
+  const viewer = readFileSync(new URL("components/print-viewer.tsx", root), "utf8");
+  const css = readFileSync(new URL("app/globals.css", root), "utf8");
+  assert.match(page, /pa-main/);
+  assert.match(page, /PrintViewer model=\{viewerModel\}/);
+  assert.match(page, /aria-label="3D model preview"/);
+  assert.match(viewer, /OrbitControls/);
+  assert.match(viewer, /STLLoader/);
+  assert.match(viewer, /enableDamping = true/);
+  assert.match(viewer, /ResizeObserver/);
+  assert.match(viewer, /Interactive 3D preview of \$\{model\.filename\}/);
+  assert.match(viewer, /geometry\.dispose\(\)/);
+  assert.match(css, /\.pa-main\{flex:1[^}]*display:flex\}/);
+  assert.match(css, /\.pa-viewer-canvas/);
+});
