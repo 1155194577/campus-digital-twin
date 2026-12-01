@@ -53,6 +53,28 @@ function normalizeBuildingName(name: string) {
   return name.normalize("NFKC").toLowerCase().replace(/['‘’ʼ.]/g,"").replace(/[\p{P}\s]+/gu," ").trim();
 }
 
+function TrafficCameraCard({camera,onClose,onFocus}:{camera:TrafficCamera;onClose:()=>void;onFocus:()=>void}) {
+  const [imageUrl,setImageUrl]=useState(()=>cameraImageUrl(camera));
+  const refresh=useCallback(()=>setImageUrl(cameraImageUrl(camera)),[camera]);
+  useEffect(()=>{
+    const timer=setInterval(refresh,CCTV_REFRESH_MS);
+    return ()=>clearInterval(timer);
+  },[refresh]);
+  const facts=cameraFacts(camera);
+  return <article className="feature-card cctv-card">
+    <div className="feature-card-top"><span><Cctv size={15}/>TRAFFIC · CCTV</span><button className="icon-button" aria-label="Close traffic camera details" onClick={onClose}><X size={16}/></button></div>
+    <h3>{cameraLabel(camera)}</h3>
+    {camera.localName&&camera.localName!==camera.name&&<p className="local-name">{camera.localName}</p>}
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img className="cctv-snapshot" src={imageUrl} alt={`Live traffic snapshot from camera ${camera.id}`} width={320} height={240}/>
+    {facts.length>0&&<div className="feature-facts">{facts.map(([term,definition])=><div key={term}><span>{term}</span><strong>{definition}</strong></div>)}</div>}
+    <p className="height-note">Live traffic snapshot from the Transport Department. Images refresh about every two minutes.</p>
+    <button className="primary-button" onClick={onFocus}><Crosshair size={15}/>Focus camera</button>
+    <button className="osm-link" onClick={refresh}><RotateCcw size={12}/>Refresh snapshot</button>
+    <a className="osm-link" href="https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images" target="_blank" rel="noreferrer">Transport Department on DATA.GOV.HK<ArrowUpRight size={12}/></a>
+  </article>;
+}
+
 export default function CampusApp() {
   preload(`/data/${initialCampusId}.json`, { as: "fetch", crossOrigin: "anonymous" });
   const [campusId,setCampusId]=useState(initialCampusId);
@@ -102,7 +124,6 @@ export default function CampusApp() {
   const [cameras,setCameras]=useState<TrafficCamera[] | null>(null);
   const [showCctv,setShowCctv]=useState(true);
   const [selectedCamera,setSelectedCamera]=useState<TrafficCamera|null>(null);
-  const [cctvTick,setCctvTick]=useState(0);
   const upload=useRef<HTMLInputElement>(null);
   const viewer=useRef<HTMLDivElement>(null);
   const mapSurface=useRef<HTMLDivElement>(null);
@@ -150,7 +171,7 @@ export default function CampusApp() {
   },[campusId, locationReady]);
   useEffect(()=>{
     const controller=new AbortController();
-    setBus(null);setSelectedStop(null);setFood(null);setSelectedFoodPlace(null);setCameras(null);setSelectedCamera(null);setCctvTick(0);
+    setBus(null);setSelectedStop(null);setFood(null);setSelectedFoodPlace(null);setCameras(null);setSelectedCamera(null);
     loadBusStops(campusId,controller.signal).then(snapshot=>setBus(snapshot?.stops??null)).catch(()=>{});
     loadFood(campusId,controller.signal).then(snapshot=>setFood(snapshot?.places??null)).catch(()=>{});
     loadCctvCameras(campusId,controller.signal).then(list=>setCameras(list)).catch(()=>{});
@@ -396,11 +417,6 @@ export default function CampusApp() {
     setShowCctv(checked);
     if(!checked)setSelectedCamera(null);
   };
-  useEffect(()=>{
-    if(!selectedCamera)return;
-    const timer=setInterval(()=>setCctvTick(tick=>tick+1),CCTV_REFRESH_MS);
-    return ()=>clearInterval(timer);
-  },[selectedCamera]);
   const highlightRegion=(region:CuhkRegion|null)=>{
     setHighlightedRegion(current=>current===region?null:region);
     setLayers(previous=>({...previous,building:true}));
@@ -556,18 +572,7 @@ export default function CampusApp() {
               <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus place</button>
               <a className="osm-link" href={`https://www.openstreetmap.org/${selectedFoodPlace.id}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>
             </article>}
-            {selectedCamera&&cameraPlaces&&<article className="feature-card cctv-card">
-              <div className="feature-card-top"><span><Cctv size={15}/>TRAFFIC · CCTV</span><button className="icon-button" aria-label="Close traffic camera details" onClick={()=>selectCamera(null)}><X size={16}/></button></div>
-              <h3>{cameraLabel(selectedCamera)}</h3>
-              {selectedCamera.localName&&selectedCamera.localName!==selectedCamera.name&&<p className="local-name">{selectedCamera.localName}</p>}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="cctv-snapshot" src={cameraImageUrl(selectedCamera,cctvTick)} alt={`Live traffic snapshot from camera ${selectedCamera.id}`} width={320} height={240}/>
-              {cameraFacts(selectedCamera).length>0&&<div className="feature-facts">{cameraFacts(selectedCamera).map(([term,definition])=><div key={term}><span>{term}</span><strong>{definition}</strong></div>)}</div>}
-              <p className="height-note">Live traffic snapshot from the Transport Department. Images refresh about every two minutes.</p>
-              <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus camera</button>
-              <button className="osm-link" onClick={()=>setCctvTick(tick=>tick+1)}><RotateCcw size={12}/>Refresh snapshot</button>
-              <a className="osm-link" href="https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images" target="_blank" rel="noreferrer">Transport Department on DATA.GOV.HK<ArrowUpRight size={12}/></a>
-            </article>}
+            {selectedCamera&&cameraPlaces&&<TrafficCameraCard key={selectedCamera.id} camera={selectedCamera} onClose={()=>selectCamera(null)} onFocus={()=>command("focus")}/>}
             </div>
           </div>
           <div className="stats-strip">{modelFiles.length?(modelInfo?<><div className="stat"><span className="stat-icon"><Box size={20}/></span><div><span>Model parts</span><strong>{modelInfo.parts}<small>{modelInfo.parts===1?"single mesh":"shared origin"}</small></strong></div></div><div className="stat"><span className="stat-icon green"><Layers3 size={20}/></span><div><span>Triangles</span><strong>{modelInfo.triangles.toLocaleString("en-GB")}<small>surface faces</small></strong></div></div><div className="stat"><span className="stat-icon blue"><Move3D size={20}/></span><div><span>Size · width × depth × height</span><strong className="text-stat">{modelInfo.size.map(formatSize).join(" × ")}<small>{/\.stl$/i.test(modelFiles[0].name)?"File units · usually mm":"File units · metres in glTF"}</small></strong></div></div><div className="stat snapshot-stat"><span className="stat-icon"><FileBox size={20}/></span><div><span>Up axis</span><strong className="text-stat">{upAxis.toUpperCase()} up<small>{upAxis==="z"?"Print-bed convention":"glTF convention"}</small></strong></div></div></>:<div className="stat"><div><span>Model</span><strong className="text-stat">Measuring…</strong></div></div>):<><div className="stat"><span className="stat-icon"><Building2 size={20}/></span><div><span>Mapped buildings</span><strong>{loading?"—":buildings.length}<small>across this area</small></strong></div></div><div className="stat"><span className="stat-icon green"><Leaf size={20}/></span><div><span>Landscape features</span><strong>{loading?"—":campus?.features.filter(f=>f.kind==="park").length}<small>green spaces</small></strong></div></div><div className="stat"><span className="stat-icon blue"><Move3D size={20}/></span><div><span>Spatial reference</span><strong className="text-stat">WGS 84<small>Real-world coordinates</small></strong></div></div><div className="stat snapshot-stat"><span className="stat-icon"><Layers3 size={20}/></span><div><span>Data snapshot</span><strong className="text-stat">{campus?new Date(campus.fetchedAt).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}):"—"}<small>Not live sensor data</small></strong></div></div></>}</div>

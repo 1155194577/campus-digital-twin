@@ -45,9 +45,14 @@ test("the snapshot covers the approach roads of both campuses", () => {
   assert.ok(Math.hypot(x, z) < 400, `University Avenue camera is ${Math.round(Math.hypot(x, z))} m from the CUHK center`);
 });
 
+test("camera directions survive a trailing camera key in the source description", () => {
+  assert.equal(snapshot.cameras.find(camera => camera.id === "TDSTPR10013")?.direction, "Southbound");
+  assert.equal(snapshot.cameras.find(camera => camera.id === "TDSTPR20011")?.direction, "Northbound");
+});
+
 test("camera helpers describe and project cameras", () => {
   const camera = snapshot.cameras.find(item => item.id === "TDSTPR20013");
-  assert.equal(cameraLabel(camera), "Tai Po Road - Ma Liu Shui near University MTR Station");
+  assert.equal(cameraLabel(camera), "Tai Po Road - Ma Liu Shui near University MTR Station · Northbound");
   const directional = snapshot.cameras.find(item => item.direction);
   if (directional) assert.equal(cameraLabel(directional), `${directional.name} · ${directional.direction}`);
   const facts = cameraFacts(camera);
@@ -59,7 +64,17 @@ test("camera helpers describe and project cameras", () => {
   assert.equal(z, 0);
   const east = projectCamera({ lat: 22.419225, lon: 114.207575 }, [22.419225, 114.206575]);
   assert.ok(east[0] > 100 && Math.abs(east[1]) < 1);
-  assert.equal(cameraImageUrl(camera, 7), `${camera.url}?t=7`);
+});
+
+test("each new snapshot request for the same camera has a unique cache key", () => {
+  const camera = snapshot.cameras[0];
+  const urls = Array.from({ length: 3 }, () => new URL(cameraImageUrl(camera)));
+  const keys = urls.map(url => {
+    assert.equal(url.origin + url.pathname, camera.url);
+    return url.searchParams.get("v");
+  });
+  assert.ok(keys.every(Boolean));
+  assert.equal(new Set(keys).size, urls.length);
 });
 
 test("the CCTV layer is wired into the app and scene", () => {

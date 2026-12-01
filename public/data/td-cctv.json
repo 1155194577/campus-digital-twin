@@ -4,7 +4,7 @@
     "cuhk",
     "hkstp"
   ],
-  "fetchedAt": "2026-11-30T17:23:06.440484+00:00",
+  "fetchedAt": "2026-11-30T18:02:53.983447+00:00",
   "source": "https://static.data.gov.hk/td/traffic-snapshot-images/code/",
   "bbox": [
     114.193,
@@ -19,7 +19,7 @@
       "name": "Tate's Cairn Highway near Tai Shui Hang Bicycle Park",
       "localName": "大老山公路近大水坑單車公園",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.406006889,
       "lon": 114.217752076,
       "url": "https://tdcctv.data.one.gov.hk/AID02125.JPG"
@@ -29,7 +29,7 @@
       "name": "Tate's Cairn Highway near Marine Police Station",
       "localName": "大老山公路近水警北分區基地",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.409385264,
       "lon": 114.2137225,
       "url": "https://tdcctv.data.one.gov.hk/AID02126.JPG"
@@ -39,7 +39,7 @@
       "name": "Tate's Cairn Highway near Hyatt Regency ShaTin",
       "localName": "大老山公路近沙田凱悅酒店",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.411841911,
       "lon": 114.212140031,
       "url": "https://tdcctv.data.one.gov.hk/AID02127.JPG"
@@ -49,7 +49,7 @@
       "name": "Tolo Highway near Sha Tin Sewage Treatment Works",
       "localName": "吐露港公路近沙田污水處理廠",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.406306719,
       "lon": 114.209768906,
       "url": "https://tdcctv.data.one.gov.hk/AID09122.JPG"
@@ -59,7 +59,7 @@
       "name": "Tolo Highway near Ma Liu Shui Weigh Station",
       "localName": "吐露港公路近馬料水秤車站",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.409078644,
       "lon": 114.211847967,
       "url": "https://tdcctv.data.one.gov.hk/AID09123.JPG"
@@ -79,7 +79,7 @@
       "name": "Tate's Cairn Highway near Sha Tin Sewage Treatment Works",
       "localName": "大老山公路近沙田污水處理廠",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.407181161,
       "lon": 114.216518989,
       "url": "https://tdcctv.data.one.gov.hk/TDS20008.JPG"
@@ -89,7 +89,7 @@
       "name": "Tate's Cairn Highway near Hyatt Regency Hong Kong, Sha Tin",
       "localName": "大老山公路近香港凱悅酒店 - 沙田",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.411281871,
       "lon": 114.212819753,
       "url": "https://tdcctv.data.one.gov.hk/TDS20009.JPG"
@@ -99,7 +99,7 @@
       "name": "Tolo Highway near Hyatt Regency Hong Kong, Sha Tin",
       "localName": "吐露港公路近香港凱悅酒店 - 沙田",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.409457908,
       "lon": 114.21192576,
       "url": "https://tdcctv.data.one.gov.hk/TDS90001.JPG"
@@ -109,7 +109,7 @@
       "name": "Tolo Highway near The Hong Kong Jockey Club Stables",
       "localName": "吐露港公路近香港賽馬會馬房",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.405990762,
       "lon": 114.209224961,
       "url": "https://tdcctv.data.one.gov.hk/TDS90002.JPG"
@@ -119,7 +119,7 @@
       "name": "Tai Po Road - Tai Po Kau near Japanese International School",
       "localName": "大埔公路大埔滘段近香港日本人學校大埔校",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.431567394,
       "lon": 114.194291146,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10007.JPG"
@@ -129,7 +129,7 @@
       "name": "Tai Po Road - Tai Po Kau near Po Leung Kuk Tin Ka Ping Millennium Primary School",
       "localName": "大埔公路大埔滘段近保良局田家炳千禧小學",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.429309541,
       "lon": 114.196350146,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10008.JPG"
@@ -139,7 +139,7 @@
       "name": "Tai Po Road - Tai Po Kau near Cheung Shue Tan Road",
       "localName": "大埔公路大埔滘段近樟樹灘路",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.425101309,
       "lon": 114.196602103,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10009.JPG"
@@ -149,7 +149,7 @@
       "name": "Tai Po Road - Tai Po Kau near Dragon Fountain",
       "localName": "大埔公路大埔滘段近觀海崇庭",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.422410234,
       "lon": 114.196543444,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10010.JPG"
@@ -159,7 +159,7 @@
       "name": "Tai Po Road - Ma Liu Shui near Tai Po Mei",
       "localName": "大埔公路馬料水段近大埔尾",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.419637717,
       "lon": 114.197805732,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10011.JPG"
@@ -169,7 +169,7 @@
       "name": "Tai Po Road - Ma Liu Shui near Chek Nai Ping",
       "localName": "大埔公路馬料水段近赤泥坪",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.419483853,
       "lon": 114.200321352,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10012.JPG"
@@ -179,7 +179,7 @@
       "name": "Tai Po Road - Ma Liu Shui near University Avenue",
       "localName": "大埔公路馬料水段近大學道",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.417704357,
       "lon": 114.203487421,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10013.JPG"
@@ -189,7 +189,7 @@
       "name": "Tai Po Road - Ma Liu Shui near De Yucca",
       "localName": "大埔公路馬料水段近雍雅山",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.415401168,
       "lon": 114.205895713,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10014.JPG"
@@ -199,7 +199,7 @@
       "name": "Tai Po Road - Ma Liu Shui near Hyatt Regency Hong Kong, Sha Tin",
       "localName": "大埔公路馬料水段近香港凱悅酒店",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.409620696,
       "lon": 114.210808895,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10015.JPG"
@@ -209,7 +209,7 @@
       "name": "Tai Po Road - Ma Liu Shui near Kau To Shan Road",
       "localName": "大埔公路馬料水段近九肚山路",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Southbound",
       "lat": 22.405873625,
       "lon": 114.207904107,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR10016.JPG"
@@ -219,7 +219,7 @@
       "name": "Tai Po Road - Tai Po Kau near Japanese International School",
       "localName": "大埔公路大埔滘段近香港日本人學校大埔校",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.431729973,
       "lon": 114.194009468,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20005.JPG"
@@ -229,7 +229,7 @@
       "name": "Tai Po Road - Tai Po Kau near Po Leung Kuk Tin Ka Ping Millennium Primary School",
       "localName": "大埔公路大埔滘段近保良局田家炳千禧小學",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.429670775,
       "lon": 114.196223919,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20006.JPG"
@@ -239,7 +239,7 @@
       "name": "Tai Po Road - Tai Po Kau near Cheung Shue Tan Road",
       "localName": "大埔公路大埔滘段近樟樹灘路",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.426419787,
       "lon": 114.196369169,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20007.JPG"
@@ -249,7 +249,7 @@
       "name": "Tai Po Road - Tai Po Kau near Dragon Fountain",
       "localName": "大埔公路大埔滘段近觀海崇庭",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.42323203,
       "lon": 114.196359009,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20008.JPG"
@@ -259,7 +259,7 @@
       "name": "Tai Po Road - Tai Po Kau near Tai Po Mei",
       "localName": "大埔公路大埔滘段近大埔尾",
       "district": "Tai Po",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.420071393,
       "lon": 114.196096318,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20009.JPG"
@@ -269,7 +269,7 @@
       "name": "Tai Po Road - Ma Liu Shui near Chek Nai Ping",
       "localName": "大埔公路馬料水段近赤泥坪",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.419375723,
       "lon": 114.198641002,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20010.JPG"
@@ -279,7 +279,7 @@
       "name": "Tai Po Road - Ma Liu Shui near University Avenue",
       "localName": "大埔公路馬料水段近大學道",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.417948315,
       "lon": 114.202652167,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20011.JPG"
@@ -289,7 +289,7 @@
       "name": "Tai Po Road - Ma Liu Shui near De Yucca",
       "localName": "大埔公路馬料水段近雍雅山",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.415681166,
       "lon": 114.205594679,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20012.JPG"
@@ -299,7 +299,7 @@
       "name": "Tai Po Road - Ma Liu Shui near University MTR Station",
       "localName": "大埔公路馬料水段近大學港鐵站",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.412438495,
       "lon": 114.209420704,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20013.JPG"
@@ -309,7 +309,7 @@
       "name": "Tai Po Road - Ma Liu Shui near Sha Tin Sewage Treatment Works",
       "localName": "大埔公路馬料水段近沙田污水處理廠",
       "district": "Sha Tin",
-      "direction": null,
+      "direction": "Northbound",
       "lat": 22.406794354,
       "lon": 114.209827293,
       "url": "https://tdcctv.data.one.gov.hk/TDSTPR20014.JPG"

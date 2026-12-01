@@ -82,7 +82,7 @@ export async function executeTool(name: string, args: Record<string, unknown>, c
     }
     const targetSize = toolCallSize(args.sizeMM, context.targetSize);
     const terrain = context.terrain ?? await context.ensureTerrain?.() ?? null;
-    const model = buildCampusSTL(context.campus, request.bounds, { targetSize, terrain, filename: stlFilename(request.label, targetSize) });
+    const model = await buildCampusSTL(context.campus, request.bounds, { targetSize, terrain, filename: stlFilename(request.label, targetSize) });
     return {
       content: JSON.stringify({ found: true, label: request.label, filename: model.filename, stats: model.stats, notes: model.notes }),
       model: { filename: model.filename, data: model.data, stats: model.stats, notes: model.notes },
