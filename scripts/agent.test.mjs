@@ -138,11 +138,20 @@ test("history eviction drops complete turns including all tool results", () => {
   assert.deepEqual(keepRecentTurns(prior, 4), prior, "a single oversized turn must retain all tool results");
 });
 
+test("history retains the newest oversized turn without Array.prototype.findLastIndex", () => {
+  const newest = [{ role: "user" }, { role: "assistant" }, { role: "tool" }, { role: "assistant" }];
+  const history = [{ role: "user" }, { role: "assistant" }, ...newest];
+  history.findLastIndex = undefined;
+  assert.deepEqual(keepRecentTurns(history, 3), newest);
+  assert.deepEqual(keepRecentTurns([{ role: "assistant" }], 3), []);
+});
+
 test("the page saves the tool results and final assistant message when the round budget is exhausted", () => {
   assert.match(page, /history\.push\(\{ role: "tool", tool_call_id: call\.id, name: call\.function\.name, content: outcome\.content \}\);\s*\}\s*\}\s*const reply = "I stopped after several tool rounds[^"]*";\s*history\.push\(\{ role: "assistant", content: reply \}\);\s*historyRef\.current = keepRecentTurns\(history, HISTORY_LIMIT\);/);
 });
 
 test("the page streams from the worker proxy and falls back on-device", () => {
+  assert.match(page, /const agentTurn = [\s\S]*?try \{\s*const history = keepRecentTurns/);
   assert.match(page, /AGENT_ENDPOINT/);
   assert.match(page, /createSseParser/);
   assert.match(page, /executeTool/);

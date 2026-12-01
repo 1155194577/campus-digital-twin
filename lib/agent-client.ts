@@ -100,6 +100,9 @@ export function finishToolCalls(calls: ToolCallDelta[]): ToolCall[] {
 
 export function keepRecentTurns(history: AgentMessage[], limit: number): AgentMessage[] {
   const firstInBudget = history.findIndex((message, index) => message.role === "user" && index >= history.length - limit);
-  const start = firstInBudget < 0 ? history.findLastIndex(message => message.role === "user") : firstInBudget;
-  return start < 0 ? [] : history.slice(start);
+  if (firstInBudget >= 0) return history.slice(firstInBudget);
+  for (let index = history.length - 1; index >= 0; index--) {
+    if (history[index].role === "user") return history.slice(index);
+  }
+  return [];
 }

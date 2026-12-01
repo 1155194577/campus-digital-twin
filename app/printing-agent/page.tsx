@@ -122,15 +122,14 @@ export default function PrintingAgentPage() {
   };
 
   const agentTurn = async (text: string, signal: AbortSignal, campus: Campus) => {
-    const history = keepRecentTurns(historyRef.current, HISTORY_LIMIT - 1);
-    history.push({ role: "user", content: text });
-
     let messageId: number | null = null;
     let streamed = "";
     let round = 0;
     let terrainRequest: Promise<PrintTerrain | null> | undefined;
 
     try {
+      const history = keepRecentTurns(historyRef.current, HISTORY_LIMIT - 1);
+      history.push({ role: "user", content: text });
       for (; round < MAX_ROUNDS; round++) {
         const response = await fetch(AGENT_ENDPOINT, {
           method: "POST",
