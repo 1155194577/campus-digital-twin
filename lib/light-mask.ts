@@ -99,11 +99,13 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
     }
   } else {
     let angle = 0;
-    let radius = 0;
+    let radius = collarKeepout + Math.min(holeRadius * 0.6, (plateRadius - minWeb - collarKeepout) / 2);
+    const endRadius = Math.max(radius, patternRadius);
     const pitch = 2.4 * holeRadius;
-    while (radius <= patternRadius) {
+    while (radius <= endRadius) {
       const step = pitch / Math.max(Math.hypot(radius, pitch), 1);
-      result.push({ x: radius * Math.cos(angle), y: radius * Math.sin(angle), radius: holeRadius * (0.6 + 0.4 * (radius / patternRadius)) });
+      const targetRadius = holeRadius * (0.6 + 0.4 * radius / endRadius);
+      result.push({ x: radius * Math.cos(angle), y: radius * Math.sin(angle), radius: Math.min(targetRadius, radius - collarKeepout) });
       angle += step;
       radius += (pitch / (2 * Math.PI)) * step;
     }

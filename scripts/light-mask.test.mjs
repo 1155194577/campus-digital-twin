@@ -140,6 +140,23 @@ test("petal apertures that clear the cable bore after sizing are kept", () => {
   assert.ok(energy[Math.floor(columns / 2) * columns + x] > 0);
 });
 
+test("small spiral masks keep apertures between the collar and the rim", () => {
+  for (const patternRadius of [30, 35, 40]) {
+    const params = { ...defaultMaskParams, style: "spiral", patternRadius, bulbRadius: 2 };
+    const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
+    assert.ok(holes.length > 0, `no apertures at ${patternRadius} mm`);
+    for (const hole of holes) {
+      const center = Math.hypot(hole.x, hole.y);
+      assert.ok(center - hole.radius >= 35.2 - 1e-9);
+      assert.ok(center + hole.radius <= maskRadius(params) - 1 + 1e-9);
+    }
+    const { energy, extent, columns } = simulateIlluminance(params, { resolution: 151 });
+    const magnification = (params.maskDistance + params.wallDistance) / params.maskDistance;
+    const firstAperture = Math.floor(columns * (0.5 + holes[0].x * magnification / extent));
+    assert.ok(energy[Math.floor(columns / 2) * columns + firstAperture] > 0);
+  }
+});
+
 test("large holes still leave material between apertures and around the rim", () => {
   const params = { ...defaultMaskParams, holeRadius: 14, patternRadius: 30 };
   for (const style of ["petals", "rings", "spiral"]) {
