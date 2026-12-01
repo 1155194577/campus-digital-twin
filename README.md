@@ -152,7 +152,7 @@ Import this repository, choose the **Next.js** framework preset, and use the def
 
 ## Deploy on Cloudflare Workers
 
-The app can be served as static assets without a Worker script. With Node.js 22.12 or newer:
+The Cloudflare deployment serves the static site and runs the optional chat proxy in a Worker. With Node.js 22.12 or newer:
 
 ```sh
 npm ci
@@ -162,6 +162,6 @@ npm run preview
 
 Open http://localhost:8787. The Cloudflare build exports to `out/`; it does not change the default Vercel build. Run `npm run cf-build` again before previewing or deploying any changes.
 
-The deployment includes the `worker/agent.ts` script: it serves the static assets and exposes `POST /api/agent`, a streaming proxy to the Mistral chat-completions API used by the printing agent (fixed model, forced streaming, same-origin POSTs only, 256 KB body cap, no conversation logging). To enable it, set the API key as a Worker secret: `npx wrangler secret put MISTRAL_API_KEY`. Without the secret the endpoint answers 503 and the printing agent falls back to deterministic on-device matching, so the site stays fully functional.
+The `worker/agent.ts` script exposes `POST /api/agent`, a streaming proxy to the Mistral chat-completions API (fixed model, forced streaming, 256 KiB body cap, no conversation logging). The Worker requires a matching `Origin` header to block cross-site browser requests; this is not authentication or rate limiting. To enable chat, set `MISTRAL_API_KEY` as a Worker secret with `npx wrangler secret put MISTRAL_API_KEY`. For public deployments, configure a rate limit on this route or a provider usage limit before enabling it. Without the secret the endpoint answers 503 and the printing agent falls back to deterministic on-device matching.
 
 To enable production deployment, make sure the target account has a `workers.dev` subdomain, then add `CLOUDFLARE_API_TOKEN` (with Workers Scripts Edit permission on the target account) and `CLOUDFLARE_ACCOUNT_ID` as GitHub Actions secrets. The **Deploy to Cloudflare** workflow deploys on pushes to `main` and can also be run manually from `main` after the secrets are set. It skips deployment if either secret is missing. For a manual CLI deploy, set the same values in your shell environment, then run `npm run cf-build && npm run deploy`.

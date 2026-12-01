@@ -23,36 +23,48 @@ export function agentRequest(messages: AgentMessage[]) {
   };
 }
 
-export function createSseParser(onEvent: (payload: string) => void) {
+export function createSseParser(onEvent: (payload: string) => void, onDone?: () => void) {
   let buffer = "";
+  let data: string[] = [];
+  let skipLF = false;
   return (chunk: string) => {
+    if (!chunk) return;
+    if (skipLF && chunk.startsWith("\n")) chunk = chunk.slice(1);
+    skipLF = false;
     buffer += chunk;
-    let boundary = buffer.indexOf("\n\n");
-    while (boundary !== -1) {
-      const raw = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      for (const line of raw.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("data:")) continue;
-        const payload = trimmed.slice(5).trim();
-        if (payload && payload !== "[DONE]") onEvent(payload);
+    const newline = /\r\n?|\n/g;
+    let start = 0;
+    for (let match = newline.exec(buffer); match; match = newline.exec(buffer)) {
+      const line = buffer.slice(start, match.index);
+      start = newline.lastIndex;
+      if (!line) {
+        const payload = data.join("\n");
+        data = [];
+        if (payload === "[DONE]") onDone?.();
+        else if (payload) onEvent(payload);
+      } else if (line === "data" || line.startsWith("data:")) {
+        const value = line.slice(5);
+        data.push(value.startsWith(" ") ? value.slice(1) : value);
       }
-      boundary = buffer.indexOf("\n\n");
+      skipLF = match[0] === "\r" && start === buffer.length;
     }
+    buffer = buffer.slice(start);
   };
 }
 
-export type StreamDelta = { content: string; toolCalls: ToolCall[]; finished: boolean };
+type ToolCallDelta = { id?: string; index?: number; function?: Partial<ToolCall["function"]> };
+
+export type StreamDelta = { content: string; toolCalls: ToolCallDelta[]; finished: boolean };
 
 export function readChatChunk(payload: string): StreamDelta {
   const delta: StreamDelta = { content: "", toolCalls: [], finished: false };
-  let parsed: { choices?: { delta?: { content?: string; tool_calls?: ToolCall[] }; finish_reason?: string | null }[] };
+  let parsed: { choices?: { delta?: { content?: string; tool_calls?: ToolCallDelta[] }; finish_reason?: string | null }[] } | null;
   try {
     parsed = JSON.parse(payload);
   } catch {
     return delta;
   }
-  const choice = parsed.choices?.[0];
+  const choice = parsed?.choices?.[0];
   if (!choice) return delta;
   if (typeof choice.delta?.content === "string") delta.content = choice.delta.content;
   for (const call of choice.delta?.tool_calls ?? []) delta.toolCalls.push(call);
@@ -60,17 +72,33 @@ export function readChatChunk(payload: string): StreamDelta {
   return delta;
 }
 
-export function mergeToolCalls(accumulated: ToolCall[], incoming: ToolCall[]): ToolCall[] {
+export function mergeToolCalls(accumulated: ToolCallDelta[], incoming: ToolCallDelta[]): ToolCallDelta[] {
   for (const call of incoming) {
-    const index = accumulated.findIndex(item => item.id === call.id || (call.id == null && item.function.name === call.function?.name));
-    if (index === -1) {
-      accumulated.push({
-        id: call.id ?? `call_${accumulated.length}`,
-        function: { name: call.function?.name ?? "", arguments: call.function?.arguments ?? "" },
-      });
-    } else {
-      accumulated[index].function.arguments += call.function?.arguments ?? "";
+    const previous = accumulated.find(item =>
+      (call.id != null && item.id === call.id) || (call.index != null && item.index === call.index)
+    ) ?? (call.id == null && call.index == null && accumulated.length === 1 ? accumulated[0] : undefined);
+    if (!previous) {
+      accumulated.push({ ...call, function: { ...call.function } });
+      continue;
     }
+    previous.id ??= call.id;
+    previous.index ??= call.index;
+    previous.function = {
+      name: previous.function?.name || call.function?.name,
+      arguments: (previous.function?.arguments ?? "") + (call.function?.arguments ?? ""),
+    };
   }
   return accumulated;
+}
+
+export function finishToolCalls(calls: ToolCallDelta[]): ToolCall[] {
+  return calls.map(call => {
+    if (!call.id || !call.function?.name) throw new Error("The agent sent an incomplete tool call.");
+    return { id: call.id, type: "function", function: { name: call.function.name, arguments: call.function.arguments ?? "" } };
+  });
+}
+
+export function keepRecentTurns(history: AgentMessage[], limit: number): AgentMessage[] {
+  const start = history.findIndex((message, index) => message.role === "user" && index >= history.length - limit);
+  return start < 0 ? [] : history.slice(start);
 }

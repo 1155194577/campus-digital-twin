@@ -7,14 +7,14 @@ import { buildCampusSTL, printerBed } from "@/lib/campus-stl";
 import type { PrintStats, PrintTerrain } from "@/lib/campus-stl";
 import { decodeCampusTerrain } from "@/lib/campus-terrain";
 import { helpReply, printerLine, resolveRequest } from "@/lib/printing-agent";
-import { AGENT_ENDPOINT, agentRequest, createSseParser, mergeToolCalls, readChatChunk } from "@/lib/agent-client";
-import type { AgentMessage, ToolCall } from "@/lib/agent-client";
+import { AGENT_ENDPOINT, agentRequest, createSseParser, finishToolCalls, keepRecentTurns, mergeToolCalls, readChatChunk } from "@/lib/agent-client";
+import type { AgentMessage, StreamDelta } from "@/lib/agent-client";
 import { executeTool, parseToolArguments } from "@/lib/agent-tools";
 import type { ToolAttachment } from "@/lib/agent-tools";
 import type { Campus } from "@/lib/types";
 
 type Attachment = { filename: string; url: string; stats: PrintStats; notes: string[] };
-type Message = { id: number; from: "agent" | "user"; text: string; attachment?: Attachment; streaming?: boolean };
+type Message = { id: number; from: "agent" | "user"; text: string; attachment?: Attachment };
 type TerrainGrid = Awaited<ReturnType<typeof loadTerrain>>;
 
 const GREETING_TEXT = "Hi! I am the meshPotato printing agent. Tell me which part of the CUHK campus you want and I will build a solid STL you can hand to a print shop or run on the Creality K1C in the University Library.";
@@ -41,13 +41,21 @@ export default function PrintingAgentPage() {
   const historyRef = useRef<AgentMessage[]>([]);
   const nextId = useRef(1);
   const abortRef = useRef<AbortController | null>(null);
+  const downloadUrls = useRef(new Set<string>());
 
   useEffect(() => {
     const transcript = transcriptRef.current;
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }, [messages]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    const urls = downloadUrls.current;
+    return () => {
+      abortRef.current?.abort();
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -57,7 +65,11 @@ export default function PrintingAgentPage() {
         return response.json();
       })
       .then((data: Campus) => setCampus(data))
-      .catch(() => setMessages(current => [...current, { id: nextId.current++, from: "agent", text: "The campus data could not be loaded. Please refresh and try again." }]));
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        const id = nextId.current++;
+        setMessages(current => [...current, { id, from: "agent", text: "The campus data could not be loaded. Please refresh and try again." }]);
+      });
     return () => controller.abort();
   }, []);
 
@@ -78,14 +90,13 @@ export default function PrintingAgentPage() {
     setMessages(current => current.map(message => message.id === id ? { ...message, ...patch } : message));
   };
 
-  const toAttachment = (model: ToolAttachment): Attachment => ({
-    filename: model.filename,
-    url: URL.createObjectURL(new Blob([model.data.buffer as ArrayBuffer], { type: "model/stl" })),
-    stats: model.stats,
-    notes: model.notes,
-  });
+  const toAttachment = (model: ToolAttachment): Attachment => {
+    const url = URL.createObjectURL(new Blob([model.data.buffer as ArrayBuffer], { type: "model/stl" }));
+    downloadUrls.current.add(url);
+    return { filename: model.filename, url, stats: model.stats, notes: model.notes };
+  };
 
-  const localTurn = async (text: string) => {
+  const localTurn = async (text: string, signal: AbortSignal) => {
     if (!campus) return;
     if (/\bk1c\b|printer|打印機|印表機/i.test(text) && !resolveRequest(text, campus)) {
       appendAgentMessage(`${printerLine} ${helpReply()}`);
@@ -102,69 +113,69 @@ export default function PrintingAgentPage() {
       await new Promise(resolve => setTimeout(resolve, 30));
       const filename = `cuhk-${request.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${targetSize}mm.stl`;
       const model = await buildCampusSTL(campus, request.bounds, { targetSize, terrain: grid, filename });
-      const attachment: Attachment = {
-        filename,
-        url: URL.createObjectURL(new Blob([model.data.buffer as ArrayBuffer], { type: "model/stl" })),
-        stats: model.stats,
-        notes: model.notes,
-      };
+      if (signal.aborted) return;
+      const attachment = toAttachment(model);
       appendAgentMessage(`${request.label} is ready: ${model.stats.buildings} buildings, ${model.stats.triangles.toLocaleString()} triangles, ${model.stats.width.toFixed(0)} × ${model.stats.depth.toFixed(0)} × ${model.stats.height.toFixed(0)} mm, ${formatBytes(model.stats.bytes)}. It fits the ${printerBed.width} × ${printerBed.depth} × ${printerBed.height} mm K1C plate and carries a solid 4 mm base for bed adhesion.${model.notes.length ? ` ${model.notes.join(" ")}` : ""}`, { attachment });
     } catch (error) {
       appendAgentMessage(error instanceof Error ? error.message : "Something went wrong while building the model.");
     }
   };
 
-  const agentTurn = async (text: string, controller: AbortController) => {
-    const history = historyRef.current;
-    history.push({ role: "user", content: text });
-    while (history.length > HISTORY_LIMIT && history[0].role !== "user") history.shift();
-    if (history.length > HISTORY_LIMIT) history.splice(0, 2);
+  const agentTurn = async (text: string, signal: AbortSignal, campus: Campus) => {
+    const history = keepRecentTurns([...historyRef.current, { role: "user", content: text }], HISTORY_LIMIT);
 
     let messageId: number | null = null;
     let streamed = "";
-    let attachment: Attachment | undefined;
-    const note = (suffix: string) => streamed ? `${streamed.trim()}${suffix}` : null;
+    let round = 0;
+    let terrainRequest: Promise<PrintTerrain | null> | undefined;
 
     try {
-      for (let round = 0; round < MAX_ROUNDS; round++) {
+      for (; round < MAX_ROUNDS; round++) {
         const response = await fetch(AGENT_ENDPOINT, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(agentRequest(history)),
-          signal: controller.signal,
+          signal,
         });
-        if (!response.ok || !response.body) {
-          if (round > 0 && streamed) {
-            appendAgentMessage(note("\n\n(The agent backend became unavailable; the answer above may be incomplete.)") ?? "The agent backend became unavailable.", { attachment });
-            history.push({ role: "assistant", content: streamed });
-            return true;
-          }
-          return false;
+        if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
+          await response.body?.cancel();
+          throw new Error("The agent backend is unavailable.");
         }
         const decoder = new TextDecoder();
         const reader = response.body.getReader();
-        const toolCalls: ToolCall[] = [];
+        const fragments: StreamDelta["toolCalls"] = [];
+        let finished = false;
         const parser = createSseParser(payload => {
           const chunk = readChatChunk(payload);
           if (chunk.content) {
             streamed += chunk.content;
-            if (messageId === null) messageId = appendAgentMessage(streamed, { streaming: true });
+            if (messageId === null) messageId = appendAgentMessage(streamed);
             else patchAgentMessage(messageId, { text: streamed });
           }
-          if (chunk.toolCalls.length) mergeToolCalls(toolCalls, chunk.toolCalls);
+          mergeToolCalls(fragments, chunk.toolCalls);
+          finished ||= chunk.finished;
+        }, () => {
+          finished = true;
         });
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          parser(decoder.decode(value, { stream: true }));
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            parser(decoder.decode(value, { stream: true }));
+          }
+          parser(decoder.decode());
+        } finally {
+          await reader.cancel().catch(() => {});
         }
-        parser(decoder.decode());
 
+        if (!finished) throw new Error("The agent response ended early.");
+        signal.throwIfAborted();
+        const toolCalls = finishToolCalls(fragments);
         if (!toolCalls.length) {
-          const reply = streamed.trim() || "I could not produce a reply — try rephrasing the request.";
-          if (messageId === null) messageId = appendAgentMessage(reply, { attachment });
-          else patchAgentMessage(messageId, { text: reply, streaming: false, attachment });
-          history.push({ role: "assistant", content: streamed });
+          const reply = streamed.trim();
+          if (!reply) throw new Error("The agent response was empty.");
+          history.push({ role: "assistant", content: reply });
+          historyRef.current = keepRecentTurns(history, HISTORY_LIMIT);
           return true;
         }
 
@@ -172,20 +183,24 @@ export default function PrintingAgentPage() {
         streamed = "";
         messageId = null;
         for (const call of toolCalls) {
-          const outcome = await executeTool(call.function.name, parseToolArguments(call.function.arguments), { campus: campus!, targetSize, terrain, ensureTerrain });
-          if (outcome.model) {
-            attachment = toAttachment(outcome.model);
-            messageId = appendAgentMessage(`Built ${outcome.model.filename}.`, { attachment });
-          }
+          const outcome = await executeTool(call.function.name, parseToolArguments(call.function.arguments), {
+            campus, targetSize, terrain, ensureTerrain: () => terrainRequest ??= ensureTerrain(),
+          }).catch(error => ({ content: JSON.stringify({ error: error instanceof Error ? error.message : "The tool failed." }), model: undefined }));
+          signal.throwIfAborted();
+          if (outcome.model) appendAgentMessage(`Built ${outcome.model.filename}.`, { attachment: toAttachment(outcome.model) });
           history.push({ role: "tool", tool_call_id: call.id, name: call.function.name, content: outcome.content });
         }
       }
-      appendAgentMessage("I stopped after several tool rounds to stay on budget. Please ask again.", { attachment });
+      appendAgentMessage("I stopped after several tool rounds to stay on budget. Please ask again.");
       return true;
-    } catch (error) {
-      if ((error as Error).name === "AbortError") return true;
-      if (streamed) {
-        appendAgentMessage(note("\n\n(The connection dropped; the answer above may be incomplete.)") ?? "The connection dropped.", { attachment });
+    } catch {
+      if (signal.aborted) return true;
+      if (messageId !== null) {
+        patchAgentMessage(messageId, { text: `${streamed.trim()}\n\n(The agent response may be incomplete.)` });
+        return true;
+      }
+      if (round > 0) {
+        appendAgentMessage("The agent could not finish its reply. Any models already built are still available above.");
         return true;
       }
       return false;
@@ -194,8 +209,9 @@ export default function PrintingAgentPage() {
 
   const send = async (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
-    setMessages(current => [...current, { id: nextId.current++, from: "user", text: trimmed }]);
+    if (!trimmed || abortRef.current) return;
+    const id = nextId.current++;
+    setMessages(current => [...current, { id, from: "user", text: trimmed }]);
     setDraft("");
     if (!campus) {
       appendAgentMessage("Give me a second — the campus data is still loading.");
@@ -205,8 +221,8 @@ export default function PrintingAgentPage() {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const handled = await agentTurn(trimmed, controller);
-      if (!handled) await localTurn(trimmed);
+      const handled = await agentTurn(trimmed, controller.signal, campus);
+      if (!handled) await localTurn(trimmed, controller.signal);
     } finally {
       setBusy(false);
       abortRef.current = null;

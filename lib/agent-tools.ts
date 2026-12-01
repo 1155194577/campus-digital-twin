@@ -3,7 +3,7 @@ import type { PrintStats, PrintTerrain } from "./campus-stl.ts";
 import { helpReply, printerLine, resolveRequest, suggestions } from "./printing-agent.ts";
 import type { Campus } from "./types";
 
-export type ToolCall = { id: string; function: { name: string; arguments: string } };
+export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ToolAttachment = { filename: string; data: Uint8Array; stats: PrintStats; notes: string[] };
 export type ToolOutcome = { content: string; model?: ToolAttachment };
 
