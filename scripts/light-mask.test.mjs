@@ -103,6 +103,15 @@ test("the design optimiser returns a valid candidate with a better or equal scor
   assert.ok(design.map.peak > 0);
 });
 
+test("a lower-scoring preview cannot replace the current mask", () => {
+  const base = { ...defaultMaskParams, style: "spiral", patternRadius: 80, holeRadius: 6, bulbRadius: 35 };
+  const current = simulateIlluminance(base);
+  const design = designMask(base, { rays: 65536, resolution: 64, preview: {} });
+  assert.deepEqual(design.params, base);
+  assert.deepEqual(design.map.energy, current.energy);
+  assert.equal(design.score, eleganceScore(current));
+});
+
 test("the exported mask is a printable binary STL within the bed", async () => {
   const { data, stats } = await buildMaskSTL(defaultMaskParams);
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);

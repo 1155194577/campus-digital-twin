@@ -36,6 +36,8 @@ export type MaskDesign = {
   candidates: number;
 };
 
+type TraceOptions = { rays?: number; resolution?: number; seed?: number };
+
 export const maskStyles: MaskStyle[] = ["petals", "rings", "spiral"];
 
 export const defaultMaskParams: MaskParams = {
@@ -116,7 +118,7 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
 
 export function simulateIlluminance(
   params: MaskParams,
-  options: { rays?: number; resolution?: number; seed?: number } = {},
+  options: TraceOptions = {},
 ): IlluminationMap {
   const { bulbRadius, maskDistance, wallDistance, patternRadius } = params;
   const rays = options.rays ?? defaultTraceRays;
@@ -211,7 +213,7 @@ export function eleganceScore(map: IlluminationMap) {
 
 export function designMask(
   base: MaskParams,
-  options: { rays?: number; resolution?: number } = {},
+  options: TraceOptions & { preview?: TraceOptions } = {},
 ): MaskDesign {
   let best: MaskDesign | null = null;
   let candidates = 0;
@@ -228,7 +230,14 @@ export function designMask(
     }
   }
   if (!best) throw new Error("No mask candidates were evaluated.");
-  return { ...best, candidates };
+  const preview = options.preview ?? options;
+  const baseMap = simulateIlluminance(base, preview);
+  const baseScore = eleganceScore(baseMap);
+  const map = options.preview ? simulateIlluminance(best.params, preview) : best.map;
+  const score = eleganceScore(map);
+  return score > baseScore
+    ? { params: best.params, map, score, candidates }
+    : { params: base, map: baseMap, score: baseScore, candidates };
 }
 
 type SolidKernel = Awaited<ReturnType<typeof initManifold>>;

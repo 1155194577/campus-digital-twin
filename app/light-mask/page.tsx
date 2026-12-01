@@ -115,15 +115,15 @@ export default function LightMaskPage() {
     setBusy("design");
     setProgress("Scoring mask candidates…");
     pending.current = setTimeout(() => {
-      const design = designMask(params, { rays: 65536, resolution: 64 });
+      const design = designMask(params, { rays: 65536, resolution: 64, preview: {} });
       setParams(design.params);
       setDownload(null);
-      const result = simulateIlluminance(design.params);
-      setMap(result);
+      setMap(design.map);
       const apertures = maskHoles(design.params.style, design.params.holes, design.params.holeRadius, design.params.patternRadius).length;
+      const choice = design.params === params ? "Kept the current mask" : "Selected a new mask";
       setReadout(
-        `Best of ${design.candidates} candidates: ${design.params.style} with ${apertures} apertures — ` +
-        `elegance ${(eleganceScore(result) * 100).toFixed(0)} / 100 at preview resolution. Select Download mask STL to export it.`,
+        `${choice} after screening ${design.candidates} candidates: ${design.params.style} with ${apertures} apertures — ` +
+        `elegance ${(design.score * 100).toFixed(0)} / 100 at preview resolution. Select Download mask STL to export it.`,
       );
       setBusy(null);
       setProgress("");
