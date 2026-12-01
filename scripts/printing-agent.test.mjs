@@ -31,6 +31,27 @@ test("the printing agent page is a chat box that builds and offers real STL down
   }
 });
 
+test("the printing agent page splits chat and an interactive 3D viewer", () => {
+  const viewer = readFileSync(new URL("components/print-viewer.tsx", root), "utf8");
+  const css = readFileSync(new URL("app/globals.css", root), "utf8");
+  assert.match(page, /pa-main/);
+  assert.match(page, /PrintViewer model=\{viewerModel\}/);
+  assert.match(page, /aria-label="3D model preview"/);
+  assert.match(page, /new Blob\(\[data\][\s\S]*?setViewerModel\(\{ data, filename: model\.filename \}\)/);
+  assert.match(page, /attachment = toAttachment\(model\)/);
+  assert.match(page, /attachment: toAttachment\(outcome\.model\)/);
+  assert.match(viewer, /OrbitControls/);
+  assert.match(viewer, /STLLoader/);
+  assert.match(viewer, /enableDamping = true/);
+  assert.match(viewer, /ResizeObserver/);
+  assert.match(viewer, /Interactive 3D preview of \$\{model\.filename\}/);
+  assert.match(viewer, /geometry\.dispose\(\)/);
+  assert.match(viewer, /grid\??\.dispose\(\)/);
+  assert.match(viewer, /WebGL is unavailable.*download the STL/);
+  assert.match(css, /\.pa-main\{flex:1[^}]*display:flex\}/);
+  assert.match(css, /\.pa-viewer-canvas/);
+});
+
 test("printer mentions include the build volume without hiding the requested campus area", () => {
   for (const [prompt, label] of [
     ["Print New Asia College on the K1C", "New Asia College"],
