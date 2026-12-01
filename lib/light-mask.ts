@@ -54,6 +54,7 @@ const wallThickness = 3;
 const collarHeight = 20;
 const collarOuter = 32.2;
 const collarInner = 21.7;
+const cableRadius = collarInner - 0.8;
 const maskMargin = 12;
 const minWeb = 1;
 export const defaultTraceRays = 360000;
@@ -82,7 +83,6 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
       const angle = (2 * Math.PI * i) / count;
       result.push({ x: tier * Math.cos(angle), y: tier * Math.sin(angle), radius: holeRadius });
     }
-    result.push({ x: 0, y: 0, radius: holeRadius * 1.5 });
   } else if (style === "rings") {
     for (let ring = 0; ring < 3; ring++) {
       const ringRadius = patternRadius * (0.32 + 0.34 * ring);
@@ -105,11 +105,12 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
     }
   }
   const plateRadius = maskRadius({ patternRadius });
-  return result.map((hole, index) => {
+  const apertures = result.filter(hole => Math.hypot(hole.x, hole.y) - hole.radius >= cableRadius + minWeb);
+  return apertures.map((hole, index) => {
     let radius = Math.min(hole.radius, plateRadius - Math.hypot(hole.x, hole.y) - minWeb);
-    for (let i = 0; i < result.length; i++) {
+    for (let i = 0; i < apertures.length; i++) {
       if (i === index) continue;
-      const other = result[i];
+      const other = apertures[i];
       radius = Math.min(radius, (Math.hypot(hole.x - other.x, hole.y - other.y) - minWeb) / 2);
     }
     return { ...hole, radius };
@@ -296,7 +297,6 @@ export async function buildMaskSolid(params: Pick<MaskParams, "style" | "holes" 
     [collarOuter, collarTop],
     [collarInner, collarTop],
   ];
-  const cableRadius = collarInner - 0.8;
   const allocated: Array<{ delete(): void }> = [];
   const own = <T extends { delete(): void }>(object: T) => {
     allocated.push(object);
@@ -311,8 +311,7 @@ export async function buildMaskSolid(params: Pick<MaskParams, "style" | "holes" 
       const cylinder = own(Manifold.cylinder(rise + wallThickness + 7, hole.radius, hole.radius, 32));
       return own(cylinder.translate([hole.x, hole.y, -5]));
     });
-    const apertures = own(Manifold.union(cutters));
-    const pierced = own(dome.subtract(apertures));
+    const pierced = cutters.length ? own(dome.subtract(own(Manifold.union(cutters)))) : dome;
     const joined = own(Manifold.union([pierced, collar]));
     const model = own(joined.subtract(cable));
     if (model.status() !== "NoError" || model.isEmpty()) {

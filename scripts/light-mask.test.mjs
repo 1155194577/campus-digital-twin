@@ -77,6 +77,19 @@ test("unobstructed spill obeys the Lambertian sphere's solid angle and wall cosi
   assert.ok(Math.abs(energy[0] - expected) / expected < 0.01);
 });
 
+test("ring apertures swallowed by the cable bore do not project onto the wall", () => {
+  const params = { ...defaultMaskParams, style: "rings", holeRadius: 3, bulbRadius: 2 };
+  const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
+  assert.equal(holes.length, 71);
+  assert.ok(holes.every(hole => Math.hypot(hole.x, hole.y) - hole.radius >= 21.9 - 1e-9));
+  const { energy, extent, columns } = simulateIlluminance(params, { resolution: 151 });
+  const center = Math.floor(columns / 2);
+  const magnification = (params.maskDistance + params.wallDistance) / params.maskDistance;
+  const energyAt = radius => energy[center * columns + Math.floor(columns * (0.5 + radius * magnification / extent))];
+  assert.equal(energyAt(0.32 * params.patternRadius), 0);
+  assert.ok(energyAt(params.patternRadius) > 0);
+});
+
 test("large holes still leave material between apertures and around the rim", () => {
   const params = { ...defaultMaskParams, holeRadius: 14, patternRadius: 30 };
   for (const style of ["petals", "rings", "spiral"]) {
@@ -105,7 +118,7 @@ test("the design optimiser returns a valid candidate with a better or equal scor
 });
 
 test("a lower-scoring preview cannot replace the current mask", () => {
-  const base = { ...defaultMaskParams, style: "spiral", patternRadius: 80, holeRadius: 6, bulbRadius: 35 };
+  const base = { ...defaultMaskParams, style: "spiral", patternRadius: 75, holeRadius: 5.5, bulbRadius: 35 };
   const current = simulateIlluminance(base);
   const design = designMask(base, { rays: 65536, resolution: 64, preview: {} });
   assert.deepEqual(design.params, base);
