@@ -43,14 +43,18 @@ export const defaultMaskParams: MaskParams = {
   holes: 7,
   holeRadius: 7,
   patternRadius: 55,
-  bulbRadius: 35,
+  bulbRadius: 10,
   maskDistance: 55,
   wallDistance: 420,
 };
 
 const maskThickness = 4;
 const collarHeight = 20;
+const collarOuter = 32.2;
+const collarInner = 21.7;
 const maskMargin = 12;
+const minWeb = 1;
+export const defaultTraceRays = 360000;
 
 function mulberry32(seed: number) {
   let state = seed >>> 0;
@@ -92,85 +96,81 @@ export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, p
     let radius = 0;
     const pitch = 2.4 * holeRadius;
     while (radius <= patternRadius) {
-      const step = pitch / Math.max(hypot(radius, pitch), 1);
+      const step = pitch / Math.max(Math.hypot(radius, pitch), 1);
       result.push({ x: radius * Math.cos(angle), y: radius * Math.sin(angle), radius: holeRadius * (0.6 + 0.4 * (radius / patternRadius)) });
       angle += step;
       radius += (pitch / (2 * Math.PI)) * step;
     }
   }
-  return result;
+  const plateRadius = maskRadius({ patternRadius });
+  return result.map((hole, index) => {
+    let radius = Math.min(hole.radius, plateRadius - Math.hypot(hole.x, hole.y) - minWeb);
+    for (let i = 0; i < result.length; i++) {
+      if (i === index) continue;
+      const other = result[i];
+      radius = Math.min(radius, (Math.hypot(hole.x - other.x, hole.y - other.y) - minWeb) / 2);
+    }
+    return { ...hole, radius };
+  }).filter(hole => hole.radius > 0);
 }
-
-const hypot = (x: number, y: number) => Math.sqrt(x * x + y * y);
 
 export function simulateIlluminance(
   params: MaskParams,
   options: { rays?: number; resolution?: number; seed?: number } = {},
 ): IlluminationMap {
   const { bulbRadius, maskDistance, wallDistance, patternRadius } = params;
-  const rays = options.rays ?? 80000;
+  const rays = options.rays ?? defaultTraceRays;
   const resolution = options.resolution ?? 120;
   const random = mulberry32(options.seed ?? 20250601);
   const holes = maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius);
   const shadeRadius = maskRadius(params);
-  const magnification = (maskDistance + wallDistance) / maskDistance;
-  const penumbra = (wallDistance * bulbRadius) / maskDistance;
-  const extent = 2 * (patternRadius * magnification + penumbra + 0.15 * patternRadius);
+  const tangentSlope = (shadeRadius * maskDistance + bulbRadius * Math.sqrt(maskDistance ** 2 + shadeRadius ** 2 - bulbRadius ** 2)) /
+    (maskDistance ** 2 - bulbRadius ** 2);
+  const extent = 2 * (shadeRadius + wallDistance * tangentSlope + 0.15 * patternRadius);
   const columns = resolution, rows = resolution;
   const energy = new Float32Array(columns * rows);
   const wallZ = maskDistance + wallDistance;
   const cellSize = extent / columns;
+  const samplesPerCell = Math.max(1, Math.ceil(rays / energy.length));
+  const holeRadiusSquared = holes.map(hole => hole.radius ** 2);
+  const shadeRadiusSquared = shadeRadius ** 2;
+  const azimuthStep = Math.PI * (3 - Math.sqrt(5));
 
-  for (let ray = 0; ray < rays; ray++) {
-    const z = 2 * random() - 1;
-    const azimuth = 2 * Math.PI * random();
-    const radial = Math.sqrt(1 - z * z);
-    const px = bulbRadius * radial * Math.cos(azimuth);
-    const py = bulbRadius * radial * Math.sin(azimuth);
-    const pz = bulbRadius * z;
-    const nx = px / bulbRadius, ny = py / bulbRadius, nz = pz / bulbRadius;
-    const diskR = Math.sqrt(random());
-    const diskA = 2 * Math.PI * random();
-    const tx = ny, ty = -nz, tz = nx;
-    let bx = ty * nz - tz * ny, by = tz * nx - tx * nz, bz = tx * ny - ty * nx;
-    const bLen = hypot(hypot(bx, by), bz) || 1;
-    bx /= bLen; by /= bLen; bz /= bLen;
-    const diskX = diskR * Math.cos(diskA), diskY = diskR * Math.sin(diskA);
-    let dx = nx + diskX * tx + diskY * bx;
-    let dy = ny + diskX * ty + diskY * by;
-    let dz = nz + diskX * tz + diskY * bz;
-    const dLen = hypot(hypot(dx, dy), dz);
-    dx /= dLen; dy /= dLen; dz /= dLen;
-    if (dz <= 0.02) continue;
-    const tMask = (maskDistance - pz) / dz;
-    if (tMask <= 0) continue;
-    const hx = px + tMask * dx, hy = py + tMask * dy;
-    const ringDistance = hypot(hx, hy);
-    let passes = ringDistance > shadeRadius;
-    if (!passes) {
-      for (const hole of holes) {
-        if (hypot(hx - hole.x, hy - hole.y) <= hole.radius) {
-          passes = true;
-          break;
+  for (let y = 0; y < rows; y++) {
+    const wy = (y + 0.5) * cellSize - extent / 2;
+    for (let x = 0; x < columns; x++) {
+      const wx = (x + 0.5) * cellSize - extent / 2;
+      const distance = Math.hypot(wx, wy, wallZ);
+      const nx = wx / distance, ny = wy / distance, nz = wallZ / distance;
+      const tangentLength = Math.hypot(nz, nx);
+      const tx = nz / tangentLength, tz = -nx / tangentLength;
+      const bx = ny * tz, by = nz * tx - nx * tz, bz = -ny * tx;
+      const cone = 1 - Math.sqrt(1 - (bulbRadius / distance) ** 2);
+      const rotation = 2 * Math.PI * random();
+      const offset = random();
+      let sum = 0;
+      // A Lambertian sphere has uniform radiance across its apparent disk.
+      for (let sample = 0; sample < samplesPerCell; sample++) {
+        const cos = 1 - cone * (sample + offset) / samplesPerCell;
+        const sin = Math.sqrt(1 - cos * cos);
+        const angle = rotation + azimuthStep * sample;
+        const u = sin * Math.cos(angle), v = sin * Math.sin(angle);
+        const dz = nz * cos + tz * u + bz * v;
+        const tMask = wallDistance / dz;
+        const hx = wx - tMask * (nx * cos + tx * u + bx * v);
+        const hy = wy - tMask * (ny * cos + by * v);
+        if (hx * hx + hy * hy > shadeRadiusSquared) {
+          sum += dz;
+          continue;
+        }
+        for (let i = 0; i < holes.length; i++) {
+          if ((hx - holes[i].x) ** 2 + (hy - holes[i].y) ** 2 <= holeRadiusSquared[i]) {
+            sum += dz;
+            break;
+          }
         }
       }
-    }
-    if (!passes) continue;
-    const tWall = (wallZ - pz) / dz;
-    const wx = px + tWall * dx, wy = py + tWall * dy;
-    const distanceToWall = tWall;
-    const contribution = (dz / (distanceToWall * distanceToWall)) * 1e6;
-    const gx = (wx + extent / 2) / cellSize;
-    const gy = (wy + extent / 2) / cellSize;
-    const x0 = Math.floor(gx), y0 = Math.floor(gy);
-    const fx = gx - x0, fy = gy - y0;
-    for (let oy = 0; oy <= 1; oy++) {
-      for (let ox = 0; ox <= 1; ox++) {
-        const cx = x0 + ox, cy = y0 + oy;
-        if (cx < 0 || cy < 0 || cx >= columns || cy >= rows) continue;
-        const weight = (ox ? fx : 1 - fx) * (oy ? fy : 1 - fy);
-        energy[cy * columns + cx] += contribution * weight;
-      }
+      energy[y * columns + x] = (2 * Math.PI * cone * sum) / samplesPerCell;
     }
   }
 
@@ -183,13 +183,15 @@ export function simulateIlluminance(
   let variance = 0;
   for (let i = 0; i < energy.length; i++) variance += (energy[i] - mean) ** 2;
   const contrast = peak > 0 ? Math.sqrt(variance / energy.length) / Math.max(mean, 1e-9) : 0;
-  let symmetryError = 0;
+  let symmetryError = 0, symmetryEnergy = 0;
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < Math.floor(columns / 2); x++) {
-      symmetryError += Math.abs(energy[y * columns + x] - energy[y * columns + (columns - 1 - x)]);
+      const a = energy[y * columns + x], b = energy[y * columns + (columns - 1 - x)];
+      symmetryError += Math.abs(a - b);
+      symmetryEnergy += a + b;
     }
   }
-  const symmetry = peak > 0 ? 1 - symmetryError / (2 * peak * rows * Math.floor(columns / 2)) : 0;
+  const symmetry = symmetryEnergy > 0 ? 1 - symmetryError / symmetryEnergy : 0;
   let lit = 0;
   for (let i = 0; i < energy.length; i++) if (energy[i] > 0.06 * peak) lit++;
   const coverage = lit / energy.length;
@@ -208,9 +210,10 @@ export function designMask(
   let best: MaskDesign | null = null;
   let candidates = 0;
   for (const style of maskStyles) {
-    for (const holes of [5, 6, 7, 8, 9]) {
+    for (const holes of style === "petals" ? [4, 5, 6, 7, 8, 9, 10, 11, 12] : [base.holes]) {
       for (const holeScale of [0.7, 1, 1.3]) {
-        const params: MaskParams = { ...base, style, holes, holeRadius: base.holeRadius * holeScale };
+        const holeRadius = Math.max(3, Math.min(14, Math.round(base.holeRadius * holeScale * 2) / 2));
+        const params: MaskParams = { ...base, style, holes, holeRadius };
         const map = simulateIlluminance(params, options);
         const score = eleganceScore(map);
         candidates++;
@@ -247,15 +250,17 @@ export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Arr
   const shadeRadius = maskRadius(params);
   const shade = CrossSection.circle(shadeRadius, 96);
   const holeShapes = holes.map(hole => CrossSection.circle(hole.radius, 28).translate([hole.x, hole.y]));
-  const plate = shade.subtract(CrossSection.union(holeShapes));
-  const collarOuter = params.bulbRadius * 0.92;
-  const collarInner = params.bulbRadius * 0.62;
-  const collar = CrossSection.circle(collarOuter, 80).subtract(CrossSection.circle(collarInner, 80));
+  const openings = CrossSection.union(holeShapes);
+  const plate = shade.subtract(openings);
+  const outer = CrossSection.circle(collarOuter, 80);
+  const inner = CrossSection.circle(collarInner, 80);
+  const collar = outer.subtract(inner);
   const parts: Manifold[] = [];
   const plateSolid = plate.extrude(maskThickness);
   const collarSolid = collar.extrude(collarHeight).translate([0, 0, -collarHeight]);
   parts.push(plateSolid, collarSolid);
-  shade.delete(); holeShapes.forEach(h => h.delete()); collar.delete();
+  shade.delete(); holeShapes.forEach(h => h.delete()); openings.delete();
+  outer.delete(); inner.delete(); collar.delete();
   plate.delete();
   const model = Manifold.union(parts);
   parts.forEach(p => p.delete());
@@ -268,9 +273,7 @@ export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Arr
   model.delete();
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(mesh.vertProperties, 3));
-  const indices = Array.from(mesh.triVerts);
-  for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
-  geometry.setIndex(indices);
+  geometry.setIndex(Array.from(mesh.triVerts));
   const parsed = new STLExporter().parse(new Mesh(geometry), { binary: true }) as DataView;
   geometry.dispose();
   const data = new Uint8Array(parsed.buffer, parsed.byteOffset, parsed.byteLength);

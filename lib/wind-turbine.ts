@@ -89,7 +89,7 @@ function solidAt(
 
 export function simulateSavonius(
   params: SavoniusParams,
-  options: { withField?: boolean; steps?: number; startAngle?: number } = {},
+  options: { withField?: boolean; steps?: number; startAngle?: number; onFrame?: (field: FlowField) => void } = {},
 ): TurbineSimulation {
   const { windSpeed, bucketRadius, overlapRatio, aspectRatio, tipSpeedRatio } = params;
   const rotorRadius = outerRadius(bucketRadius, overlapRatio);
@@ -99,6 +99,7 @@ export function simulateSavonius(
   const rows = Math.round((rotorDiameter * rowsPerDiameter) / dx);
   const cells = columns * rows;
   const latticeRadius = rotorRadius / dx;
+  const latticeBucketRadius = bucketRadius / dx;
   const latticeGap = 2 * bucketRadius * (1 - overlapRatio) / (1 + overlapRatio) / dx;
   const latticeTorqueScale = airDensity * (windSpeed / inletLatticeSpeed) ** 2 * dx * dx;
   const omegaLattice = tipSpeedRatio * inletLatticeSpeed / latticeRadius;
@@ -112,10 +113,10 @@ export function simulateSavonius(
   const post = new Float32Array(cells * 9);
   const rhoField = new Float32Array(cells);
   const solid = new Uint8Array(cells);
-  const speed = options.withField ? new Float32Array(cells) : null;
+  const nextSolid = new Uint8Array(cells);
   const centerX = Math.round(columns * 0.32);
   const centerY = Math.round(rows / 2);
-  const rotorReach = latticeRadius + latticeGap / 2 + shellHalfThickness + 1.5;
+  const rotorReach = latticeRadius + shellHalfThickness + 1.5;
   let angle = options.startAngle ?? 0;
   let torqueSum = 0;
   const initialCos = Math.cos(angle), initialSin = Math.sin(angle);
@@ -124,29 +125,51 @@ export function simulateSavonius(
     for (let x = 1; x < columns; x++) {
       const index = y * columns + x;
       equilibrium(1, inletLatticeSpeed, 0, f, index * 9);
-      if (solidAt(x - centerX, y - centerY, latticeRadius, latticeGap, shellHalfThickness, initialCos, initialSin)) solid[index] = 1;
+      if (solidAt(x - centerX, y - centerY, latticeBucketRadius, latticeGap, shellHalfThickness, initialCos, initialSin)) solid[index] = 1;
     }
   }
   for (let y = 0; y < rows; y++) {
     solid[y * columns] = 2;
   }
 
+  const snapshot = (): FlowField => {
+    const speed = new Float32Array(cells);
+    for (let index = 0; index < cells; index++) {
+      if (solid[index]) continue;
+      const offset = index * 9;
+      let rho = 0, ux = 0, uy = 0;
+      for (let i = 0; i < 9; i++) {
+        const fi = f[offset + i];
+        rho += fi;
+        ux += EX[i] * fi;
+        uy += EY[i] * fi;
+      }
+      speed[index] = rho > 0 ? Math.hypot(ux, uy) / rho : 0;
+    }
+    return { columns, rows, speed, solid: solid.slice(), rotorRadiusCells: latticeRadius, rotorCenter: [centerX, centerY] };
+  };
+
+  let nextFrameAt = 0;
   for (let step = 0; step < steps; step++) {
     angle += omegaLattice;
     const cos = Math.cos(angle), sin = Math.sin(angle);
     const reach = Math.ceil(rotorReach + 2);
-    for (let y = Math.max(1, centerY - reach); y <= Math.min(rows - 2, centerY + reach); y++) {
-      for (let x = Math.max(1, centerX - reach); x <= Math.min(columns - 2, centerX + reach); x++) {
+    for (let y = centerY - reach; y <= centerY + reach; y++) {
+      for (let x = centerX - reach; x <= centerX + reach; x++) {
+        nextSolid[y * columns + x] = Number(solidAt(x - centerX, y - centerY, latticeBucketRadius, latticeGap, shellHalfThickness, cos, sin));
+      }
+    }
+    for (let y = centerY - reach; y <= centerY + reach; y++) {
+      for (let x = centerX - reach; x <= centerX + reach; x++) {
         const index = y * columns + x;
         const wasSolid = solid[index] === 1;
-        const isSolid = solidAt(x - centerX, y - centerY, latticeRadius, latticeGap, shellHalfThickness, cos, sin);
-        solid[index] = isSolid ? 1 : 0;
+        const isSolid = nextSolid[index];
         if (wasSolid && !isSolid) {
           let rhoSum = 0, uxSum = 0, uySum = 0, fluidNeighbors = 0;
           for (let ny = Math.max(1, y - 1); ny <= Math.min(rows - 2, y + 1); ny++) {
             for (let nx = Math.max(1, x - 1); nx <= Math.min(columns - 2, x + 1); nx++) {
               const neighbor = ny * columns + nx;
-              if (!solid[neighbor]) {
+              if (!solid[neighbor] && !nextSolid[neighbor]) {
                 const neighborOffset = neighbor * 9;
                 let rho = 0, ux = 0, uy = 0;
                 for (let i = 0; i < 9; i++) {
@@ -155,10 +178,12 @@ export function simulateSavonius(
                   ux += EX[i] * fi;
                   uy += EY[i] * fi;
                 }
-                rhoSum += rho;
-                uxSum += ux;
-                uySum += uy;
-                fluidNeighbors++;
+                if (rho > 0.2) {
+                  rhoSum += rho;
+                  uxSum += ux / rho;
+                  uySum += uy / rho;
+                  fluidNeighbors++;
+                }
               }
             }
           }
@@ -170,6 +195,10 @@ export function simulateSavonius(
           }
         }
       }
+    }
+    for (let y = centerY - reach; y <= centerY + reach; y++) {
+      const start = y * columns + centerX - reach;
+      solid.set(nextSolid.subarray(start, start + 2 * reach + 1), start);
     }
 
     for (let y = 0; y < rows; y++) {
@@ -220,7 +249,7 @@ export function simulateSavonius(
             const uw = solid[source] === 1 ? -omegaLattice * ry * EX[j] + omegaLattice * rx * EY[j] : 0;
             const bounced = post[offset + j] - 6 * WEIGHTS[j] * rho * uw;
             f[offset + i] = bounced;
-            if (step >= relaxSteps && rx * rx + ry * ry <= rotorReach * rotorReach) {
+            if (step >= relaxSteps && solid[source] === 1) {
               const fx = (post[offset + j] + bounced) * EX[j];
               const fy = (post[offset + j] + bounced) * EY[j];
               torqueSum += rx * fy - ry * fx;
@@ -244,6 +273,10 @@ export function simulateSavonius(
       const safeRho = Number.isFinite(rho) && rho > 0.2 ? rho : 1;
       equilibrium(safeRho, ux / safeRho, uy / safeRho, f, (y * columns + columns - 1) * 9);
     }
+    if (options.onFrame && step % 10 === 0 && performance.now() >= nextFrameAt) {
+      options.onFrame(snapshot());
+      nextFrameAt = performance.now() + 80;
+    }
   }
 
   const torqueLattice = steps > relaxSteps ? torqueSum / (steps - relaxSteps) : 0;
@@ -263,24 +296,10 @@ export function simulateSavonius(
     latticeReynolds: inletLatticeSpeed * 2 * latticeRadius / latticeViscosity,
     grid: { columns, rows },
     cellsPerDiameter,
-    averagedSteps: steps - relaxSteps,
+    averagedSteps: Math.max(0, steps - relaxSteps),
   };
 
-  if (speed) {
-    for (let y = 0; y < rows; y++) {
-      for (let x = 1; x < columns; x++) {
-        const index = y * columns + x;
-        const offset = index * 9;
-        let ux = 0, uy = 0;
-        for (let i = 0; i < 9; i++) {
-          ux += EX[i] * f[offset + i];
-          uy += EY[i] * f[offset + i];
-        }
-        speed[index] = Math.hypot(ux, uy);
-      }
-    }
-    result.field = { columns, rows, speed, solid, rotorRadiusCells: latticeRadius, rotorCenter: [centerX, centerY] };
-  }
+  if (options.withField) result.field = snapshot();
 
   return result;
 }

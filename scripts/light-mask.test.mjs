@@ -53,6 +53,28 @@ test("re-running the tracer with the same seed reproduces the same map", () => {
   assert.deepEqual(Array.from(first.energy), Array.from(second.energy));
 });
 
+test("unobstructed spill obeys the Lambertian sphere's solid angle and wall cosine", () => {
+  const { extent, energy, columns } = simulateIlluminance(defaultMaskParams, { rays: 40000, resolution: 40 });
+  const z = defaultMaskParams.maskDistance + defaultMaskParams.wallDistance;
+  const offset = extent * (0.5 - 0.5 / columns);
+  const d = Math.hypot(offset, offset, z);
+  const expected = Math.PI * (defaultMaskParams.bulbRadius / d) ** 2 * z / d;
+  assert.ok(Math.abs(energy[0] - expected) / expected < 0.01);
+});
+
+test("large holes still leave material between apertures and around the rim", () => {
+  const params = { ...defaultMaskParams, holeRadius: 14, patternRadius: 30 };
+  for (const style of ["petals", "rings", "spiral"]) {
+    const holes = maskHoles(style, 12, params.holeRadius, params.patternRadius);
+    holes.forEach((hole, index) => {
+      assert.ok(Math.hypot(hole.x, hole.y) + hole.radius <= maskRadius(params) - 0.999);
+      for (const other of holes.slice(index + 1)) {
+        assert.ok(Math.hypot(hole.x - other.x, hole.y - other.y) - hole.radius - other.radius >= 0.999);
+      }
+    });
+  }
+});
+
 test("elegance score rewards symmetric, high-contrast patterns", () => {
   const map = simulateIlluminance(defaultMaskParams);
   const score = eleganceScore(map);
@@ -75,6 +97,13 @@ test("the exported mask is a printable binary STL within the bed", async () => {
   assert.ok(triangles > 100);
   assert.equal(stats.triangles, triangles);
   assert.ok(stats.fitsBed, `mask must fit the 220 x 220 x 250 mm bed, got ${stats.widthMm} x ${stats.depthMm} x ${stats.heightMm} mm`);
+  let volume = 0;
+  for (let i = 0; i < triangles; i++) {
+    const xyz = Array.from({ length: 9 }, (_, j) => view.getFloat32(96 + i * 50 + j * 4, true));
+    const [a, b, c, d, e, f, g, h, k] = xyz;
+    volume += (a * (e * k - f * h) + b * (f * g - d * k) + c * (d * h - e * g)) / 6;
+  }
+  assert.ok(volume > 0, "STL triangles must face outward");
 });
 
 test("the light mask page renders the tracer controls and physics notes", () => {

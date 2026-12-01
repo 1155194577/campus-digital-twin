@@ -6,6 +6,7 @@ import { ArrowLeft, Download, Lightbulb, LoaderCircle, Sparkles } from "lucide-r
 import {
   buildMaskSTL,
   defaultMaskParams,
+  defaultTraceRays,
   designMask,
   eleganceScore,
   maskHoles,
@@ -66,10 +67,27 @@ export default function LightMaskPage() {
   const [readout, setReadout] = useState<string | null>(null);
   const [download, setDownload] = useState<{ url: string; stats: MaskPrintStats } | null>(null);
   const wallCanvas = useRef<HTMLCanvasElement>(null);
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (wallCanvas.current && map) drawWall(wallCanvas.current, map, params);
+    const canvas = wallCanvas.current;
+    if (!canvas) return;
+    if (map) drawWall(canvas, map, params);
+    else canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
   }, [map, params]);
+  useEffect(() => () => {
+    if (download) URL.revokeObjectURL(download.url);
+  }, [download]);
+  useEffect(() => () => {
+    if (pending.current !== null) clearTimeout(pending.current);
+  }, []);
+
+  const changeParams = (changes: Partial<MaskParams>) => {
+    setParams(current => ({ ...current, ...changes }));
+    setMap(null);
+    setReadout(null);
+    setDownload(null);
+  };
 
   const trace = (nextParams: MaskParams = params) => {
     const result = simulateIlluminance(nextParams);
@@ -84,8 +102,8 @@ export default function LightMaskPage() {
   const runTrace = () => {
     if (busy) return;
     setBusy("trace");
-    setProgress("Tracing 45,000 rays…");
-    setTimeout(() => {
+    setProgress(`Tracing ${defaultTraceRays.toLocaleString("en")} rays…`);
+    pending.current = setTimeout(() => {
       trace();
       setBusy(null);
       setProgress("");
@@ -96,13 +114,16 @@ export default function LightMaskPage() {
     if (busy) return;
     setBusy("design");
     setProgress("Scoring mask candidates…");
-    setTimeout(() => {
-      const design = designMask(params, { rays: 15000, resolution: 64 });
+    pending.current = setTimeout(() => {
+      const design = designMask(params, { rays: 65536, resolution: 64 });
       setParams(design.params);
-      setMap(simulateIlluminance(design.params));
+      setDownload(null);
+      const result = simulateIlluminance(design.params);
+      setMap(result);
+      const apertures = maskHoles(design.params.style, design.params.holes, design.params.holeRadius, design.params.patternRadius).length;
       setReadout(
-        `Best of ${design.candidates} candidates: ${design.params.style} with ${design.params.holes} holes of ${(design.params.holeRadius).toFixed(1)} mm — ` +
-        `elegance ${(design.score * 100).toFixed(0)} / 100. Download the printable mask below.`,
+        `Best of ${design.candidates} candidates: ${design.params.style} with ${apertures} apertures — ` +
+        `elegance ${(eleganceScore(result) * 100).toFixed(0)} / 100 at preview resolution. Select Download mask STL to export it.`,
       );
       setBusy(null);
       setProgress("");
@@ -127,7 +148,7 @@ export default function LightMaskPage() {
 
   const setStyle = (style: MaskStyle) => {
     const next = { ...params, style };
-    setParams(next);
+    changeParams({ style });
     trace(next);
   };
 
@@ -144,20 +165,23 @@ export default function LightMaskPage() {
         <section className="sim-controls" aria-label="Mask parameters">
           <div className="sim-styles" role="group" aria-label="Mask style">
             {(["petals", "rings", "spiral"] as MaskStyle[]).map(style => (
-              <button key={style} type="button" className={style === params.style ? "selected" : ""} onClick={() => setStyle(style)}>{style}</button>
+              <button key={style} type="button" className={style === params.style ? "selected" : ""} aria-pressed={style === params.style} disabled={busy !== null} onClick={() => setStyle(style)}>{style}</button>
             ))}
           </div>
-          <label>Hole count <output>{params.holes}</output>
-            <input type="range" min={4} max={12} step={1} value={params.holes} onChange={event => setParams(current => ({ ...current, holes: Number(event.target.value) }))} />
-          </label>
-          <label>Hole radius <output>{params.holeRadius.toFixed(1)} mm</output>
-            <input type="range" min={3} max={14} step={0.5} value={params.holeRadius} onChange={event => setParams(current => ({ ...current, holeRadius: Number(event.target.value) }))} />
+          {params.style === "petals" && <label>Outer hole count <output>{params.holes}</output>
+            <input type="range" min={4} max={12} step={1} disabled={busy !== null} value={params.holes} onChange={event => changeParams({ holes: Number(event.target.value) })} />
+          </label>}
+          <label>Target hole radius <output>{params.holeRadius.toFixed(1)} mm</output>
+            <input type="range" min={3} max={14} step={0.5} disabled={busy !== null} value={params.holeRadius} onChange={event => changeParams({ holeRadius: Number(event.target.value) })} />
           </label>
           <label>Pattern radius <output>{params.patternRadius.toFixed(0)} mm</output>
-            <input type="range" min={30} max={80} step={5} value={params.patternRadius} onChange={event => setParams(current => ({ ...current, patternRadius: Number(event.target.value) }))} />
+            <input type="range" min={30} max={80} step={5} disabled={busy !== null} value={params.patternRadius} onChange={event => changeParams({ patternRadius: Number(event.target.value) })} />
+          </label>
+          <label>Emitting bulb radius <output>{params.bulbRadius.toFixed(0)} mm</output>
+            <input type="range" min={2} max={35} step={1} disabled={busy !== null} value={params.bulbRadius} onChange={event => changeParams({ bulbRadius: Number(event.target.value) })} />
           </label>
           <label>Mask-to-wall distance <output>{params.wallDistance.toFixed(0)} mm</output>
-            <input type="range" min={200} max={900} step={20} value={params.wallDistance} onChange={event => setParams(current => ({ ...current, wallDistance: Number(event.target.value) }))} />
+            <input type="range" min={200} max={900} step={20} disabled={busy !== null} value={params.wallDistance} onChange={event => changeParams({ wallDistance: Number(event.target.value) })} />
           </label>
           <div className="sim-actions">
             <button type="button" className="sim-button" onClick={runTrace} disabled={busy !== null}>
@@ -188,9 +212,10 @@ export default function LightMaskPage() {
           </a>
         )}
         <p className="sim-note">
-          Rays are sampled on the spherical bulb with Lambertian emission; each ray is blocked by the mask plate, passes through
-          an aperture, and deposits energy with the inverse-square and cosine laws — so penumbrae and the ambient spill around
-          the plate emerge from the geometry. The exported STL is a {maskRadius(params).toFixed(0)} mm shade plate with a collar that clips over the bulb socket.
+          Rays sample the apparent disk of the spherical Lambertian bulb from the wall. The bulb’s solid angle and each ray’s
+          incidence angle determine the relative illuminance, including penumbrae and spill around the thin-mask approximation.
+          The exported STL has a shade plate of radius {maskRadius(params).toFixed(0)} mm and a fixed-size socket collar not included in the optical model.
+          Check the fit and use only with a suitable low-temperature light source.
         </p>
       </div>
     </div>
