@@ -142,10 +142,11 @@ function isIdentifier(token: string) {
 
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u.source;
 const latinOrNumber = /[\p{Script=Latin}\p{N}]/u.source;
-const mixedScriptBoundary = new RegExp(`(?<=${cjk})(?=${latinOrNumber})|(?<=${latinOrNumber})(?=${cjk})`, "gu");
+const cjkToLatinOrNumber = new RegExp(`(${cjk})(${latinOrNumber})`, "gu");
+const latinOrNumberToCjk = new RegExp(`(${latinOrNumber})(${cjk})`, "gu");
 
 function separateCjkIdentifiers(value: string) {
-  return value.replace(mixedScriptBoundary, " ");
+  return value.replace(cjkToLatinOrNumber, "$1 $2").replace(latinOrNumberToCjk, "$1 $2");
 }
 
 export function searchPlaces(places: CampusPlace[], campusId: string, query: string) {

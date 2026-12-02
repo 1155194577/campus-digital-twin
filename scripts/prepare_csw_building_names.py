@@ -32,7 +32,7 @@ def clean(value):
     value = unicodedata.normalize("NFKC", value or "")
     value = "".join(c for c in value if unicodedata.category(c) not in {"Cc", "Cf"} or c.isspace())
     value = " ".join(value.split()).strip(" .,:;/-–—|_")
-    value = re.sub(r"(?<=\() +| +(?=\))", "", value)
+    value = re.sub(r"(\() +| +(\))", r"\1\2", value)
     if not value or re.search(r"[\ufffdÃÂ]|â[€€™]", value) or PLACEHOLDER.fullmatch(value):
         return ""
     words = value.split()
