@@ -539,6 +539,7 @@ export default function CampusApp() {
             </div>
             {aerialEnabled&&!groundImage&&<span role="status">Loading aerial photo…</span>}
             {pointCloudCampusIds.has(campusId)&&<button type="button" className="secondary-button" aria-pressed={pointCloudEnabled} disabled={!activeCampus||loading} onClick={togglePointCloud}>LiDAR surface points</button>}
+            {showPointCloud&&<a href={`/data/${campusId}-point-cloud.laz`} download>Download point cloud (LAZ)</a>}
             {showPointCloud&&<a href="https://portal.csdi.gov.hk/csdi-webpage/dataset/cedd_rcd_1629267205233_87895" target="_blank" rel="noreferrer">Surface points: CEDD 2020 LiDAR-derived DSM, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {groundDataCampusIds.has(campusId)&&<a href={cswBuildingSource} target="_blank" rel="noreferrer">Building footprints and heights: iB1000, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {campusId==="csw"&&<a href={cswBuildingNameSource} target="_blank" rel="noreferrer">Building names: Lands Department Building dataset, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
