@@ -940,6 +940,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       wall.emissive.set(0);
       wall.map = s.facadeMaps?.get(mesh.userData.facadeStyle) ?? null;
       const fallback = new THREE.Mesh(mesh.geometry, groundImage ? [s.roofMaterial, wall] : wall);
+      fallback.visible = mesh.visible;
       mesh.updateWorldMatrix(true, false);
       fallback.matrixAutoUpdate = false;
       fallback.matrix.copy(mesh.matrixWorld);
@@ -950,13 +951,13 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         model = extractBuildingModel(feature, campus, fallback, photos);
         if (format === "glb") {
           for (const child of model.children as BuildingMesh[]) {
-            if (model.userData.geometry === "LandsD photo mesh" && !Array.isArray(child.material)) {
+            if (child.material !== fallback.material && !Array.isArray(child.material)) {
               const material = child.material.clone();
               material.color.set(0xffffff);
               material.emissive.set(0);
               child.material = material;
               materials.add(material);
-            } else if (groundImage && Array.isArray(child.material)) {
+            } else if (groundImage && child.material === fallback.material && Array.isArray(child.material)) {
               const roof = cropBuildingRoof(child.geometry, s.roofMaterial, groundImage);
               if (roof) {
                 child.material = [roof, wall];

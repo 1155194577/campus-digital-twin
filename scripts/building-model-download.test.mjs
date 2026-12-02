@@ -24,6 +24,7 @@ test("a shared textured mesh exports the selected footprint only, preserving UVs
   photo.position.y = 12;
   photo.userData = { feature: college, coveredFootprints: [tower] };
   const proxy = new Mesh(new BoxGeometry(4, 5, 4));
+  proxy.visible = false;
   for (const [feature, left, right] of [[college, -2.5, 0], [tower, 0, 2.5]]) {
     const model = extractBuildingModel(feature, campus, proxy, [photo]);
     const bounds = new Box3().setFromObject(model);
@@ -49,4 +50,21 @@ test("an uncovered building keeps fallback roof and wall materials", () => {
   assert.deepEqual(result.children[0].material, materials);
   assert.equal(result.userData.geometry, "Campus Atlas fallback");
   assert.equal(result.userData.origin.sceneElevationMetres, .5);
+});
+
+test("a photo overlay keeps the fallback podium only when it is visible in the scene", () => {
+  const feature = building("a", "College", rectangle(-4, 4));
+  const tower = building("b", "Tower Block", rectangle(0, 4));
+  const photo = new Mesh(new BoxGeometry(8, 6, 4));
+  photo.position.y = 8;
+  photo.userData = { feature, coveredFootprints: [tower] };
+  const fallback = new Mesh(new BoxGeometry(8, 5, 4));
+  fallback.position.y = 2.5;
+  const model = extractBuildingModel(feature, campus, fallback, [photo]);
+  assert.deepEqual(model.children.map(part => part.material), [photo.material, fallback.material]);
+  assert.equal(new Box3().setFromObject(model).max.y, 11);
+  assert.equal(model.userData.geometry, "LandsD photo mesh + Campus Atlas fallback");
+  fallback.visible = false;
+  const towerModel = extractBuildingModel(tower, campus, fallback, [photo]);
+  assert.deepEqual(towerModel.children.map(part => part.material), [photo.material]);
 });

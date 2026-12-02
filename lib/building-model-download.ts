@@ -107,7 +107,8 @@ export function extractBuildingModel(feature: Feature, campus: Pick<Campus, "id"
     else geometry.dispose();
   }
   const textured = model.children.length > 0;
-  if (!textured) model.add(new Mesh(extractGeometry(fallback), fallback.material));
+  const includeFallback = fallback.visible || !textured;
+  if (includeFallback) model.add(new Mesh(extractGeometry(fallback), fallback.material));
   const [x, z] = projectPlace(feature, campus.center);
   const y = new Box3().setFromObject(model).min.y;
   for (const child of model.children as Mesh[]) child.geometry.translate(-x, -y, -z);
@@ -119,7 +120,7 @@ export function extractBuildingModel(feature: Feature, campus: Pick<Campus, "id"
     origin: { crs: "EPSG:4326", latitude: feature.lat, longitude: feature.lon, sceneElevationMetres: y },
     units: "metres",
     axes: { x: "east", y: "up", z: "south" },
-    geometry: textured ? "LandsD photo mesh" : "Campus Atlas fallback",
+    geometry: textured ? includeFallback ? "LandsD photo mesh + Campus Atlas fallback" : "LandsD photo mesh" : "Campus Atlas fallback",
   };
   return model;
 }
