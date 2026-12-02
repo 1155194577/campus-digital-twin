@@ -228,6 +228,30 @@ test("3D pressure respects the printable side walls and reaches the opposite sid
   assert.ok(depthVariation > peak * 0.001, "the air pressure must vary across depth, not be an extruded 2D solution");
 });
 
+test("the open ends do not send a measurable echo to the 3D inlet before transmission", () => {
+  const params = defaultMetasurfaceParams;
+  const short = solveAcousticVolume(params);
+  // The reference boundary is too far away for a round trip before the pulse reaches the outlet.
+  const reference = solveAcousticVolume(params, 125);
+  const probe = (volume, y, distanceMm) => {
+    const { columns, rows, widthMm, leftMm, sliceDepthsMm, frameCount, pressure } = volume;
+    const x = Math.floor((distanceMm - leftMm) / (widthMm / columns));
+    const pixels = columns * rows;
+    const centerSlice = Math.floor(sliceDepthsMm.length / 2);
+    return Array.from({ length: frameCount }, (_, frame) =>
+      pressure[(frame * sliceDepthsMm.length + centerSlice) * pixels + y * columns + x]);
+  };
+  const expected = probe(reference, 1, -0.5);
+  const actual = probe(short, 1, -0.5);
+  const outlet = probe(reference, reference.rows - 2, params.thickness + 0.5);
+  const incidentPeak = Math.max(...expected.map(Math.abs));
+  const arrival = outlet.findIndex(value => Math.abs(value) > incidentPeak * 0.01);
+  assert.equal(short.frameIntervalMs, reference.frameIntervalMs);
+  assert.ok(arrival > 0 && arrival * reference.frameIntervalMs < 0.65, "reference must transmit before its open boundary can echo");
+  const error = Math.max(...actual.slice(0, arrival).map((value, frame) => Math.abs(value - expected[frame])));
+  assert.ok(error < incidentPeak * 0.005, `pre-arrival inlet error was ${(error / incidentPeak * 100).toFixed(2)}% of peak`);
+});
+
 test("the spectrum grid covers the ventilated design band", () => {
   assert.equal(defaultSpectrumFrequencies[0], 500);
   assert.equal(defaultSpectrumFrequencies[defaultSpectrumFrequencies.length - 1], 6000);
