@@ -172,7 +172,9 @@ def export_cloud(source, width, depth, lat, lon, las_output=None):
     project = Transformer.from_crs(4326, crs, always_xy=True)
     east, north = project.transform(lon, lat)
     header = laspy.LasHeader(point_format=7, version="1.4")
-    header.add_crs(crs)
+    wkt = crs.to_wkt(version="WKT1_GDAL", output_axis_rule=True)
+    header.vlrs.append(laspy.vlrs.known.WktCoordinateSystemVlr(wkt))
+    header.global_encoding.wkt = True
     header.system_identifier = "Campus surface grid"
     header.scales = np.array([.01, .01, .1])
     header.offsets = np.array([round(east), round(north), 0])

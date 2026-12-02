@@ -26,7 +26,7 @@ The `public/data/*-point-cloud.bin` grids and matching `*-point-cloud.laz` downl
 
 The web viewer uses CSP1: four magic bytes (`CSP1`), then little-endian uint16 column and row counts, then row-major cells of little-endian int16 height and uint16 RGB565. For column `c` and row `r`, the centre is `x = ((c + 0.5) / cols - 0.5) × width` metres east and `s = ((r + 0.5) / rows - 0.5) × depth` metres south of the campus centre. The height integer is in decimetres above Hong Kong Principal Datum (HKPD), with −32768 marking a missing sample. Colour uses 5 red, 6 green and 5 blue bits.
 
-The LAZ exports are compressed LAS 1.4 point format 7, with easting/northing in Hong Kong 1980 Grid (EPSG:2326, with a WKT CRS record), Z in metres above HKPD, and RGB scaled from RGB565 to 16 bits per channel. They omit missing cells. Regenerate the CSP1 and LAZ files with `python -B scripts/prepare_csw_point_cloud.py --campus csw cuhk hkstp combined`. Add `--export-existing` to convert the existing CSP1 grids without fetching source tiles, and `--las-output /path/to/exports` to also write uncompressed LAS, which is too large for static hosting here.
+The LAZ exports are compressed LAS 1.4 point format 7, with easting/northing in Hong Kong 1980 Grid (EPSG:2326, with a WKT1 CRS record), Z in metres above HKPD, and RGB scaled from RGB565 to 16 bits per channel. They omit missing cells. Regenerate the CSP1 and LAZ files with `python -B scripts/prepare_csw_point_cloud.py --campus csw cuhk hkstp combined`. Add `--export-existing` to convert the existing CSP1 grids without fetching source tiles, and `--las-output /path/to/exports` to also write uncompressed LAS, which is too large for static hosting here.
 
 ## Photo-textured buildings
 
