@@ -100,6 +100,21 @@ export function landsdPartialAboveFallback(coverage: number, modelRoof: number, 
   return coverage >= .2 && modelRoof > fallbackRoof + 4;
 }
 
+export function landsdCoveredFootprints(
+  footprints: readonly Feature[], models: readonly Object3D[], heightAt: (x: number, z: number) => number,
+) {
+  const bounds = models.map(landsdBuildingBounds);
+  return footprints.filter(({ points, holes }) => {
+    const xs = points.map(([x]) => x), zs = points.map(([, z]) => z);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    const overlapping = models.filter((_, i) => {
+      const { min, max } = bounds[i];
+      return min.x < maxX && max.x > minX && min.z < maxZ && max.z > minZ;
+    });
+    return overlapping.length > 0 && landsdBuildingCoverage(points, overlapping, holes, heightAt) >= minimumBuildingCoverage;
+  });
+}
+
 export function flattenLandsdBuilding(models: readonly Object3D[]) {
   const base = Math.min(...models.map(model => landsdBuildingBounds(model).min.y));
   for (const model of models) model.position.y -= base + 1;

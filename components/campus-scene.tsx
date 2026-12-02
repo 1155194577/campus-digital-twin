@@ -23,7 +23,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainFootprintRange, terrainH
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { buildingRoofElevation, buildingShape, combinedLandsdFootprintResolver, createLandsdPlinth, createRealFacadeTexture, facadeDimensions, facadeStyleFor, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs, sampleFacadeRoof, type FacadeStyle } from "@/lib/campus-building-appearance";
+import { buildingRoofElevation, buildingShape, combinedLandsdFootprintResolver, createLandsdPlinth, createRealFacadeTexture, facadeDimensions, facadeStyleFor, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdCoveredFootprints, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs, sampleFacadeRoof, type FacadeStyle } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 import { decodeCampusPointCloud } from "@/lib/csw-point-cloud";
 
@@ -189,7 +189,7 @@ function placeFrame(s: SceneState, place: CampusPlace, campus: Campus) {
   const mesh = s.buildings.find(m => m.userData.feature.id === place.id);
   if (!mesh) return null;
   const models = s.realisticBuildings.get(place.id);
-  const box = mesh.visible ? new THREE.Box3().setFromObject(mesh) : new THREE.Box3();
+  const box = mesh.visible || !models?.length ? new THREE.Box3().setFromObject(mesh) : new THREE.Box3();
   for (const model of models ?? []) box.expandByObject(model);
   return { center: box.getCenter(new THREE.Vector3()), radius: Math.max(25, box.getSize(new THREE.Vector3()).length() / 2) };
 }
@@ -810,6 +810,8 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       scene.scale.x = scaleX;
       const byId = new Map(s.buildings.map(mesh => [mesh.userData.feature.id, mesh]));
       const modelsById = new Map<string, THREE.Object3D[]>();
+      const partialOverlays: THREE.Object3D[][] = [];
+      const terrainHeightAt = terrain ? s.heightAt : undefined;
       const resolveFootprint = campus.id === "combined"
         ? combinedLandsdFootprintResolver(s.buildings.map(mesh => mesh.userData.feature)) : undefined;
       for (const model of scene.children) {
@@ -820,7 +822,6 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       }
       for (const [id, candidates] of modelsById) {
         const proxy = byId.get(id);
-        const terrainHeightAt = terrain ? s.heightAt : undefined;
         const models = candidates.filter(model => {
           model.visible = landsdModelHasTextures(model) &&
             (!terrainHeightAt || landsdModelClearsTerrain(model, terrainHeightAt));
@@ -863,6 +864,14 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         s.realisticBuildings.set(id, parts);
         tintRealisticBuilding(proxy, parts, proxy.userData.highlighted);
         proxy.visible = !replaces;
+        if (partial) partialOverlays.push(models);
+      }
+      if (terrainHeightAt && partialOverlays.length) {
+        const fallbacks: Feature[] = s.buildings.filter(mesh => mesh.visible && !s.realisticBuildings.has(mesh.userData.feature.id))
+          .map(mesh => mesh.userData.feature);
+        for (const models of partialOverlays) {
+          for (const feature of landsdCoveredFootprints(fallbacks, models, terrainHeightAt)) byId.get(feature.id)!.visible = false;
+        }
       }
       s.groups.building.add(scene, ...plinths);
       scene.updateMatrixWorld(true);

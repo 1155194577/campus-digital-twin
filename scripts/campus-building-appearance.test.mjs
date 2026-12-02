@@ -5,7 +5,7 @@ import { Box3, BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { buildingRoofElevation, buildingShape, createLandsdPlinth, createRealFacadeTexture, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs } from "../lib/campus-building-appearance.ts";
-import { combinedLandsdFootprintResolver, facadeDimensions, facadeStyleFor, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
+import { combinedLandsdFootprintResolver, facadeDimensions, facadeStyleFor, landsdCoveredFootprints, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
 import { decodeCampusTerrain, pickCampusSurface, terrainFootprintRange, terrainHeight } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 import { enrichCampusBuildings, enrichCswBuildings } from "../lib/csw-buildings.ts";
@@ -319,6 +319,17 @@ test("HKSTP and CUHK façade supplements replace visible fallback buildings in t
       const franklin = "way/135265606", villageOffice = "way/166475878";
       assert.ok(visibleCoverage(features.get(franklin), all.get(franklin)) >= minimumBuildingCoverage, "Benjamin Franklin Centre clears the rendered terrain");
       assert.ok(visibleCoverage(features.get(villageOffice), all.get(villageOffice)) < .2, "Cheung Shue Tan village office still needs its fallback");
+      const college = features.get("way/230185998");
+      const tower = features.get("landsd/1810073539/0/0");
+      const models = all.get(college.id).filter(model =>
+        landsdModelHasTextures(model) && landsdModelClearsTerrain(model, heightAt));
+      const coverage = landsdBuildingCoverage(college.points, models, college.holes, heightAt);
+      const { low, high } = terrainFootprintRange(terrain, college.points, college.holes);
+      const fallbackRoof = buildingRoofElevation(college.height, low, high, college.roofElevation, college.heightSource);
+      assert.ok(coverage < minimumBuildingCoverage);
+      assert.ok(landsdPartialAboveFallback(coverage, Math.max(...models.map(model => landsdBuildingBounds(model).max.y)), fallbackRoof));
+      assert.ok(!all.has(tower.id));
+      assert.deepEqual(landsdCoveredFootprints([college, tower, features.get(villageOffice)], models, heightAt), [tower]);
     }
   }
 });
