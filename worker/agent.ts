@@ -72,13 +72,13 @@ const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 
 async function handleVoiceAsr(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  const origin = request.headers.get("Origin");
-  if (origin !== url.origin) return errorResponse("Cross-origin voice calls are not allowed.", 403);
   if (request.method !== "POST") {
     const response = errorResponse("Use POST to send audio to the voice backend.", 405);
     response.headers.set("Allow", "POST");
     return response;
   }
+  const origin = request.headers.get("Origin");
+  if (origin !== url.origin) return errorResponse("Cross-origin voice calls are not allowed.", 403);
   if (!env.ASR_ENDPOINT) {
     return errorResponse("The voice backend is not configured on this deployment; voice input is unavailable.", 503);
   }

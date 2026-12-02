@@ -196,7 +196,7 @@ test("the worker proxies only same-origin POSTs to a fixed upstream model", asyn
   assert.equal(wrangler.main, "worker/agent.ts");
   assert.equal(wrangler.assets.directory, "./out");
   assert.equal(wrangler.assets.binding, "ASSETS");
-  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent"]);
+  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent", "/api/voice/asr"]);
 
   const emissions = ["data: first\n\n", "data: [DONE]\n\n"];
   const send = body => worker.fetch(new Request("https://twin.example/api/agent", {
@@ -234,4 +234,45 @@ test("the worker proxies only same-origin POSTs to a fixed upstream model", asyn
   assert.equal((await send(body)).status, 502);
   upstream.mock.mockImplementation(async () => Response.redirect("https://other.example/"));
   assert.equal((await send(body)).status, 502);
+});
+
+test("the voice route proxies same-origin audio to the configured ASR backend", async t => {
+  const assets = { fetch: async () => new Response("asset", { status: 200 }) };
+  const audio = { type: "audio/webm;codecs=opus" };
+  const env = { ASSETS: assets };
+
+  const passthrough = await worker.fetch(new Request("https://twin.example/missing-page"), env);
+  assert.equal(await passthrough.text(), "asset");
+
+  const url = "https://twin.example/api/voice/asr";
+  const get = await worker.fetch(new Request(url), env);
+  assert.equal(get.status, 405);
+  const foreign = await worker.fetch(new Request(url, { method: "POST", headers: { Origin: "https://evil.example" }, body: "x" }), env);
+  assert.equal(foreign.status, 403);
+  const unconfigured = await worker.fetch(new Request(url, { method: "POST", headers: { Origin: new URL(url).origin }, body: "x" }), env);
+  assert.equal(unconfigured.status, 503);
+
+  const configured = { ...env, ASR_ENDPOINT: "https://asr.example/transcribe", ASR_API_KEY: "mock" };
+  const send = body => worker.fetch(new Request(url, {
+    method: "POST",
+    headers: { Origin: new URL(url).origin, "Content-Type": audio.type },
+    body,
+  }), configured);
+  const upstream = t.mock.method(globalThis, "fetch", async (request, options) => {
+    assert.equal(request, "https://asr.example/transcribe");
+    assert.equal(options.headers.Authorization, "Bearer mock");
+    assert.equal(options.headers["Content-Type"], audio.type);
+    assert.equal(options.redirect, "manual");
+    return new Response(JSON.stringify({ text: "print new asia college" }), { headers: { "Content-Type": "application/json" } });
+  });
+  const response = await send("clip");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/json");
+  assert.deepEqual(await response.json(), { text: "print new asia college" });
+  assert.equal(upstream.mock.callCount(), 1);
+
+  upstream.mock.mockImplementation(async () => new Response("{}", { status: 500 }));
+  assert.equal((await send("clip")).status, 502);
+  upstream.mock.mockImplementation(async () => { throw new Error("unavailable"); });
+  assert.equal((await send("clip")).status, 502);
 });

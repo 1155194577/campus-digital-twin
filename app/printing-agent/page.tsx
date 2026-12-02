@@ -375,7 +375,7 @@ export default function PrintingAgentPage() {
             </button>
           </form>
           {voiceStatus && <p className="pa-voice-status" role="status">{voiceStatus}</p>}
-          <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. With voice input on, each spoken segment is also sent to the configured speech backend for transcription, and replies are read aloud in your browser.</p>
+          <p className="pa-note">When the agent backend is configured, only the conversation text is sent to the language model through a proxy — the campus geometry and every STL file are built in your browser and never uploaded. Without the backend, the page falls back to on-device matching. With voice input on, each spoken segment is also sent to the configured speech backend for transcription, and replies are read aloud in your browser.</p>
         </section>
         <section className="pa-viewer" aria-label="3D model preview">
           <PrintViewer model={viewerModel} />
