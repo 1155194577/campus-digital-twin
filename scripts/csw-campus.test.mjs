@@ -96,6 +96,14 @@ test("CSW building footprints are at least 3 m tall unless tagged as low structu
   }
 });
 
+test("Lai Yuet Shopping Centre keeps its explicitly mapped single storey", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const building = enrichCswBuildings(csw, supplement).features.find(feature => feature.id === "way/1238002117");
+  assert.equal(building.levels, "1");
+  assert.equal(building.height, 3.5);
+  assert.equal(building.heightSource, undefined);
+});
+
 test("The Sparkle and Manhattan Hill retain low podiums and separate tall towers", () => {
   const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
   const buildings = new Map(enrichCswBuildings(csw, supplement).features.map(feature => [feature.id, feature]));

@@ -30,16 +30,13 @@ SHOPPING_CENTRE_CATEGORIES = {"mall", "shopping_centre", "shopping_center"}
 
 
 def minimum_heights(feature, name):
+    surveyed_minimum = 1.5 if feature["category"] in LOW_STRUCTURE_CATEGORIES else 3
     if feature["category"] in SHOPPING_CENTRE_CATEGORIES or name.endswith(("shopping centre", "shopping center", "shopping mall")):
-        return 2 * STOREY_HEIGHT, 2 * STOREY_HEIGHT
-    if feature["category"] in LOW_STRUCTURE_CATEGORIES:
-        return 1.5, 1.5
-    return 3, STOREY_HEIGHT
+        return surveyed_minimum, 2 * STOREY_HEIGHT
+    return surveyed_minimum, 1.5 if feature["category"] in LOW_STRUCTURE_CATEGORIES else STOREY_HEIGHT
 
 
-def osm_height(feature, minimum):
-    if feature["height"] < minimum:
-        return None
+def osm_height(feature):
     if not feature["heightEstimated"]:
         return feature["height"]
     try:
@@ -246,7 +243,7 @@ def main():
     heights = {}
     for i, f in enumerate(osm):
         minimum, dsm_minimum = minimums[i]
-        tagged_height = osm_height(f, minimum)
+        tagged_height = osm_height(f)
         sample = None
         if i in covered:
             height = measured(covered[i][1])
