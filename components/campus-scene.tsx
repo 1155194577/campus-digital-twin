@@ -448,7 +448,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
           }
         }
         base = low - 1;
-        roof = buildingRoofElevation(height, low, high, feature.roofElevation);
+        roof = buildingRoofElevation(height, low, high, feature.roofElevation, feature.heightSource);
       }
       const geometry = new THREE.ExtrudeGeometry(shape, { depth: roof - base, bevelEnabled: false });
       geometry.rotateX(-Math.PI / 2);

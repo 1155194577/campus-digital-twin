@@ -48,9 +48,11 @@ def osm_height(feature, minimum):
         return None
 
 
-def estimated_height(dsm_height, minimum):
-    return dict(height=dsm_height if dsm_height is not None else max(STOREY_HEIGHT, minimum),
-                heightEstimated=True, heightSource="dsm" if dsm_height is not None else "default")
+def estimated_height(sample, minimum):
+    if sample is not None:
+        height, roof = sample
+        return dict(height=height, roofElevation=roof, heightEstimated=True, heightSource="dsm")
+    return dict(height=max(STOREY_HEIGHT, minimum), heightEstimated=True, heightSource="default")
 
 
 def download(cache, query):
@@ -123,8 +125,9 @@ def sample_dsm(poly, dsm, dtm, w, d, minimum):
     sw, se = dtm[np.ix_(j + 1, i)], dtm[np.ix_(j + 1, i + 1)]
     ground = np.where(u + v <= 1, nw + u * (ne - nw) + v * (sw - nw),
                       se + (1 - u) * (sw - se) + (1 - v) * (ne - se))
-    value = float(np.quantile((heights - ground)[inside], .65)) / 10
-    return round(value, 1) if minimum <= value <= 200 else None
+    roof = float(np.quantile(heights[inside], .65)) / 10
+    height = roof - float(np.median(ground[inside])) / 10
+    return (round(height, 1), round(roof, 1)) if minimum <= height <= 200 else None
 
 
 def exposed_roof(index, footprints, names, tree):
@@ -217,7 +220,7 @@ def main():
         return dict(height=round(record["rooflevel"] - (record["baselevel"] if base is None else base), 1), heightEstimated=False,
                     heightSource="landsd", roofElevation=round(record["rooflevel"], 1))
 
-    def osm_dsm_height(index):
+    def sample_osm_dsm(index):
         footprint = footprints[index]
         roof = exposed_roof(index, footprints, names, osm_tree)
         if roof.area < .1 * footprint.area:
@@ -228,13 +231,14 @@ def main():
     for i, f in enumerate(osm):
         minimum, dsm_minimum = minimums[i]
         tagged_height = osm_height(f, minimum)
-        dsm_height = None
+        sample = None
         if i in covered:
             height = measured(covered[i][1])
             parts = surveyed_parts[i]
             if (height["height"] < minimum or len(parts) > 1
                     or tagged_height is not None and abs(tagged_height - height["height"]) > 12):
-                dsm_height = osm_dsm_height(i)
+                sample = sample_osm_dsm(i)
+            dsm_height = sample[0] if sample is not None else None
             if dsm_height is not None and dsm_height > height["height"] + 12:
                 alternatives = []
                 for part, overlap in parts:
@@ -255,7 +259,7 @@ def main():
                 heights[f["id"]] = height
                 continue
         if tagged_height is None:
-            heights[f["id"]] = estimated_height(dsm_height if i in covered else osm_dsm_height(i), dsm_minimum)
+            heights[f["id"]] = estimated_height(sample if i in covered else sample_osm_dsm(i), dsm_minimum)
 
     buildings = []
     next_part = defaultdict(int)

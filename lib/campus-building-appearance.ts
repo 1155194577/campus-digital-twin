@@ -29,8 +29,9 @@ export function buildingShape(points: readonly Point[], holes: readonly Point[][
   return shape;
 }
 
-export function buildingRoofElevation(height: number, low: number, high: number, surveyedRoof?: number) {
-  return surveyedRoof !== undefined && surveyedRoof > low + .5 ? Math.max(surveyedRoof, high + .5) : high + height;
+export function buildingRoofElevation(height: number, low: number, high: number, roofElevation?: number, source?: Feature["heightSource"]) {
+  if (roofElevation !== undefined && source === "dsm") return roofElevation;
+  return roofElevation !== undefined && roofElevation > low + .5 ? Math.max(roofElevation, high + .5) : high + height;
 }
 
 export function landsdModelHasTextures(model: Object3D) {

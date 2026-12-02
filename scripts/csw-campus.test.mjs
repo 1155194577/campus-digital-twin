@@ -3,9 +3,10 @@ import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
 import polygonClipping from "polygon-clipping";
 import { ExtrudeGeometry } from "three";
-import { buildingShape } from "../lib/campus-building-appearance.ts";
+import { buildingRoofElevation, buildingShape } from "../lib/campus-building-appearance.ts";
 import { cswStations, cswExits } from "../lib/campus-places.ts";
 import { enrichCswBuildings } from "../lib/csw-buildings.ts";
+import { decodeCampusTerrain, terrainFootprintRange } from "../lib/campus-terrain.ts";
 import { campusGeoJson } from "../lib/tactile-area.ts";
 
 const csw = JSON.parse(readFileSync(new URL("../public/data/csw.json", import.meta.url)));
@@ -105,6 +106,47 @@ test("The Sparkle and Manhattan Hill retain low podiums and separate tall towers
     assert.equal(buildings.get(podium).height, height, podium);
     for (const id of towers) assert.ok(buildings.get(id).height >= 150, id);
   }
+});
+
+test("DSM-backed roofs around CSW stations do not exceed the highest LiDAR return in their footprints", () => {
+  const { width, depth } = csw;
+  const data = name => readFileSync(new URL(`../public/data/${name}`, import.meta.url));
+  const supplement = JSON.parse(data("csw-buildings.json"));
+  const terrainBytes = data("csw-terrain.bin");
+  const terrain = decodeCampusTerrain(width, depth, terrainBytes.buffer.slice(terrainBytes.byteOffset, terrainBytes.byteOffset + terrainBytes.byteLength));
+  const dsm = data("csw-point-cloud.bin");
+  const cols = dsm.readUInt16LE(4), rows = dsm.readUInt16LE(6);
+  const inRing = (x, z, points) => {
+    let inside = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const [ax, az] = points[j], [bx, bz] = points[i];
+      if ((az > z) !== (bz > z) && x < ax + (bx - ax) * (z - az) / (bz - az)) inside = !inside;
+    }
+    return inside;
+  };
+  const checked = [];
+  const exchange = "way/225060271";
+  for (const feature of enrichCswBuildings(csw, supplement).features) {
+    const { id, height, heightSource, roofElevation, points, holes = [] } = feature;
+    const nearStation = [...cswStations, ...cswExits].some(place =>
+      Math.hypot((feature.lon - place.lon) * 103000, (feature.lat - place.lat) * 111320) <= 180);
+    if (heightSource !== "dsm" || (!nearStation && id !== exchange)) continue;
+    const xs = points.map(([x]) => (x / width + .5) * cols);
+    const zs = points.map(([, z]) => (z / depth + .5) * rows);
+    let max = -Infinity;
+    for (let row = Math.max(0, Math.floor(Math.min(...zs))); row < Math.min(rows, Math.ceil(Math.max(...zs))); row++) {
+      for (let col = Math.max(0, Math.floor(Math.min(...xs))); col < Math.min(cols, Math.ceil(Math.max(...xs))); col++) {
+        const x = ((col + .5) / cols - .5) * width, z = ((row + .5) / rows - .5) * depth;
+        const elevation = dsm.readInt16LE(8 + (row * cols + col) * 4);
+        if (elevation !== -32768 && inRing(x, z, points) && !holes.some(hole => inRing(x, z, hole))) max = Math.max(max, elevation / 10);
+      }
+    }
+    const { low, high } = terrainFootprintRange(terrain, points, holes);
+    const roof = buildingRoofElevation(height, low, high, roofElevation, heightSource);
+    assert.ok(Number.isFinite(max) && roof <= max + .1, `${id}: roof at ${roof} m exceeds DSM maximum of ${max} m`);
+    checked.push(id);
+  }
+  assert.ok(checked.includes(exchange) && checked.length > 1, "check Lai Chi Kok Exchange and station-area roofs");
 });
 
 test("every polygon in the CSW map export is closed and topology-preserving", () => {
