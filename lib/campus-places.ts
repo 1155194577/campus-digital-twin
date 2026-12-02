@@ -140,20 +140,29 @@ function isIdentifier(token: string) {
   return /^(?:[a-z]|\p{N}+)$/u.test(token);
 }
 
+const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u.source;
+const latinOrNumber = /[\p{Script=Latin}\p{N}]/u.source;
+const mixedScriptBoundary = new RegExp(`(?<=${cjk})(?=${latinOrNumber})|(?<=${latinOrNumber})(?=${cjk})`, "gu");
+
+function separateCjkIdentifiers(value: string) {
+  return value.replace(mixedScriptBoundary, " ");
+}
+
 export function searchPlaces(places: CampusPlace[], campusId: string, query: string) {
   const term = normalize(query);
   if (!term) return places;
-  const tokens = term.split(" ");
+  const buildingTerm = campusId === "csw" ? separateCjkIdentifiers(term) : term;
+  const tokens = buildingTerm.split(" ");
+  const buildingPhrase = `${isIdentifier(tokens[0]) ? " " : ""}${buildingTerm}${isIdentifier(tokens[tokens.length - 1]) ? " " : ""}`;
   return places.flatMap(place => {
-    const names = [place.name, place.localName ?? ""].map(normalize);
-    const aliases = placeAliases(campusId, place).map(normalize);
     const cswBuilding = campusId === "csw" && place.kind === "building";
+    const normalizeLabel = cswBuilding ? (value: string) => separateCjkIdentifiers(normalize(value)) : normalize;
+    const names = [place.name, place.localName ?? ""].map(normalizeLabel);
+    const aliases = placeAliases(campusId, place).map(normalizeLabel);
     const labels = [...names, ...aliases];
-    const exact = names.includes(term) ? 3 : aliases.includes(term) ? 2 : 0;
-    const phrase = cswBuilding
-      ? `${isIdentifier(tokens[0]) ? " " : ""}${term}${isIdentifier(tokens[tokens.length - 1]) ? " " : ""}`
-      : term;
-    const nameMatch = ` ${names.join(" ")} `.includes(phrase);
+    const exactTerm = cswBuilding ? buildingTerm : term;
+    const exact = names.includes(exactTerm) ? 3 : aliases.includes(exactTerm) ? 2 : 0;
+    const nameMatch = ` ${names.join(" ")} `.includes(cswBuilding ? buildingPhrase : term);
     const aliasMatch = cswBuilding && aliases.length > 0
       && tokens.every(token => labels.some(label => isIdentifier(token) ? label.split(" ").includes(token) : label.includes(token)));
     const rank = exact || (cswBuilding && nameMatch ? 1 : 0);

@@ -299,6 +299,17 @@ test("CSW search matches block letters and numeric identifiers as whole tokens",
   assert.deepEqual(searchPlaces(floors, "csw", "Example Building Floor 1").map(place => place.id), ["1"]);
 });
 
+test("CSW search finds identifiers adjacent to Chinese characters", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const places = enrichCswBuildings(csw, supplement).features.filter(feature => feature.kind === "building");
+  const substation = "way/1021194335";
+  for (const query of ["800", "道800號", "道 800 號"]) {
+    assert.ok(searchPlaces(places, "csw", query).some(place => place.id === substation && place.name === "荔枝角道800號變電站"));
+  }
+  assert.ok(!searchPlaces(places, "csw", "80").some(place => place.id === substation));
+  assert.ok(searchPlaces(places, "csw", "工業中心 B 座").some(place => place.id === "way/354995753"));
+});
+
 test("aerial, terrain, and LandsD 3D artifacts exist within the host budget", () => {
   const aerial = statSync(new URL("../public/data/csw-aerial.webp", import.meta.url));
   assert.ok(aerial.size > 500 * 1024 && aerial.size < 5 * 1024 * 1024, `${aerial.size} bytes`);
