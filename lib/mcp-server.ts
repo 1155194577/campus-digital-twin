@@ -243,13 +243,13 @@ function clampLimit(value: unknown, fallback: number, max = 100): number {
 }
 
 function norm(value: unknown): string {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
+  return typeof value === "string" ? value.normalize("NFKC").trim().toLowerCase() : "";
 }
 
 function matchesText(query: string, fields: (string | null | undefined)[]): boolean {
   if (!query) return true;
-  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const haystack = fields.filter(Boolean).join(" ").toLowerCase();
+  const tokens = query.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = fields.filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
   return tokens.every(token => haystack.includes(token));
 }
 
