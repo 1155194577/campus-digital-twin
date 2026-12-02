@@ -61,6 +61,7 @@ test("each bundled LAZ is a georeferenced RGB export of the campus surface grid"
     assert.equal(file[104], 0x80 | 7, `${id} compressed point format 7 (RGB)`);
     assert.equal(file.readBigUInt64LE(247), BigInt(count), `${id} valid cell count`);
     assert.ok(file.readUInt16LE(6) & 16, `${id} WKT CRS flag`);
+    assert.ok(file.readUInt16LE(6) & 8, `${id} synthetic return numbers flag`);
     const vlrs = file.toString("ascii", 375, file.readUInt32LE(96));
     assert.match(vlrs, /PROJCS\[.*AXIS\["Northing",NORTH\],AXIS\["Easting",EAST\],AUTHORITY\["EPSG","2326"\]\]/, `${id} EPSG:2326 WKT1`);
   }
