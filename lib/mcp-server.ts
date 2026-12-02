@@ -612,6 +612,11 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   },
 ];
 
+function hasExactFeatureName(feature: Feature, normalizedQuery: string): boolean {
+  if (norm(feature.name) === normalizedQuery || norm(feature.localName) === normalizedQuery) return true;
+  return (feature.nameAliases ?? []).some(alias => norm(alias) === normalizedQuery);
+}
+
 function resolveRouteEndpoint(campus: Campus, spec: string): { label: string; point: Point; featureId?: string } {
   const trimmed = spec.trim();
   const coordMatch = trimmed.match(/^(?:pt:)?(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
@@ -629,10 +634,8 @@ function resolveRouteEndpoint(campus: Campus, spec: string): { label: string; po
     const ep = featureEndpoint(byId);
     return { label: byId.name || byId.localName || byId.id, point: ep.point, featureId: byId.id };
   }
-  const q = trimmed.toLowerCase();
-  const exact = campus.features.find(
-    f => f.kind === "building" && (f.name.toLowerCase() === q || f.localName?.toLowerCase() === q),
-  );
+  const q = norm(trimmed);
+  const exact = campus.features.find(f => f.kind === "building" && hasExactFeatureName(f, q));
   const partial =
     exact ??
     campus.features.find(
@@ -760,9 +763,9 @@ async function callTool(
           }
           let score = 0;
           if (query) {
-            const n = feature.name.toLowerCase();
-            const ln = (feature.localName ?? "").toLowerCase();
-            if (n === query || ln === query || feature.id.toLowerCase() === query) score = 100;
+            const n = norm(feature.name);
+            const ln = norm(feature.localName);
+            if (hasExactFeatureName(feature, query) || norm(feature.id) === query) score = 100;
             else if (n.startsWith(query) || ln.startsWith(query)) score = 60;
             else score = 20;
           } else {
@@ -802,9 +805,9 @@ async function callTool(
       } else {
         const buildingsOnly = campus.features.filter(f => f.kind === "building");
         feature =
-          buildingsOnly.find(f => f.name.toLowerCase() === nameQuery || f.localName?.toLowerCase() === nameQuery) ??
+          buildingsOnly.find(f => hasExactFeatureName(f, nameQuery)) ??
           buildingsOnly.find(f => matchesText(nameQuery, [f.name, f.localName, ...(f.nameAliases ?? [])])) ??
-          campus.features.find(f => f.name.toLowerCase() === nameQuery || f.localName?.toLowerCase() === nameQuery) ??
+          campus.features.find(f => hasExactFeatureName(f, nameQuery)) ??
           campus.features.find(f => matchesText(nameQuery, [f.name, f.localName, ...(f.nameAliases ?? [])]));
       }
       if (!feature) return { found: false, campus: campusId, query: id || nameQuery };
