@@ -274,6 +274,14 @@ test("CSW exact display names rank ahead of exact aliases", () => {
   assert.deepEqual(matches.slice(0, 2).map(place => place.name), ["The Globe", "Dragon Centre"]);
 });
 
+test("CSW search matches queries combining a school name and a wing alias", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const places = enrichCswBuildings(csw, supplement).features.filter(feature => feature.kind === "building");
+  for (const [query, id] of [["天主教南華中學 新翼", "way/386755865"], ["舊翼 Nam Wah Catholic Secondary School", "way/386755866"]]) {
+    assert.deepEqual(searchPlaces(places, "csw", query).map(place => place.id), [id]);
+  }
+});
+
 test("aerial, terrain, and LandsD 3D artifacts exist within the host budget", () => {
   const aerial = statSync(new URL("../public/data/csw-aerial.webp", import.meta.url));
   assert.ok(aerial.size > 500 * 1024 && aerial.size < 5 * 1024 * 1024, `${aerial.size} bytes`);

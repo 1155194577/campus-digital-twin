@@ -139,12 +139,14 @@ function normalize(value: string) {
 export function searchPlaces(places: CampusPlace[], campusId: string, query: string) {
   const term = normalize(query);
   if (!term) return places;
+  const tokens = term.split(" ");
   return places.flatMap(place => {
     const names = [place.name, place.localName ?? ""].map(normalize);
     const aliases = placeAliases(campusId, place).map(normalize);
     const rank = names.includes(term) ? 2 : aliases.includes(term) ? 1 : 0;
-    const partialAlias = campusId === "csw" && place.kind === "building" && aliases.some(alias => alias.includes(term));
-    return rank || names.join(" ").includes(term) || partialAlias ? [{ place, rank }] : [];
+    const aliasMatch = campusId === "csw" && place.kind === "building" && aliases.length > 0
+      && tokens.every(token => [...names, ...aliases].some(label => label.includes(token)));
+    return rank || names.join(" ").includes(term) || aliasMatch ? [{ place, rank }] : [];
   }).sort((a, b) => b.rank - a.rank).map(({ place }) => place);
 }
 
