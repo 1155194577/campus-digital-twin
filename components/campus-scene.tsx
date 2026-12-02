@@ -1026,7 +1026,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         : mesh.userData.baseColor;
       const scheduled = scheduledBuildings?.has(mesh.userData.feature.id);
       const highlighted = Boolean(isSelected || scheduled || highlightedRegion && region);
-      const facadeTint = mesh.userData.realFacadeColor;
+      const facadeTint = colorRegions && region ? undefined : mesh.userData.realFacadeColor;
       material.color.set(isSelected ? "#317cff" : scheduled ? "#087e70" : groundImage && !highlighted ? facadeTint ?? baseColor : baseColor);
       const style = mesh.userData.facadeStyle as FacadeStyle;
       const facadeMap = groundImage && !highlighted ? s.facadeMaps?.get(style) ?? null : null;
