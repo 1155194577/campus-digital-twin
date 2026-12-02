@@ -10,6 +10,8 @@ The derived geographic snapshots in `public/data/hkstp.json`, `public/data/cuhk.
 
 The included conversion script records each snapshot retrieval time in `fetchedAt` and preserves OSM feature identifiers. Inferred building heights and local projected coordinates are derived transformations, not surveyed measurements.
 
+The CUHK and HKSTP pedestrian graph snapshots in `public/data/*-pedestrian-graph.json` derive topology and mapped attributes from the same OpenStreetMap data (ODbL, attribution above) and ground elevation/grade from the Lands Department DTM below.
+
 The tactile reference images in `public/data/*-print.webp` also derive from OpenStreetMap, via Touch Mapper. The attribution above applies to both comparison panels and to the Campus Atlas renders in `public/showcase/`.
 
 ## Terrain elevation

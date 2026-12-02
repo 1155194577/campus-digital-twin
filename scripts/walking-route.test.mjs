@@ -27,6 +27,16 @@ test("uses the direct portion of a shared segment and refuses unmapped connectio
   assert.equal(findWalkingRoute(graph, {}, [2, 0], [0, 90]), null);
 });
 
+test("avoids mapped stairs during both path search and endpoint snapping", () => {
+  const detour = road("detour", [[100, 0], [200, 0], [200, 100], [100, 100]], ["b", "e", "f", "c"]);
+  const graph = buildWalkingGraph({ features: [main, steps, crossing, detour] });
+  assert.equal(findWalkingRoute(graph, {}, [0, 0], [200, 100]).steps, 1);
+  const result = findWalkingRoute(graph, {}, [0, 0], [200, 100], { avoidSteps: true });
+  assert.equal(result.steps, 0);
+  assert.equal(result.length, 300);
+  assert.equal(findWalkingRoute(buildWalkingGraph({ features: [steps] }), {}, [100, 20], [100, 80], { avoidSteps: true }), null);
+});
+
 test("uses connected alternatives when the nearest segments are isolated", () => {
   const isolatedA = road("isolated-A", [[-5, -2], [-1, -2]], ["e", "f"]);
   const isolatedB = road("isolated-B", [[201, 102], [205, 102]], ["g", "h"]);

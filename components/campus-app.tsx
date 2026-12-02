@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
-import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Cctv, Check, ChevronDown, ChevronRight, Crosshair, Database, DoorOpen, Expand, FileBox, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
+import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Cctv, Check, ChevronDown, ChevronRight, Crosshair, Database, DoorOpen, Expand, FileBox, Footprints, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
 import { accessibilityKinds, buildingWheelchair, deviceAttribution, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
 import { loadBusStops, stopFacts, stopLabel } from "@/lib/campus-bus";
@@ -25,6 +25,7 @@ import { partColors } from "@/lib/types";
 import { buildingSupplementCampusIds, cswBuildingNameSource, cswBuildingSource, enrichCampusBuildings, type CswBuildingSupplement } from "@/lib/csw-buildings";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { buildWalkingGraph, distance, findWalkingRoute, formatEndpoint, parseEndpoint } from "@/lib/walking-route";
+import { pedestrianCampusIds, pedestrianPathColor, pedestrianStairColor, type PedestrianGraphSnapshot } from "@/lib/pedestrian-graph";
 import { campusGeoJson, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
 import RoutePlanner, { type EndpointSlot } from "./route-planner";
 import NaCollegePrint from "./na-college-print";
@@ -108,6 +109,9 @@ export default function CampusApp() {
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [locationReady,setLocationReady]=useState(false);
   const [planning,setPlanning]=useState(false);
+  const [avoidSteps,setAvoidSteps]=useState(false);
+  const [showPedestrianGraph,setShowPedestrianGraph]=useState(false);
+  const [pedestrianData,setPedestrianData]=useState<{campusId:string; graph:PedestrianGraphSnapshot|null}>();
   const [tactileOpen,setTactileOpen]=useState(false);
   const [naPdfOpen,setNaPdfOpen]=useState(false);
   const closeNaPdf=useCallback(()=>setNaPdfOpen(false),[]);
@@ -171,6 +175,7 @@ export default function CampusApp() {
     setSelectedId(params.get("selected"));
     setStartKey(start); setDestinationKey(destination);
     setPlanning(plan);
+    setAvoidSteps(params.get("avoidSteps") === "1");
     if (plan) setView("top");
     if (start && !destination) setChoosing("destination");
     setLocationReady(true);
@@ -178,12 +183,12 @@ export default function CampusApp() {
   useEffect(()=>{
     if (!locationReady) return;
     const url = new URL(window.location.href);
-    for (const [key, value] of [["campus", campusId === "hkstp" && !planning && !selectedId ? null : campusId], ["selected", selectedId], ["plan", planning ? "1" : null], ["start", startKey], ["destination", destinationKey]] as const) {
+    for (const [key, value] of [["campus", campusId === "hkstp" && !planning && !selectedId ? null : campusId], ["selected", selectedId], ["plan", planning ? "1" : null], ["start", startKey], ["destination", destinationKey], ["avoidSteps", planning && avoidSteps ? "1" : null]] as const) {
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
     }
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
-  },[campusId, selectedId, planning, startKey, destinationKey, locationReady]);
+  },[campusId, selectedId, planning, startKey, destinationKey, avoidSteps, locationReady]);
   useEffect(()=>{
     if (!locationReady) return;
     const controller=new AbortController();
@@ -206,6 +211,22 @@ export default function CampusApp() {
     return ()=>controller.abort();
   },[campusId]);
   const activeCampus = campus?.id === campusId ? campus : null;
+  const pedestrianAvailable=pedestrianCampusIds.has(campusId);
+  const pedestrianGraph=pedestrianData?.campusId===campusId?pedestrianData.graph??undefined:undefined;
+  const pedestrianLoadFailed=pedestrianData?.campusId===campusId&&pedestrianData.graph===null;
+  const needsPedestrianGraph=showPedestrianGraph||sqlOpen;
+  useEffect(()=>{
+    if(!pedestrianAvailable||!needsPedestrianGraph||pedestrianGraph)return;
+    const controller=new AbortController();
+    fetch(`/data/${campusId}-pedestrian-graph.json`,{signal:controller.signal})
+      .then(response=>{
+        if(!response.ok)throw new Error("Could not load pedestrian network.");
+        return response.json() as Promise<PedestrianGraphSnapshot>;
+      })
+      .then(graph=>{if(!controller.signal.aborted)setPedestrianData({campusId,graph});})
+      .catch(()=>{if(!controller.signal.aborted)setPedestrianData({campusId,graph:null});});
+    return ()=>controller.abort();
+  },[campusId,needsPedestrianGraph,pedestrianAvailable,pedestrianGraph]);
   const terrainAvailable=tab==="explore"&&!modelFiles.length&&groundDataCampusIds.has(campusId);
   const terrain=terrainAvailable&&terrainEnabled&&terrainData&&terrainData.campus===activeCampus?terrainData.grid:undefined;
   useEffect(()=>{
@@ -275,7 +296,7 @@ export default function CampusApp() {
   const start=useMemo(()=>activeCampus?parseEndpoint(activeCampus,startKey,transitPlaces):null,[activeCampus,startKey,transitPlaces]);
   const destination=useMemo(()=>activeCampus?parseEndpoint(activeCampus,destinationKey,transitPlaces):null,[activeCampus,destinationKey,transitPlaces]);
   const graph=useMemo(()=>activeCampus?buildWalkingGraph(activeCampus):null,[activeCampus]);
-  const route=useMemo(()=>graph&&start&&destination?findWalkingRoute(graph,activeCampus?.walkDetails,start.point,destination.point):null,[graph,activeCampus,start,destination]);
+  const route=useMemo(()=>graph&&start&&destination?findWalkingRoute(graph,activeCampus?.walkDetails,start.point,destination.point,{avoidSteps}):null,[graph,activeCampus,start,destination,avoidSteps]);
   const area=activeCampus&&tactileArea(activeCampus.center,planning
     ? [...(start?[start.point]:[]), ...(destination?[destination.point]:[]), ...(route?.points??[])]
     : selected?(isTransitPlace(selected)?[projectPlace(selected,activeCampus.center)]:selected.points):[]);
@@ -493,6 +514,10 @@ export default function CampusApp() {
           {tab==="explore"?<>
             <div className="layer-heading"><h2>Map layers</h2><SlidersHorizontal size={15}/></div>
             <div className="layers">{layerOptions.map(({key,name,icon:Icon,color})=><label className="layer-row" key={key}><span className="layer-symbol" style={{color}}><Icon size={17}/></span><span>{name}</span><input type="checkbox" checked={layers[key]} disabled={Boolean(groundImage)&&photoCovered.has(key)} title={groundImage&&photoCovered.has(key)?"Shown by the aerial photo":undefined} onChange={e=>setLayers({...layers,[key]:e.target.checked})}/><span className="custom-check">{layers[key]&&<Check size={12}/>}</span></label>)}{bus&&bus.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#1d4f8f"}}><BusFront size={17}/></span><span>Bus stops</span><input type="checkbox" checked={showBus} onChange={e=>toggleBusStops(e.target.checked)}/><span className="custom-check">{showBus&&<Check size={12}/>}</span></label>}{food&&food.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#b45309"}}><UtensilsCrossed size={17}/></span><span>Canteens</span><input type="checkbox" checked={showFood} onChange={e=>toggleFood(e.target.checked)}/><span className="custom-check">{showFood&&<Check size={12}/>}</span></label>}{cameras&&cameras.length>0&&<label className="layer-row"><span className="layer-symbol" style={{color:"#a03030"}}><Cctv size={17}/></span><span>Traffic cameras</span><input type="checkbox" checked={showCctv} onChange={e=>toggleCctv(e.target.checked)}/><span className="custom-check">{showCctv&&<Check size={12}/>}</span></label>}</div>
+            {pedestrianAvailable&&<div className="layers">
+              <label className="layer-row"><span className="layer-symbol" style={{color:pedestrianPathColor}}><Footprints size={17}/></span><span>Pedestrian network</span><input type="checkbox" checked={showPedestrianGraph} onChange={e=>setShowPedestrianGraph(e.target.checked)}/><span className="custom-check">{showPedestrianGraph&&<Check size={12}/>}</span></label>
+              {showPedestrianGraph&&<div className="pedestrian-legend" role="status">{pedestrianGraph?<><span><i style={{background:pedestrianPathColor}}/>Mapped connections</span><span><i style={{background:pedestrianStairColor}}/>Mapped stairs</span></>:pedestrianLoadFailed?"Pedestrian network unavailable.":"Loading pedestrian network…"}</div>}
+            </div>}
             <div className="directory-rule"/>
             <div className="layer-heading"><h2>{hasTransit?"Places directory":"Building directory"}</h2><span className="count">{places.length}</span></div>
             <div className="search-field"><Search size={15}/><input ref={search} value={query} onChange={e=>setQuery(e.target.value)} placeholder={`${searchLabel}…`} aria-label={searchLabel}/>{query&&<button onClick={()=>{setQuery("");search.current?.focus();}} aria-label="Clear search"><X size={13}/></button>}</div>
@@ -513,7 +538,7 @@ export default function CampusApp() {
         </section>
         <section className="map-section" id="map-view" aria-labelledby={showPrint?"print-heading":"map-title"} tabIndex={-1}>
           {tab==="explore"&&<div className="route-toolbar"><button className="secondary-button" type="button" aria-expanded={planning} onClick={()=>{setComparePrint(false);setTimetableOpen(false);togglePlanner();}}>{planning?"Close route planner":"Plan route"}</button><button className="secondary-button" type="button" aria-expanded={showTactile} onClick={()=>setTactileOpen(!tactileOpen)} disabled={!area} title={area?undefined:"Select a place or a route point first"}>Prepare tactile map</button>{isCuhk&&!planning&&<button className="secondary-button" type="button" onClick={()=>{setComparePrint(false);setTactileOpen(false);setNaPdfOpen(true);}}>Download NA College as PDF</button>}{isCuhk&&!planning&&<button className="secondary-button" type="button" onClick={()=>{setComparePrint(false);setTactileOpen(false);setTimetableOpen(false);setIndoorOpen(true);}}><DoorOpen size={15}/>Indoor plan</button>}{isCuhk&&!planning&&<button className="secondary-button timetable-toggle" type="button" aria-expanded={showTimetable} onClick={()=>{setComparePrint(false);setTimetableOpen(!timetableOpen);}}>Course timetable</button>}{!planning&&<button className="secondary-button" type="button" onClick={()=>{setComparePrint(false);setTactileOpen(false);setTimetableOpen(false);setSqlOpen(true);}}><Database size={15}/>SQL portal</button>}</div>}
-          {tab==="explore"&&planning&&!showPrint&&<RoutePlanner start={endpointLabel(start)} destination={endpointLabel(destination)} choosing={choosing} onChoose={setChoosing} onClear={clearRoute} estimate={start&&destination?distance(start.point,destination.point):null} route={route}/>}
+          {tab==="explore"&&planning&&!showPrint&&<RoutePlanner start={endpointLabel(start)} destination={endpointLabel(destination)} choosing={choosing} onChoose={setChoosing} onClear={clearRoute} estimate={start&&destination?distance(start.point,destination.point):null} route={route} avoidSteps={avoidSteps} onAvoidSteps={setAvoidSteps}/>}
           {showTimetable&&<CourseTimetable selected={selected?.kind==="building"?selected:null} onHighlights={setScheduledBuildings} onSelect={featureId=>{
             const feature=activeCampus.features.find(f=>f.id===featureId);
             if(feature){setComparePrint(false);setLayers(previous=>({...previous,building:true}));}
@@ -564,7 +589,7 @@ export default function CampusApp() {
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} showPointCloud={showPointCloud} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} showPointCloud={showPointCloud} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} pedestrianGraph={showPedestrianGraph&&tab==="explore"?pedestrianGraph:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}
                   buildingDownload={pendingBuildingDownload?{request:pendingBuildingDownload,scenePending:terrainAvailable&&((aerialEnabled&&!groundImage)||(terrainEnabled&&!terrain)),complete:finishBuildingDownload}:undefined}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
@@ -640,7 +665,7 @@ export default function CampusApp() {
       <footer className="page-footer"><span>Connected places. New possibilities.</span><span>Next.js <i/> Three.js <button onClick={showInfo}>About the data<ArrowUpRight size={12}/></button></span></footer>
     </div>
     {naPdfOpen&&isCuhk&&<NaCollegePrint campus={activeCampus} onClose={closeNaPdf}/>}
-    {sqlOpen&&activeCampus&&<SqlPortal campus={activeCampus} food={food} stops={bus} devices={accessibilityDevices} onClose={()=>setSqlOpen(false)}/>}
+    {sqlOpen&&activeCampus&&<SqlPortal campus={activeCampus} food={food} stops={bus} devices={accessibilityDevices} pedestrianGraph={pedestrianGraph} pedestrianLoading={pedestrianAvailable&&!pedestrianGraph&&!pedestrianLoadFailed} pedestrianLoadFailed={pedestrianLoadFailed} onClose={()=>setSqlOpen(false)}/>}
     {indoorOpen&&isCuhk&&<IndoorPlan onClose={()=>setIndoorOpen(false)}/>}
     <input ref={upload} className="hidden-input" type="file" accept=".stl,.glb" multiple aria-label="Upload 3D model" onChange={e=>{chooseModels(e.target.files);e.target.value="";}}/>
     <dialog ref={aboutDialog} className="modal-backdrop" aria-labelledby="about-title" onClick={e=>{if(e.target===e.currentTarget)closeInfo();}}><section className="info-modal"><div className="modal-heading"><Layers3 size={23}/><button className="icon-button" aria-label="Close about dialog" onClick={closeInfo}><X size={20}/></button></div><div className="eyebrow">A SHARED VIEW OF PLACE</div><h2 id="about-title">Welcome to Campus Atlas.</h2><p>A geographic digital twin of Hong Kong Science Park and the CUHK campus, built with Next.js and Three.js.</p><h3>Real geography. Honest detail.</h3><p>Buildings, roads, green spaces and water are snapshots from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, licensed under ODbL. Heights use mapped values where available, otherwise building levels × 3.5 m or a 14 m default. The snapshot does not model complex multipolygon holes or unclosed rings. Optional terrain and aerial ground use the Lands Department 5 m DTM and True Digital Orthophoto.</p><h3>Your own models</h3><p>Open local STL or self-contained GLB files from My models. Files are processed on your device, never uploaded. There is no live telemetry, scan backend or print dispatch connected.</p><div className="modal-links"><a href="https://github.com/1155194577/py-touch-mapper-hk" target="_blank" rel="noreferrer">Map project<ArrowUpRight size={14}/></a><a href="https://github.com/1155194577/3d-print" target="_blank" rel="noreferrer">3D print project<ArrowUpRight size={14}/></a></div><button className="primary-button" onClick={closeInfo}>Explore the campus<ChevronRight size={15}/></button></section></dialog>

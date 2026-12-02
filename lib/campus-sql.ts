@@ -3,6 +3,7 @@ import { deviceBuilding } from "./campus-accessibility.ts";
 import type { AccessibilityDevice } from "./campus-accessibility";
 import type { BusStop } from "./campus-bus";
 import type { FoodPlace } from "./campus-food";
+import type { PedestrianGraphSnapshot } from "./pedestrian-graph";
 import type { Campus } from "./types";
 import type { Database, SqlValue } from "sql.js";
 
@@ -17,6 +18,10 @@ export type SqlQueryResult = {
 };
 
 export const SQL_ROW_LIMIT = 500;
+export const pedestrianQuery = {
+  label: "Pedestrian network by path type",
+  sql: "SELECT highway, COUNT(*) AS segments, ROUND(SUM(length_m)) AS length_m\nFROM pedestrian_edges\nGROUP BY highway\nORDER BY length_m DESC",
+};
 
 export const exampleQueries: { label: string; sql: string }[] = [
   { label: "Tallest mapped buildings", sql: "SELECT name, local_name, height_m, category, region\nFROM buildings\nWHERE name != ''\nORDER BY height_m DESC\nLIMIT 15" },
@@ -54,6 +59,7 @@ export async function createCampusDb(input: {
   stops?: BusStop[] | null;
   devices?: AccessibilityDevice[] | null;
   companies?: HkstpCompany[] | null;
+  pedestrianGraph?: PedestrianGraphSnapshot;
 }): Promise<Database> {
   const initSqlJs = (await import("sql.js")).default;
   const SQL = await initSqlJs(typeof document === "undefined" ? {} : { locateFile: () => "/sql-wasm.wasm" });
@@ -78,6 +84,15 @@ export async function createCampusDb(input: {
     );
     CREATE TABLE hkstp_companies (
       name TEXT PRIMARY KEY, categories TEXT, url TEXT
+    );
+    CREATE TABLE pedestrian_nodes (
+      id TEXT PRIMARY KEY, x_m REAL, z_m REAL, ground_elevation_m REAL, component INTEGER,
+      crossing INTEGER, tactile_paving TEXT, lift INTEGER
+    );
+    CREATE TABLE pedestrian_edges (
+      from_node TEXT REFERENCES pedestrian_nodes(id), to_node TEXT REFERENCES pedestrian_nodes(id),
+      source_way TEXT, highway TEXT, length_m REAL, ground_grade_pct REAL,
+      crossing INTEGER, tactile_paving TEXT, escalator INTEGER
     );
   `);
   const buildings = campus.features.filter(feature => feature.kind === "building");
@@ -119,6 +134,18 @@ export async function createCampusDb(input: {
     insertRows(db, "INSERT INTO hkstp_companies VALUES (?, ?, ?)",
       input.companies.map(company => [
         company.name, company.categories.join(", "), company.url,
+      ]));
+  }
+  if (input.pedestrianGraph) {
+    insertRows(db, "INSERT INTO pedestrian_nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      Object.entries(input.pedestrianGraph.nodes).map(([id, node]) => [
+        id, ...node.point, node.groundElevationM, node.component, node.crossing ? 1 : null,
+        node.tactilePaving ?? null, node.lift ? 1 : null,
+      ]));
+    insertRows(db, "INSERT INTO pedestrian_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      input.pedestrianGraph.edges.map(edge => [
+        edge.fromNode, edge.toNode, edge.sourceWay, edge.highway, edge.lengthM, edge.groundGradePct,
+        edge.crossing ? 1 : null, edge.tactilePaving ?? null, edge.escalator ? 1 : null,
       ]));
   }
   db.run("PRAGMA query_only = ON");

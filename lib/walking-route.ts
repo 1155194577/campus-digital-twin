@@ -98,9 +98,10 @@ export function buildWalkingGraph(campus: Campus): WalkingGraph {
   return graph;
 }
 
-function snapCandidates(graph: WalkingGraph, point: Point) {
+function snapCandidates(graph: WalkingGraph, point: Point, allowed: (segment: Segment) => boolean) {
   const candidates: Snap[] = [];
   for (const segment of graph.segments) {
+    if (!allowed(segment)) continue;
     const { a, b, length } = segment;
     const projection = length ? ((point[0] - a[0]) * (b[0] - a[0]) + (point[1] - a[1]) * (b[1] - a[1])) / length ** 2 : 0;
     const fraction = Math.max(0, Math.min(1, projection));
@@ -124,9 +125,10 @@ function linksByNode(candidates: Snap[]) {
   return byNode;
 }
 
-export function findWalkingRoute(graph: WalkingGraph, details: Campus["walkDetails"], start: Point, destination: Point): WalkingRoute | null {
-  const starts = snapCandidates(graph, start);
-  const destinations = snapCandidates(graph, destination);
+export function findWalkingRoute(graph: WalkingGraph, details: Campus["walkDetails"], start: Point, destination: Point, { avoidSteps = false } = {}): WalkingRoute | null {
+  const allowed = (segment: Segment) => !avoidSteps || segment.way.category !== "steps";
+  const starts = snapCandidates(graph, start, allowed);
+  const destinations = snapCandidates(graph, destination, allowed);
   if (!starts.length || !destinations.length) return null;
   const allowSharedSnap = distance(start, destination) === 0;
   const usable = (a: Snap, b: Snap) => allowSharedSnap || distance(a.point, b.point) > 0;
@@ -179,6 +181,7 @@ export function findWalkingRoute(graph: WalkingGraph, details: Campus["walkDetai
       }
     }
     for (const edge of graph.edges.get(node) ?? []) {
+      if (!allowed(edge.segment)) continue;
       offer({ node: edge.to, cost: cost + edge.length, snap, previous: current, segment: edge.segment });
     }
   }
