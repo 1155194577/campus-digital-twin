@@ -27,12 +27,12 @@ function toWgs84(center: Point, [x, z]: Point): Point {
 
 export function campusGeoJson(campus: Campus) {
   const features = campus.features.map((feature): GeoFeature => {
-    const { name, nameSource, kind, category, height, heightEstimated, heightSource, syntheticFootprint, locationNote } = feature;
+    const { name, localName, nameSource, kind, category, height, heightEstimated, heightSource, syntheticFootprint, locationNote } = feature;
     const coordinates = feature.points.map(point => toWgs84(campus.center, point));
     const holes = (feature.holes ?? []).map(ring => ring.map(point => toWgs84(campus.center, point)));
     return {
       type: "Feature", id: feature.id,
-      properties: { name, nameSource, kind, category, height, heightEstimated, heightSource, syntheticFootprint, locationNote },
+      properties: { name, localName, nameSource, kind, category, height, heightEstimated, heightSource, syntheticFootprint, locationNote },
       geometry: kind === "road" ? { type: "LineString", coordinates } : { type: "Polygon", coordinates: [coordinates, ...holes] },
     };
   });
@@ -129,7 +129,8 @@ function boundedFeature(feature: Feature, center: Point, bounds: Bounds): GeoFea
   return {
     type: "Feature", id: feature.id, geometry,
     properties: {
-      kind: feature.kind, name: feature.name, nameSource: feature.nameSource, heightSource: feature.heightSource, category: feature.category,
+      kind: feature.kind, name: feature.name, localName: feature.localName, nameSource: feature.nameSource,
+      heightSource: feature.heightSource, category: feature.category,
       crossing: feature.crossing, tactilePaving: feature.tactilePaving,
       syntheticFootprint: feature.syntheticFootprint, locationNote: feature.locationNote,
     },

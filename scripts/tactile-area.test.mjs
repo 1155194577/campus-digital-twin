@@ -172,3 +172,17 @@ test("the campus GeoJSON preserves the New Asia Concourse plaza category", () =>
   assert.equal(plaza.properties.category, "plaza");
   assert.equal(plaza.geometry.type, "Polygon");
 });
+
+test("campus and tactile GeoJSON preserve both parts of a bilingual building name", () => {
+  const building = {
+    ...feature("way/1251076595", "building", [[0, 0], [10, 0], [10, 10], [0, 0]]),
+    name: "Drainage Services Tower", localName: "渠務大樓",
+  };
+  const campus = { center, features: [building] };
+  const area = tactileArea(center, building.points);
+  for (const data of [campusGeoJson(campus), tactileGeoJson(campus, area, [null, null], null)]) {
+    const exported = JSON.parse(JSON.stringify(data)).features.find(item => item.id === building.id);
+    assert.equal(exported.properties.name, building.name);
+    assert.equal(exported.properties.localName, building.localName);
+  }
+});
