@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { brailleToAscii, jyutpingToBraille, parseJyutping, syllableCells, translateToCantoneseBraille } from "../lib/cantonese-braille.ts";
+
+const root = new URL("..", import.meta.url);
+const dictionary = JSON.parse(readFileSync(new URL("public/data/cantonese-jyutping.json", root), "utf8"));
+
+test("reference syllables from the Cantonese Braille sources", () => {
+  assert.equal(jyutpingToBraille("hok6"), "⠓⠻⠄");
+  assert.equal(jyutpingToBraille("pun4"), "⠯⠮⠄");
+  assert.equal(jyutpingToBraille("soeng5"), "⠎⠒⠠");
+  assert.equal(jyutpingToBraille("lok6"), "⠇⠻⠄");
+  assert.equal(jyutpingToBraille("luk6"), "⠇⠟⠄");
+  assert.equal(jyutpingToBraille("gwong2"), "⠟⠰⠁");
+  assert.equal(jyutpingToBraille("dung1"), "⠞⠦");
+  assert.equal(jyutpingToBraille("waa2"), "⠺⠃⠁");
+  assert.equal(jyutpingToBraille("nei5"), "⠝⠓⠠");
+  assert.equal(jyutpingToBraille("hou2"), "⠓⠧⠁");
+});
+
+test("the canto.hk machine-code example round-trips through Braille ASCII", () => {
+  assert.equal(brailleToAscii("⠓⠻⠄"), "H]'");
+});
+
+test("checked syllables rewrite tones 1, 3, 6 to 7, 8, 9", () => {
+  assert.equal(jyutpingToBraille("hok1"), "⠓⠻");
+  assert.equal(jyutpingToBraille("hok3"), "⠓⠻⠈");
+  assert.equal(jyutpingToBraille("hok6"), "⠓⠻⠄");
+  assert.equal(jyutpingToBraille("hok8"), "⠓⠻⠈");
+  assert.equal(jyutpingToBraille("hok9"), "⠓⠻⠄");
+  assert.equal(jyutpingToBraille("hou3"), "⠓⠧⠈");
+  assert.equal(jyutpingToBraille("hou6"), "⠓⠧⠂");
+});
+
+test("j- and w- are dropped only before the documented rimes", () => {
+  assert.equal(jyutpingToBraille("ji5"), "⠊⠠");
+  assert.equal(jyutpingToBraille("jim4"), "⠖⠄");
+  assert.equal(jyutpingToBraille("jyu4"), "⠹⠄");
+  assert.equal(jyutpingToBraille("yut6"), "⠷⠄");
+  assert.equal(jyutpingToBraille("jat1"), "⠚⠔");
+  assert.equal(jyutpingToBraille("jik6"), "⠚⠗⠄");
+  assert.equal(jyutpingToBraille("jing1"), "⠚⠴");
+  assert.equal(jyutpingToBraille("wu1"), "⠥⠀");
+  assert.equal(jyutpingToBraille("wun2"), "⠮⠁");
+  assert.equal(jyutpingToBraille("wan1"), "⠺⠫");
+  assert.equal(jyutpingToBraille("waa2"), "⠺⠃⠁");
+});
+
+test("sibilant initials use the abolished-sz rime cell before i", () => {
+  assert.equal(jyutpingToBraille("si1"), "⠎⠙");
+  assert.equal(jyutpingToBraille("zi6"), "⠉⠙⠂");
+  assert.equal(jyutpingToBraille("ci3"), "⠭⠙⠈");
+  assert.equal(jyutpingToBraille("ji5"), "⠊⠠");
+});
+
+test("syllabic nasals and the two-cell minimum", () => {
+  assert.equal(jyutpingToBraille("m4"), "⠍⠄");
+  assert.equal(jyutpingToBraille("ng5"), "⠛⠠");
+  assert.equal(Array.from(jyutpingToBraille("wu1")).length, 2);
+  assert.equal(jyutpingToBraille("wu1").slice(1), "⠀");
+});
+
+test("jyutping parser rejects non-syllables", () => {
+  assert.equal(parseJyutping(""), null);
+  assert.equal(parseJyutping("n7"), null);
+  assert.equal(parseJyutping("xyz9"), null);
+  assert.equal(parseJyutping("hok0"), null);
+  assert.deepEqual(parseJyutping("hok6"), { initial: "h", final: "ok", tone: 6 });
+});
+
+test("text translation mixes Chinese, Latin and punctuation without spaces", () => {
+  const result = translateToCantoneseBraille("你好。", char => ({ 你: "nei5", 好: "hou2" }[char] ?? null));
+  assert.equal(result.braille, "⠝⠓⠠⠓⠧⠁⠿⠀");
+  assert.deepEqual(result.unknown, []);
+  const mixed = translateToCantoneseBraille("Exit 2 出口", char => ({ 出: "ceot1", 口: "hau2" }[char] ?? null));
+  assert.equal(mixed.braille, "⠠⠑⠭⠊⠞ ⠼⠃ ⠭⠭⠓⠡⠁");
+});
+
+test("unknown characters are reported, not silently dropped from the audit", () => {
+  const result = translateToCantoneseBraille("你好", () => null);
+  assert.equal(result.braille, "");
+  assert.deepEqual(result.unknown, ["你", "好"]);
+});
+
+test("the committed dictionary is complete and parseable", () => {
+  assert.equal(dictionary.meta.count, Object.keys(dictionary.readings).length);
+  assert.ok(dictionary.meta.count > 25000, `expected a full snapshot, got ${dictionary.meta.count}`);
+  assert.equal(dictionary.readings["學"], "hok6");
+  assert.equal(dictionary.readings["学"], "hok6");
+  assert.equal(dictionary.readings["廣"], "gwong2");
+  assert.equal(dictionary.readings["嘢"], "je5");
+  const isCJK = char => {
+    const code = char.codePointAt(0);
+    return Array.from(char).length === 1 && (
+      (code >= 0x3400 && code <= 0x4dbf) ||
+      (code >= 0x4e00 && code <= 0x9fff) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0x20000 && code <= 0x323af));
+  };
+  for (const [char, reading] of Object.entries(dictionary.readings)) {
+    assert.ok(isCJK(char), `unexpected key ${char}`);
+    const syllable = parseJyutping(reading);
+    assert.ok(syllable, `unparseable reading ${char} ${reading}`);
+    const cells = syllableCells(syllable);
+    assert.ok(Array.from(cells).length >= 2, `${char} ${reading} produced fewer than two cells: ${cells}`);
+    assert.ok(!cells.includes("undefined"), `${char} ${reading} produced an invalid cell: ${cells}`);
+  }
+});
+
+test("the page wires the dictionary, both exports and the reference", () => {
+  const page = readFileSync(new URL("app/braille/page.tsx", root), "utf8");
+  assert.match(page, /fetch\("\/data\/cantonese-jyutping\.json"\)/);
+  assert.match(page, /cantonese-braille\.txt/);
+  assert.match(page, /cantonese-braille\.brf/);
+  assert.match(page, /brailleToAscii/);
+  assert.match(page, /https:\/\/canto\.hk\/2025\/08\/making-cantonese-braille-font\//);
+  const styles = readFileSync(new URL("app/globals.css", root), "utf8");
+  assert.match(styles, /\.braille-text/);
+});
