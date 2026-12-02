@@ -20,7 +20,7 @@ import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
 import { featureLabel } from "@/lib/feature-label";
 import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/combined-campus";
 import { partColors } from "@/lib/types";
-import { buildingSupplementCampusIds, cswBuildingSource, enrichCampusBuildings, type CswBuildingSupplement } from "@/lib/csw-buildings";
+import { buildingSupplementCampusIds, cswBuildingNameSource, cswBuildingSource, enrichCampusBuildings, type CswBuildingSupplement } from "@/lib/csw-buildings";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { buildWalkingGraph, distance, findWalkingRoute, formatEndpoint, parseEndpoint } from "@/lib/walking-route";
 import { campusGeoJson, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
@@ -528,6 +528,7 @@ export default function CampusApp() {
             {pointCloudCampusIds.has(campusId)&&<button type="button" className="secondary-button" aria-pressed={pointCloudEnabled} disabled={!activeCampus||loading} onClick={togglePointCloud}>LiDAR surface points</button>}
             {showPointCloud&&<a href="https://portal.csdi.gov.hk/csdi-webpage/dataset/cedd_rcd_1629267205233_87895" target="_blank" rel="noreferrer">Surface points: CEDD 2020 LiDAR-derived DSM, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {groundDataCampusIds.has(campusId)&&<a href={cswBuildingSource} target="_blank" rel="noreferrer">Building footprints and heights: iB1000, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
+            {campusId==="csw"&&<a href={cswBuildingNameSource} target="_blank" rel="noreferrer">Building names: Lands Department Building dataset, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {terrain&&<a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm" target="_blank" rel="noreferrer">5 m DTM: Lands Department, HKSAR Government, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a>}
             {groundImage&&<><a href="https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1701762716904_4826" target="_blank" rel="noreferrer">Aerial photo: True Digital Orthophoto 2025, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>
               <a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-visualisation-map-individualised-models" target="_blank" rel="noreferrer">3D buildings: 3D Visualisation Map, Lands Department, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a></>}

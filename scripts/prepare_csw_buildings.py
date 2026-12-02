@@ -20,6 +20,7 @@ from shapely.geometry import Polygon, box, shape
 from shapely.ops import transform
 from shapely.strtree import STRtree
 
+from prepare_csw_building_names import building_names
 from prepare_terrain import COMBINED_BOUNDS, DATA, METRES_PER_DEGREE
 
 PROFILE = "csdi_landsd_rcd_1637223748322_25497"
@@ -137,7 +138,8 @@ def exposed_roof(index, footprints, names, osm_heights, tree):
     for other in tree.query(footprint, predicate="intersects"):
         nested = footprints[other]
         if (other == index or nested.area >= .95 * footprint.area
-                or (names[index] and names[index] == names[other] and osm_heights[other] <= osm_heights[index])):
+                or (names[index] and names[index] == names[other]
+                    and (osm_heights is None or osm_heights[other] <= osm_heights[index]))):
             continue
         overlap = footprint.intersection(nested)
         if overlap.area >= .9 * nested.area:
@@ -175,7 +177,7 @@ def load_campus(campus_id):
                 depth=round((north - south) * METRES_PER_DEGREE), features=list(features.values()))
 
 
-def build_campus(campus_id, cache_root=None):
+def build_campus(campus_id, cache_root=None, name_report=None):
     campus = load_campus(campus_id)
     w, d = campus["width"], campus["depth"]
     lat, lon = campus["center"]
@@ -201,7 +203,8 @@ def build_campus(campus_id, cache_root=None):
     osm = [f for f in campus["features"] if f["kind"] == "building"]
     footprints = [make_valid(Polygon(f["points"], f.get("holes"))) for f in osm]
     names = [" ".join(f["name"].casefold().split()) for f in osm]
-    osm_heights = [f["height"] for f in osm]
+    # In CSW, same-name nested outlines can be sections of the same tower.
+    osm_heights = None if campus_id == "csw" else [f["height"] for f in osm]
     minimums = [minimum_heights(f, name) for f, name in zip(osm, names)]
     osm_tree = STRtree(footprints)
     official = []
@@ -336,7 +339,10 @@ def build_campus(campus_id, cache_root=None):
         buildings.append(feature)
 
     output = DATA / f"{campus_id}-buildings.json"
-    output.write_text(json.dumps(dict(heights=heights, buildings=buildings), separators=(",", ":"), sort_keys=True) + "\n")
+    supplement = dict(heights=heights, buildings=buildings)
+    if campus_id == "csw":
+        supplement["names"] = building_names(campus, [*osm, *buildings], cache_root, name_report)
+    output.write_text(json.dumps(supplement, ensure_ascii=campus_id != "csw", separators=(",", ":"), sort_keys=True) + "\n")
     surveyed_count = sum(height["heightSource"] == "landsd" for height in heights.values())
     dsm_count = sum(height["heightSource"] == "dsm" for height in heights.values())
     print(f"{campus_id}: {len(official)} official footprints; {surveyed_count} surveyed OSM heights, {dsm_count} DSM OSM heights, "
@@ -349,9 +355,10 @@ def main():
     parser.add_argument("--campus", nargs="+", choices=("csw", "cuhk", "hkstp", "combined"), default=["csw"],
                         help="campus ID(s) to build (default: csw)")
     parser.add_argument("--cache", type=Path)
+    parser.add_argument("--name-report", type=Path, help="write a CSV audit for CSW names")
     args = parser.parse_args()
     for campus_id in args.campus:
-        build_campus(campus_id, cache_root=args.cache)
+        build_campus(campus_id, cache_root=args.cache, name_report=args.name_report)
 
 
 if __name__ == "__main__":
