@@ -23,7 +23,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, 
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "@/lib/campus-building-appearance";
+import { buildingRoofElevation, buildingShape, createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdPartialAboveFallback, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 import { decodeCswPointCloud } from "@/lib/csw-point-cloud";
 
@@ -188,8 +188,8 @@ function placeFrame(s: SceneState, place: CampusPlace, campus: Campus) {
   const mesh = s.buildings.find(m => m.userData.feature.id === place.id);
   if (!mesh) return null;
   const models = s.realisticBuildings.get(place.id);
-  const box = models?.length ? models.reduce((bounds, model) => bounds.expandByObject(model), new THREE.Box3())
-    : new THREE.Box3().setFromObject(mesh);
+  const box = mesh.visible ? new THREE.Box3().setFromObject(mesh) : new THREE.Box3();
+  for (const model of models ?? []) box.expandByObject(model);
   return { center: box.getCenter(new THREE.Vector3()), radius: Math.max(25, box.getSize(new THREE.Vector3()).length() / 2) };
 }
 
@@ -432,9 +432,9 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         terrainSurfaces[feature.kind].push(feature);
         continue;
       }
-      const shape = new THREE.Shape(points.map(p => new THREE.Vector2(p[0], -p[1])));
+      const shape = buildingShape(points, feature.holes);
       const height = feature.kind === "building" ? feature.height : .4;
-      let base = 1, foundation = 0;
+      let base = 1, roof = base + height;
       if (terrain) {
         let low = Infinity, high = -Infinity;
         for (let i = 1; i < points.length; i++) {
@@ -444,9 +444,9 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
           }
         }
         base = low - 1;
-        foundation = high - base;
+        roof = buildingRoofElevation(height, low, high, feature.roofElevation);
       }
-      const geometry = new THREE.ExtrudeGeometry(shape, { depth: height + foundation, bevelEnabled: false });
+      const geometry = new THREE.ExtrudeGeometry(shape, { depth: roof - base, bevelEnabled: false });
       geometry.rotateX(-Math.PI / 2);
       if (feature.kind !== "building") {
         surfaces[feature.kind].push(geometry.translate(0, feature.kind === "water" ? -.3 : .15, 0));
@@ -457,7 +457,6 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       projectRoofUVs(geometry, campus.width, campus.depth);
       clipToTerrain(mesh.material);
       mesh.position.y = base;
-      const roof = height + foundation + base;
       if (feature.category === "plaza") plazaSurfaces.push({ points, height: roof + .1 });
       campusBounds.max.y = Math.max(campusBounds.max.y, roof);
       if (terrain) {
@@ -635,7 +634,10 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     const doubleTap = createDoubleTapDetector();
     let tapPoint: THREE.Vector3 | null = null;
     const pickableBuildings = (placingRouteEndpoint = false) => groups.building.visible
-      ? buildings.flatMap(mesh => pickableBuildingParts(sceneState.realisticBuildings.get(mesh.userData.feature.id) ?? [mesh], placingRouteEndpoint))
+      ? buildings.flatMap(mesh => {
+        const real = sceneState.realisticBuildings.get(mesh.userData.feature.id) ?? [];
+        return pickableBuildingParts(mesh.visible ? [mesh, ...real] : real, placingRouteEndpoint);
+      })
       : [];
     const zoomPoint = (pointer: THREE.Vector2) => {
       raycaster.setFromCamera(pointer, camera);
@@ -773,9 +775,18 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         models.push(model);
         modelsById.set(id, models);
       }
-      for (const [id, models] of modelsById) {
+      for (const [id, candidates] of modelsById) {
         const proxy = byId.get(id);
-        if (!proxy || landsdBuildingCoverage(proxy.userData.feature.points, models) < minimumBuildingCoverage) {
+        const models = campus.id === "csw" && terrain ? candidates.filter(model => {
+          model.visible = landsdModelAboveTerrain(landsdBuildingBounds(model), s.heightAt);
+          return model.visible;
+        }) : candidates;
+        const coverage = proxy ? landsdBuildingCoverage(proxy.userData.feature.points, models, proxy.userData.feature.holes) : 0;
+        const replaces = coverage >= minimumBuildingCoverage;
+        const partial = !replaces && proxy && campus.id === "csw" && terrain && coverage > 0 &&
+          landsdPartialAboveFallback(coverage, Math.max(...models.map(model => landsdBuildingBounds(model).max.y)),
+                                    landsdBuildingBounds(proxy).max.y);
+        if (!proxy || (!replaces && !partial)) {
           models.forEach(model => { model.visible = false; });
           continue;
         }
@@ -805,7 +816,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         }
         s.realisticBuildings.set(id, parts);
         tintRealisticBuilding(proxy, parts, proxy.userData.highlighted);
-        proxy.visible = false;
+        proxy.visible = !replaces;
       }
       s.groups.building.add(scene, ...plinths);
       scene.updateMatrixWorld(true);

@@ -1,0 +1,188 @@
+"""Supplement CSW with iB1000 buildings and measured roof heights.
+
+Requires NumPy, pyproj and Shapely. Run after prepare_csw_point_cloud.py.
+Source: Lands Department iB1000 Building layer, via CSDI (see DATA-LICENSE.md).
+"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import math
+from pathlib import Path
+import subprocess
+
+import numpy as np
+from pyproj import Transformer
+from shapely import make_valid, contains_xy, union_all
+from shapely.geometry import Polygon, box, shape
+from shapely.ops import transform
+from shapely.strtree import STRtree
+
+from prepare_terrain import DATA, METRES_PER_DEGREE
+
+PROFILE = "csdi_landsd_rcd_1637223748322_25497"
+URL = "https://pgrst.open-data.hk/building"
+FIELDS = "buildingid,typeofbuildingblock,baselevel,rooflevel,buildingstatus,certainty,shape"
+
+
+def download(cache, query):
+    def page(offset):
+        path = cache / f"csw-ib1000-{offset}.json" if cache else None
+        if path and path.exists():
+            return json.loads(path.read_bytes())
+        payload = subprocess.check_output(["curl", "--fail", "--silent", "--show-error", "--max-time", "40",
+                                           "--get", "-H", f"Accept-Profile: {PROFILE}", URL,
+                                           "--data-urlencode", f"select={FIELDS}", "--data-urlencode", f"shape={query}",
+                                           "--data-urlencode", "order=objectid", "--data-urlencode", "limit=100",
+                                           "--data-urlencode", f"offset={offset}"])
+        records = json.loads(payload)
+        if path:
+            path.write_bytes(payload)
+        return records
+
+    with ThreadPoolExecutor(6) as pool:
+        for start in range(0, 10000, 600):
+            for records in pool.map(page, range(start, start + 600, 100)):
+                yield from records
+                if len(records) < 100:
+                    return
+    raise ValueError("The iB1000 crop exceeded the pagination limit")
+
+
+def polygons(geometry):
+    if geometry.geom_type == "Polygon":
+        yield geometry
+    elif hasattr(geometry, "geoms"):
+        for part in geometry.geoms:
+            yield from polygons(part)
+
+
+def sample_dsm(poly, dsm, dtm, w, d):
+    rows, cols = dsm.shape
+    x0, z0, x1, z1 = poly.bounds
+    c0, c1 = max(0, math.floor((x0 / w + .5) * cols)), min(cols, math.ceil((x1 / w + .5) * cols))
+    r0, r1 = max(0, math.floor((z0 / d + .5) * rows)), min(rows, math.ceil((z1 / d + .5) * rows))
+    xs = (np.arange(c0, c1) + .5) / cols
+    zs = (np.arange(r0, r1) + .5) / rows
+    heights = dsm[r0:r1, c0:c1]
+    inside = (heights != -32768) & contains_xy(poly, (xs[None, :] - .5) * w, (zs[:, None] - .5) * d)
+    if inside.sum() < 4:
+        return None
+    gx, gz = xs * (dtm.shape[1] - 1), zs * (dtm.shape[0] - 1)
+    i, j = gx.astype(int), gz.astype(int)
+    u, v = gx - i, (gz - j)[:, None]
+    nw, ne = dtm[np.ix_(j, i)], dtm[np.ix_(j, i + 1)]
+    sw, se = dtm[np.ix_(j + 1, i)], dtm[np.ix_(j + 1, i + 1)]
+    ground = np.where(u + v <= 1, nw + u * (ne - nw) + v * (sw - nw),
+                      se + (1 - u) * (sw - se) + (1 - v) * (ne - se))
+    value = float(np.quantile((heights - ground)[inside], .65)) / 10
+    return round(value, 1) if 1.5 <= value <= 200 else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cache", type=Path)
+    args = parser.parse_args()
+    campus = json.loads((DATA / "csw.json").read_text())
+    w, d = campus["width"], campus["depth"]
+    lat, lon = campus["center"]
+    scale = METRES_PER_DEGREE * math.cos(math.radians(lat))
+    project = Transformer.from_crs(2326, 4326, always_xy=True)
+    envelope = Transformer.from_crs(4326, 2326, always_xy=True).transform_bounds(
+        lon - w / (2 * scale), lat - d / (2 * METRES_PER_DEGREE),
+        lon + w / (2 * scale), lat + d / (2 * METRES_PER_DEGREE))
+    left, bottom, right, top = envelope
+    # A stable outward-rounded cache index covers all four corners of the campus.
+    left, bottom = 500 * math.floor(left / 500), 1000 * math.floor(bottom / 1000)
+    right, top = 100 * math.ceil(right / 100), 1000 * math.ceil(top / 1000)
+    query = f"ov.SRID=2326;POLYGON(({left} {bottom},{right} {bottom},{right} {top},{left} {top},{left} {bottom}))"
+    cache = args.cache / f"{left}-{bottom}-{right}-{top}" if args.cache else None
+    if cache:
+        cache.mkdir(parents=True, exist_ok=True)
+
+    def local(x, y, *_):
+        lng, phi = project.transform(x, y)
+        return (np.asarray(lng) - lon) * scale, (lat - np.asarray(phi)) * METRES_PER_DEGREE
+
+    extent = box(-w / 2, -d / 2, w / 2, d / 2)
+    osm = [f for f in campus["features"] if f["kind"] == "building"]
+    footprints = [make_valid(Polygon(f["points"])) for f in osm]
+    osm_tree = STRtree(footprints)
+    official = []
+    for record in download(cache, query):
+        if record["buildingstatus"] != "E" or record["shape"] is None:
+            continue
+        geometry = make_valid(transform(local, shape(record["shape"]))).intersection(extent)
+        for index, poly in enumerate(sorted(polygons(geometry), key=lambda p: p.bounds)):
+            if poly.area >= 2:
+                official.append((record, index, poly))
+
+    raw = (DATA / "csw-point-cloud.bin").read_bytes()
+    assert raw[:4] == b"CSP1"
+    dsm = np.frombuffer(raw, dtype="<i2", offset=8)[::2].reshape(math.ceil(d), math.ceil(w))
+    dtm = np.fromfile(DATA / "csw-terrain.bin", dtype="<i2").reshape(math.ceil(d / 5) + 1, math.ceil(w / 5) + 1)
+
+    def surveyed(record):
+        base, roof = record["baselevel"], record["rooflevel"]
+        return base is not None and roof is not None and 1.5 <= roof - base <= 200
+
+    covered, extras = {}, []
+    for record, index, poly in official:
+        overlaps = [(i, poly.intersection(footprints[i])) for i in osm_tree.query(poly, predicate="intersects")]
+        overlaps = [(i, overlap) for i, overlap in overlaps if overlap.area > 0]
+        for i, overlap in overlaps:
+            score = overlap.area / (poly.area + footprints[i].area - overlap.area)
+            if score >= .52 and surveyed(record) and score > covered.get(i, (0, None))[0]:
+                covered[i] = score, record
+        # Do not duplicate an existing building. Keep sizable uncovered portions of
+        # podiums and wings rather than either dropping them or overlaying OSM walls.
+        remainder = poly.difference(union_all([overlap for _, overlap in overlaps])) if overlaps else poly
+        if overlaps and remainder.area < max(8, .22 * poly.area):
+            continue
+        for part, footprint in enumerate(sorted(polygons(remainder), key=lambda p: p.bounds)):
+            if footprint.area < (8 if overlaps else 2):
+                continue
+            extras.append((record, index, part, footprint))
+
+    def measured(record):
+        return dict(height=round(record["rooflevel"] - record["baselevel"], 1), heightEstimated=False,
+                    heightSource="landsd", roofElevation=round(record["rooflevel"], 1))
+
+    heights = {}
+    for i, (f, poly) in enumerate(zip(osm, footprints)):
+        if i in covered:
+            height = measured(covered[i][1])
+            if (not f["heightEstimated"] or f["levels"]) and abs(f["height"] - height["height"]) > 12:
+                dsm_height = sample_dsm(poly, dsm, dtm, w, d)
+                if dsm_height is not None and abs(f["height"] - dsm_height) + 8 < abs(height["height"] - dsm_height):
+                    continue
+            heights[f["id"]] = height
+        elif f["heightEstimated"] and not f["levels"] and (height := sample_dsm(poly, dsm, dtm, w, d)) is not None:
+            heights[f["id"]] = dict(height=height, heightEstimated=True, heightSource="dsm")
+
+    def ring(line):
+        return [[round(x, 2), round(z, 2)] for x, z in line.coords]
+
+    buildings = []
+    for record, index, part, poly in extras:
+        loc = poly.representative_point()
+        height = sample_dsm(poly, dsm, dtm, w, d) if not surveyed(record) else None
+        elevation = measured(record) if surveyed(record) else dict(
+            height=height if height is not None else 3, heightEstimated=True, heightSource="dsm" if height is not None else "default")
+        feature = dict(id=f"landsd/{record['buildingid']}/{index}/{part}", kind="building", name="", points=ring(poly.exterior),
+                       category="podium" if record["typeofbuildingblock"] == "P" else "building",
+                       area=round(poly.area), lat=round(lat - loc.y / METRES_PER_DEGREE, 6),
+                       lon=round(lon + loc.x / scale, 6), **elevation)
+        if poly.interiors:
+            feature["holes"] = [ring(line) for line in poly.interiors]
+        buildings.append(feature)
+
+    output = DATA / "csw-buildings.json"
+    output.write_text(json.dumps(dict(heights=heights, buildings=buildings), separators=(",", ":"), sort_keys=True) + "\n")
+    surveyed_count = sum(height["heightSource"] == "landsd" for height in heights.values())
+    print(f"{len(official)} official footprints; {surveyed_count} surveyed OSM heights, {len(heights) - surveyed_count} DSM OSM heights; "
+          f"{len(buildings)} previously uncovered footprint parts ({output.stat().st_size:,} bytes)")
+
+
+if __name__ == "__main__":
+    main()

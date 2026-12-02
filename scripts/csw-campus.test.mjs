@@ -1,8 +1,43 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
+import { ExtrudeGeometry } from "three";
+import { buildingShape } from "../lib/campus-building-appearance.ts";
+import { cswStations, cswExits } from "../lib/campus-places.ts";
+import { enrichCswBuildings } from "../lib/csw-buildings.ts";
+import { campusGeoJson } from "../lib/tactile-area.ts";
 
 const csw = JSON.parse(readFileSync(new URL("../public/data/csw.json", import.meta.url)));
+
+test("CSW iB1000 and LiDAR supplement gives every building a usable extrusion", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const buildings = enrichCswBuildings(csw, supplement).features.filter(feature => feature.kind === "building");
+  assert.equal(new Set(buildings.map(feature => feature.id)).size, buildings.length);
+  assert.ok(supplement.buildings.length > 600);
+  assert.ok(Object.keys(supplement.heights).length > 900);
+  for (const feature of buildings) {
+    assert.ok(Number.isFinite(feature.height) && feature.height >= 1.5 && feature.height <= 200, feature.id);
+    const solid = new ExtrudeGeometry(buildingShape(feature.points, feature.holes), { depth: feature.height, bevelEnabled: false });
+    assert.ok(solid.groups.find(group => group.materialIndex === 0)?.count > 0, `${feature.id} has roof triangles`);
+    solid.dispose();
+  }
+  for (const station of cswStations) {
+    const places = [station, ...cswExits.filter(exit => exit.name.startsWith(station.name))];
+    const nearStation = feature => places.some(place => Math.hypot((feature.lon - place.lon) * 103000, (feature.lat - place.lat) * 111320) <= 180);
+    const added = supplement.buildings.filter(nearStation);
+    assert.ok(added.length >= 15, station.name);
+    assert.ok(added.some(feature => feature.category === "podium" && feature.heightSource === "landsd"), station.name);
+  }
+  for (const feature of supplement.buildings) {
+    assert.match(feature.id, /^landsd\/\d+\/\d+\/\d+$/);
+    assert.ok(feature.points.every(([x, z]) => Math.abs(x) <= csw.width / 2 + .01 && Math.abs(z) <= csw.depth / 2 + .01), feature.id);
+  }
+  const courtyard = supplement.buildings.find(feature => feature.holes?.length);
+  assert.ok(courtyard, "at least one mapped courtyard");
+  const exported = campusGeoJson(enrichCswBuildings(csw, supplement));
+  assert.match(exported.attribution, /Lands Department iB1000/);
+  assert.equal(exported.features.find(feature => feature.id === courtyard.id).geometry.coordinates.length, 1 + courtyard.holes.length);
+});
 
 test("Cheung Sha Wan snapshot follows the shared campus schema", () => {
   assert.equal(csw.id, "csw");

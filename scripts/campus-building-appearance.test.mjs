@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Plane, PlaneGeometry, Raycaster, Shape, Texture, Vector2, Vector3 } from "three";
+import { Box3, BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Plane, PlaneGeometry, Raycaster, Shape, Texture, Vector2, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { buildingRoofElevation, buildingShape, createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdPartialAboveFallback, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "../lib/campus-building-appearance.ts";
 import { pickCampusSurface } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
+import { enrichCswBuildings } from "../lib/csw-buildings.ts";
 
 test("LandsD models in the combined frame translate to a campus's own origin", () => {
   const [west, south, east, north] = combinedBounds;
@@ -37,16 +38,39 @@ test("aerial roof caps use the same north-up UV coordinates as the campus ground
   assert.deepEqual(Array.from(uv.array.slice(walls.start * 2)), before);
 });
 
+test("CSW partial tower models preserve podium coverage and buried meshes cannot replace a fallback", () => {
+  const bounds = new Box3(new Vector3(-5, 0, -5), new Vector3(5, 8, 5));
+  assert.equal(landsdModelAboveTerrain(bounds, () => 9), false);
+  assert.equal(landsdModelAboveTerrain(bounds, x => x >= 0 ? 9 : 5), true);
+  assert.equal(landsdPartialAboveFallback(.26, 62, 39), true);
+  assert.equal(landsdPartialAboveFallback(.26, 34, 39), false);
+  assert.equal(landsdPartialAboveFallback(.01, 62, 39), false);
+  assert.equal(buildingRoofElevation(10, 4, 13, 14), 14, "surveyed podium roofs do not rise with the highest adjacent ground");
+  assert.equal(buildingRoofElevation(10, 4, 13, 3), 23, "a subterranean source elevation cannot hide a fallback");
+  const shell = [[-10, -10], [10, -10], [10, 10], [-10, 10]];
+  const courtyard = [[-6, -6], [6, -6], [6, 6], [-6, 6]];
+  const geometry = new ExtrudeGeometry(buildingShape(shell, [courtyard]), { depth: 8, bevelEnabled: false }).rotateX(-Math.PI / 2);
+  const model = new Mesh(geometry);
+  assert.ok(landsdBuildingCoverage(shell, [model]) < minimumBuildingCoverage, "the courtyard is open");
+  assert.ok(landsdBuildingCoverage(shell, [model], [courtyard]) > .97, "the courtyard is not an uncovered building section");
+  geometry.dispose();
+});
+
 test("each campus loads every LandsD tile that holds one of its buildings", () => {
   const tileFeatureIds = tile => {
     const bytes = readFileSync(new URL(`../public/data/landsd-buildings-${tile}.glb`, import.meta.url));
     const gltf = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
     return new Set(gltf.nodes.map(node => node.extras?.featureId).filter(Boolean));
   };
-  const tiles = Object.fromEntries(["hkstp", "cuhk-north", "cuhk-south", "csw-a", "csw-b", "csw-c", "csw-d"].map(tile => [tile, tileFeatureIds(tile)]));
+  const tiles = Object.fromEntries(["hkstp", "cuhk-north", "cuhk-south", "csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f"].map(tile => [tile, tileFeatureIds(tile)]));
   for (const id of ["hkstp", "cuhk", "csw"]) {
-    const campus = JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url)));
+    const original = JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url)));
+    const campus = id === "csw" ? enrichCswBuildings(original, JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)))) : original;
     const loaded = landsdBuildingFiles(id).map(path => path.match(/landsd-buildings-(.+)\.glb$/)[1]);
+    if (id === "csw") {
+      const known = new Set(campus.features.filter(feature => feature.kind === "building").map(feature => feature.id));
+      for (const tile of loaded) for (const feature of tiles[tile]) assert.ok(known.has(feature), `${tile}: ${feature}`);
+    }
     for (const feature of campus.features) {
       if (feature.kind !== "building") continue;
       for (const [tile, ids] of Object.entries(tiles)) {
@@ -62,7 +86,7 @@ test("each campus loads bundled, photo-textured building geometry within the sta
   const csw = landsdBuildingFiles("csw");
   assert.ok(hkstp.length < cuhk.length);
   assert.deepEqual(landsdBuildingFiles("combined"), cuhk);
-  assert.deepEqual(csw, ["/data/landsd-buildings-csw-a.glb", "/data/landsd-buildings-csw-b.glb", "/data/landsd-buildings-csw-c.glb", "/data/landsd-buildings-csw-d.glb"]);
+  assert.deepEqual(csw, ["/data/landsd-buildings-csw-a.glb", "/data/landsd-buildings-csw-b.glb", "/data/landsd-buildings-csw-c.glb", "/data/landsd-buildings-csw-d.glb", "/data/landsd-buildings-csw-e.glb", "/data/landsd-buildings-csw-f.glb"]);
   for (const path of [...cuhk, ...csw]) {
     const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
     assert.equal(bytes.toString("ascii", 0, 4), "glTF");
@@ -71,7 +95,7 @@ test("each campus loads bundled, photo-textured building geometry within the sta
     assert.ok(model.extensionsRequired.includes("EXT_meshopt_compression"));
     assert.ok(model.materials.some(material => material.pbrMetallicRoughness?.baseColorTexture));
     for (const index of model.scenes[0].nodes) {
-      assert.match(model.nodes[index].extras.featureId, /^(?:way|relation)\//);
+      assert.match(model.nodes[index].extras.featureId, /^(?:way|relation|landsd)\//);
     }
   }
 });

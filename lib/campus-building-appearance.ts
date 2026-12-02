@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Vector3, type MeshStandardMaterial, type Object3D } from "three";
+import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Path, Shape, Vector2, Vector3, type MeshStandardMaterial, type Object3D } from "three";
 import type { Feature, Point } from "./types";
 
 const coverageResolution = 48;
@@ -9,7 +9,7 @@ const landsdTiling: Record<string, readonly string[]> = {
   hkstp: ["hkstp"],
   cuhk: ["hkstp", "cuhk-north", "cuhk-south"],
   combined: ["hkstp", "cuhk-north", "cuhk-south"],
-  csw: ["csw-a", "csw-b", "csw-c", "csw-d"],
+  csw: ["csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f"],
 };
 
 export function landsdBuildingFiles(campusId: string) {
@@ -19,6 +19,31 @@ export function landsdBuildingFiles(campusId: string) {
 export function landsdBuildingBounds(model: Object3D) {
   model.updateWorldMatrix(true, false);
   return new Box3().setFromObject(model);
+}
+
+export function buildingShape(points: readonly Point[], holes: readonly Point[][] = []) {
+  const ring = (path: readonly Point[]) => path.map(([x, z]) => new Vector2(x, -z));
+  const shape = new Shape(ring(points));
+  shape.holes = holes.map(hole => new Path(ring(hole)));
+  return shape;
+}
+
+export function buildingRoofElevation(height: number, low: number, high: number, surveyedRoof?: number) {
+  return surveyedRoof !== undefined && surveyedRoof > low + .5 ? surveyedRoof : high + height;
+}
+
+export function landsdModelAboveTerrain(bounds: Box3, heightAt: (x: number, z: number) => number) {
+  const { min, max } = bounds;
+  for (const x of [min.x, (min.x + max.x) / 2, max.x]) {
+    for (const z of [min.z, (min.z + max.z) / 2, max.z]) {
+      if (max.y > heightAt(x, z) + .15) return true;
+    }
+  }
+  return false;
+}
+
+export function landsdPartialAboveFallback(coverage: number, modelRoof: number, fallbackRoof: number) {
+  return coverage >= .2 && modelRoof > fallbackRoof + 4;
 }
 
 export function flattenLandsdBuilding(models: readonly Object3D[]) {
@@ -71,7 +96,7 @@ export function pickableBuildingParts(parts: Mesh[], placingRouteEndpoint: boole
   return placingRouteEndpoint ? parts.filter(part => !part.userData.landsdPlinth) : parts;
 }
 
-export function landsdBuildingCoverage(footprint: readonly Point[], models: readonly Object3D[]) {
+export function landsdBuildingCoverage(footprint: readonly Point[], models: readonly Object3D[], holes: readonly Point[][] = []) {
   if (footprint.length < 3) return 0;
   const size = coverageResolution;
   const xs = footprint.map(([x]) => x), zs = footprint.map(([, z]) => z);
@@ -85,9 +110,11 @@ export function landsdBuildingCoverage(footprint: readonly Point[], models: read
   for (let row = 0; row < size; row++) {
     const z = minZ + (row + .5) / scaleZ;
     const crossings: number[] = [];
-    for (let i = 0, j = footprint.length - 1; i < footprint.length; j = i++) {
-      const [ax, az] = footprint[j], [bx, bz] = footprint[i];
-      if ((az > z) !== (bz > z)) crossings.push((ax + (bx - ax) * (z - az) / (bz - az) - minX) * scaleX);
+    for (const ring of [footprint, ...holes]) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, az] = ring[j], [bx, bz] = ring[i];
+        if ((az > z) !== (bz > z)) crossings.push((ax + (bx - ax) * (z - az) / (bz - az) - minX) * scaleX);
+      }
     }
     crossings.sort((a, b) => a - b);
     for (let i = 1; i < crossings.length; i += 2) {

@@ -283,7 +283,7 @@ export async function buildCampusSTL(campus: Campus, bounds: PrintBounds, option
 
     let clipped;
     try {
-      clipped = polygonClipping.intersection([feature.points], clipRect);
+      clipped = polygonClipping.intersection([feature.points, ...feature.holes ?? []], clipRect);
     } catch {
       continue;
     }
