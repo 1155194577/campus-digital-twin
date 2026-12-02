@@ -10,7 +10,7 @@ const landsdTiling: Record<string, readonly string[]> = {
   hkstp: ["hkstp"],
   cuhk: ["hkstp", "cuhk-north", "cuhk-south"],
   combined: ["hkstp", "cuhk-north", "cuhk-south"],
-  csw: ["csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f"],
+  csw: ["csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f", "csw-g"],
 };
 
 export function landsdBuildingFiles(campusId: string) {
@@ -109,6 +109,10 @@ export function createLandsdPlinth(model: Object3D, groundY: number, material: M
   if (!positions.length) return null;
   const geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
+  geometry.setAttribute("uv", new Float32BufferAttribute(new Float32Array(positions.length / 3 * 2), 2));
+  geometry.addGroup(0, positions.length / 3, 1);
+  projectFacadeUVs(geometry);
+  geometry.clearGroups();
   const plinth = new Mesh(geometry, material);
   plinth.userData = { feature, landsdPlinth: true };
   return plinth;
@@ -221,14 +225,56 @@ export function projectRoofUVs(geometry: BufferGeometry, width: number, depth: n
   }
 }
 
-export function projectFacadeUVs(geometry: BufferGeometry) {
+export type CswFacadeStyle = "residential" | "commercial" | "industrial" | "solid";
+
+export function cswFacadeStyle(feature: Pick<Feature, "category" | "height">): CswFacadeStyle {
+  if (feature.height <= 3 || ["roof", "shelter", "steps", "parking", "plaza"].includes(feature.category)) return "solid";
+  if (["apartments", "residential", "house", "dormitory"].includes(feature.category)) return "residential";
+  if (["industrial", "warehouse", "service"].includes(feature.category)) return "industrial";
+  return "commercial";
+}
+
+export function cswFacadeDimensions(feature: Pick<Feature, "height" | "levels">, style: CswFacadeStyle) {
+  const floor = feature.height / Number(feature.levels);
+  return { bay: style === "industrial" ? 5 : style === "residential" ? 3 : 3.8, floor: floor >= 2.5 && floor <= 5.5 ? floor : 3.5 };
+}
+
+export function sampleFacadeRoof(points: readonly Point[], width: number, depth: number, image: ImageData) {
+  const ring = points.length > 1 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1]
+    ? points.slice(0, -1) : points;
+  if (ring.length < 3) return undefined;
+  let signedArea = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x, z] = ring[i], [nx, nz] = ring[(i + 1) % ring.length];
+    signedArea += x * nz - z * nx;
+  }
+  const channels: [number[], number[], number[]] = [[], [], []];
+  for (let i = 0; i < ring.length; i++) {
+    const [x, z] = ring[i], [nx, nz] = ring[(i + 1) % ring.length];
+    const dx = nx - x, dz = nz - z, length = Math.hypot(dx, dz);
+    if (length < .1) continue;
+    const inset = Math.sign(signedArea) * Math.min(1.6, length / 5) / length;
+    for (const fraction of [.25, .5, .75]) {
+      const col = Math.floor((.5 + (x + fraction * dx - dz * inset) / width) * image.width);
+      const row = Math.floor((.5 + (z + fraction * dz + dx * inset) / depth) * image.height);
+      if (col < 0 || col >= image.width || row < 0 || row >= image.height) continue;
+      const start = 4 * (row * image.width + col);
+      if (!image.data[start + 3]) continue;
+      channels.forEach((samples, channel) => samples.push(image.data[start + channel]));
+    }
+  }
+  if (!channels[0].length) return undefined;
+  return channels.map(samples => samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)] / 255);
+}
+
+export function projectFacadeUVs(geometry: BufferGeometry, bay = 3.5, floor = 3.5) {
   const positions = geometry.getAttribute("position"), normals = geometry.getAttribute("normal");
   const uv = geometry.getAttribute("uv");
   for (const group of geometry.groups) {
     if (group.materialIndex !== 1) continue;
     for (let i = group.start; i < group.start + group.count; i++) {
       const alongWall = normals.getX(i) * positions.getZ(i) - normals.getZ(i) * positions.getX(i);
-      uv.setXY(i, alongWall / 3.5, positions.getY(i) / 3.5);
+      uv.setXY(i, alongWall / bay, positions.getY(i) / floor);
     }
   }
 }
@@ -240,6 +286,31 @@ export function createRealFacadeTexture() {
     const shade = y < 3 ? 224 : (y >= 9 && y < 24 && x >= 5 && x < 27) ? 177 : 208;
     data.set([shade, shade, shade, 255], (y * size + x) * 4);
   }
+  return tiledFacade(data, size);
+}
+
+export function createCswFacadeTexture(style: CswFacadeStyle) {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  const margins = { residential: 15, commercial: 7, industrial: 9, solid: size };
+  const margin = margins[style];
+  const top = style === "industrial" ? 47 : 53;
+  const bottom = style === "industrial" ? 31 : 23;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const grain = ((x * 197 ^ y * 113 ^ x * y * 29) & 7) - 3;
+    const glazed = x >= margin && x < size - margin && y >= bottom && y < top;
+    const frame = x < margin + 2 || x >= size - margin - 2 || y < bottom + 2 || y >= top - 2
+      || (style !== "industrial" && Math.abs(x - size / 2) <= 1);
+    let shade = (y < 3 ? 208 : y === 3 ? 170 : y >= bottom - 3 && y < bottom && x >= margin - 2 && x <= size - margin + 2
+      ? 230 : 218) + grain;
+    const glass = glazed && !frame;
+    if (glazed) shade = frame ? 170 + grain : 116 + 30 * (y - bottom) / (top - bottom) + grain;
+    data.set([shade, shade + (glass ? 12 : 0), shade + (glass ? 20 : 0), 255], (y * size + x) * 4);
+  }
+  return tiledFacade(data, size);
+}
+
+function tiledFacade(data: Uint8Array, size: number) {
   const texture = new DataTexture(data, size, size);
   texture.colorSpace = SRGBColorSpace;
   texture.wrapS = texture.wrapT = RepeatWrapping;
