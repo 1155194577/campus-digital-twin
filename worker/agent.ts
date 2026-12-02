@@ -1,5 +1,18 @@
+import { createMcpHandler } from "../lib/mcp-server.ts";
+
 interface Assets {
   fetch(request: Request): Promise<Response>;
+}
+
+const mcpHandlers = new WeakMap<Assets, (request: Request) => Promise<Response>>();
+
+function getMcpHandler(assets: Assets, origin: string) {
+  let handler = mcpHandlers.get(assets);
+  if (!handler) {
+    handler = createMcpHandler(path => assets.fetch(new Request(new URL(path, origin))));
+    mcpHandlers.set(assets, handler);
+  }
+  return handler;
 }
 
 interface Env {
@@ -115,6 +128,9 @@ async function handleVoiceAsr(request: Request, env: Env): Promise<Response> {
 async function handleAgentRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/api/voice/asr") return handleVoiceAsr(request, env);
+  if (url.pathname === "/api/mcp" || url.pathname === "/mcp") {
+    return getMcpHandler(env.ASSETS, url.origin)(request);
+  }
   if (url.pathname !== "/api/agent") return env.ASSETS.fetch(request);
   if (request.method !== "POST") {
     const response = errorResponse("Use POST to talk to the agent.", 405);
