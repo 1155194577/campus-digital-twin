@@ -23,12 +23,23 @@ test("the canto.hk machine-code example round-trips through Braille ASCII", () =
   assert.equal(brailleToAscii("⠓⠻⠄"), "H]'");
 });
 
+test("Braille ASCII matches all 64 cells in liblouis en-us-brf.dis", () => {
+  const fixtures = [
+    " A1B'K2L", "@CIF/MSP", '\"E3H9O6R', "^DJG>NTQ",
+    ",*5<-U8V", ".%[$+X!&", ";:4\\0Z7(", "_?W]#Y)=",
+  ];
+  const cells = Array.from({ length: 64 }, (_, dots) => String.fromCodePoint(0x2800 + dots)).join("");
+  assert.equal(brailleToAscii(cells), fixtures.join(""));
+  assert.equal(brailleToAscii("⠓⠻⠄\n⠽⠀"), "H]'\nY ");
+});
+
 test("checked syllables rewrite tones 1, 3, 6 to 7, 8, 9", () => {
   assert.equal(jyutpingToBraille("hok1"), "⠓⠻");
-  assert.equal(jyutpingToBraille("hok3"), "⠓⠻⠈");
+  assert.equal(jyutpingToBraille("hok3"), "⠓⠻⠐");
   assert.equal(jyutpingToBraille("hok6"), "⠓⠻⠄");
-  assert.equal(jyutpingToBraille("hok8"), "⠓⠻⠈");
+  assert.equal(jyutpingToBraille("hok8"), "⠓⠻⠐");
   assert.equal(jyutpingToBraille("hok9"), "⠓⠻⠄");
+  assert.equal(jyutpingToBraille("baat3"), "⠏⠞⠐");
   assert.equal(jyutpingToBraille("hou3"), "⠓⠧⠈");
   assert.equal(jyutpingToBraille("hou6"), "⠓⠧⠂");
 });
@@ -47,11 +58,14 @@ test("j- and w- are dropped only before the documented rimes", () => {
   assert.equal(jyutpingToBraille("waa2"), "⠺⠃⠁");
 });
 
-test("sibilant initials use the abolished-sz rime cell before i", () => {
-  assert.equal(jyutpingToBraille("si1"), "⠎⠙");
-  assert.equal(jyutpingToBraille("zi6"), "⠉⠙⠂");
-  assert.equal(jyutpingToBraille("ci3"), "⠭⠙⠈");
+test("i uses the current rime cell after sibilants, and iu differs from on", () => {
+  assert.equal(jyutpingToBraille("si1"), "⠎⠊");
+  assert.equal(jyutpingToBraille("zi6"), "⠉⠊⠂");
+  assert.equal(jyutpingToBraille("ci3"), "⠭⠊⠈");
   assert.equal(jyutpingToBraille("ji5"), "⠊⠠");
+  assert.equal(jyutpingToBraille("siu1"), "⠎⠽");
+  assert.equal(jyutpingToBraille("jiu4"), "⠽⠄");
+  assert.equal(jyutpingToBraille("on1"), "⠝⠀");
 });
 
 test("syllabic nasals and the two-cell minimum", () => {
@@ -81,6 +95,12 @@ test("unknown characters are reported, not silently dropped from the audit", () 
   const result = translateToCantoneseBraille("你好", () => null);
   assert.equal(result.braille, "");
   assert.deepEqual(result.unknown, ["你", "好"]);
+});
+
+test("mixed punctuation and line endings are preserved in the export", () => {
+  const result = translateToCantoneseBraille("學 (OK!): can’t?\r\n學；\r學", char => char === "學" ? "hok6" : null);
+  assert.equal(result.braille, "⠓⠻⠄ ⠐⠣⠠⠕⠠⠅⠖⠐⠜⠒ ⠉⠁⠝⠄⠞⠦\n⠓⠻⠄⠢⠀\n⠓⠻⠄");
+  assert.equal(result.segments.filter(segment => segment.kind === "newline").length, 2);
 });
 
 test("the committed dictionary is complete and parseable", () => {

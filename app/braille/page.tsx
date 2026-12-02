@@ -59,7 +59,7 @@ export default function BraillePage() {
           <p>Type Chinese on the left, read Hong Kong Cantonese braille (粵語點字) on the right, then export it.</p>
         </div>
       </header>
-      <div className="pa-panel">
+      <div className="br-panel">
         <section className="br-toolbar" aria-label="Translator controls">
           <span className="br-status" role="status">
             {loadError ? <><TriangleAlert size={13} aria-hidden="true" /> {loadError}</> :
@@ -101,7 +101,7 @@ export default function BraillePage() {
             />
           </label>
           <div className="br-pane">
-            <span className="br-pane-label">點字 Braille{result ? ` · ${text.replace(/\s/g, "").length} chars · ${cellCount} cells` : ""}</span>
+            <span className="br-pane-label">點字 Braille{result ? ` · ${Array.from(text.replace(/\s/g, "")).length} chars · ${cellCount} cells` : ""}</span>
             <div className="br-output braille-text" lang="zh-Hant" aria-label="Cantonese braille output">
               {!result ? "…" : showJyutping ? result.segments.map((segment, index) => (
                 <span key={index} className={segment.jyutping ? "br-segment" : "br-segment br-latin"}>
@@ -117,8 +117,8 @@ export default function BraillePage() {
           </div>
         </div>
         <p className="sim-note">
-          Braille follows Hong Kong Cantonese Braille (粵語點字): every syllable is an initial, a rime and a tone
-          cell; tones 1 and 7 stay unmarked, tone 4 and 9 share one cell, and checked (-p/-t/-k) syllables only
+          Braille follows Hong Kong Cantonese Braille (粵語點字): each syllable combines an initial (if present),
+          a rime and a tone mark; tones 1 and 7 stay unmarked, tones 4 and 9 share one cell, and checked (-p/-t/-k) syllables only
           mark tones 8 and 9. j- is dropped before -i/-im/-in/-iu/-yu/-yun/-yut and w- before -u/-ui/-un/-ut, and a
           one-cell syllable is padded with a blank so every character keeps at least two cells. The .brf export is
           standard North American Braille ASCII for embossers and refreshable displays.
@@ -132,8 +132,8 @@ export default function BraillePage() {
           <ol>
             <li>The mapping was cross-checked against the four Jyutping→braille differences documented in <a href="https://canto.hk/2025/08/making-cantonese-braille-font/">The Making of Cantonese Font Braille Edition 粵語字體點字版製作誌 (canto.hk, 2025)</a>, including the 學 hok6 = <span className="braille-text">⠓⠻⠄</span> = machine code <code>h]&apos;</code> example.</li>
             <li><a href="https://en.wikipedia.org/wiki/Cantonese_Braille">Cantonese Braille — Wikipedia</a> and <a href="https://unesdoc.unesco.org/ark:/48224/pf0000222529">UNESCO, World Braille Usage, 3rd edition (2013)</a> for the overall syllable structure.</li>
-            <li><a href="https://github.com/liblouis/liblouis/blob/master/tables/zh-hk.ctb">liblouis zh-hk.ctb</a>, the table used by refreshable braille displays — this translator keeps its cell assignments but derives them from Jyutping instead of one-character-one-reading.</li>
-            <li>Character readings are a generated snapshot of <a href="https://www.npmjs.com/package/to-jyutping">to-jyutping</a> (BSD-2-Clause, Cantonese Computational Linguistics Infrastructure Development Workgroup), covering 30,198 characters including simplified forms and extension-plane characters; regenerate with <code>node scripts/build_cantonese_braille_dict.mjs</code>.</li>
+            <li><a href="https://github.com/liblouis/liblouis/blob/master/tables/zh-hk.ctb">liblouis zh-hk.ctb</a> provides a cross-check for Cantonese braille cells. This translator derives cells from Jyutping rather than copying the table&rsquo;s character-specific readings.</li>
+            <li>Character readings are a generated snapshot of <a href="https://www.npmjs.com/package/to-jyutping">to-jyutping</a> (<a href="/data/cantonese-jyutping-LICENSE.txt">BSD-2-Clause</a>, Cantonese Computational Linguistics Infrastructure Development Workgroup), covering 30,198 characters including simplified forms and extension-plane characters; regenerate with <code>node scripts/build_cantonese_braille_dict.mjs</code>.</li>
             <li>Punctuation cells follow the conventions used by the 亮點-style machine codes and the b2j 點字轉粵拼 tool; sentence-final marks and quotes are padded with blank cells so they cannot be read as initials or rimes.</li>
           </ol>
         </details>

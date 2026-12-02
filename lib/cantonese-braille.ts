@@ -14,22 +14,21 @@ const RIME_CELLS: Record<string, string> = {
   aa: "⠃", aai: "⠬", aau: "⠌", aam: "⠜", aan: "⠘", aang: "⠉", aap: "⠏", aat: "⠞", aak: "⠅",
   ai: "⠩", au: "⠡", am: "⠸", an: "⠫", ang: "⠛", ap: "⠢", at: "⠔", ak: "⠨",
   e: "⠑", ei: "⠓", eng: "⠶", ek: "⠺",
-  i: "⠊", iu: "⠝", im: "⠖", in: "⠲", ing: "⠴", ip: "⠯", it: "⠾", ik: "⠗",
+  i: "⠊", iu: "⠽", im: "⠖", in: "⠲", ing: "⠴", ip: "⠯", it: "⠾", ik: "⠗",
   o: "⠕", oi: "⠣", ou: "⠧", on: "⠝", ong: "⠰", ot: "⠋", ok: "⠻",
   u: "⠥", ui: "⠳", un: "⠮", ung: "⠦", ut: "⠵", uk: "⠟",
   oe: "⠱", eoi: "⠚", eon: "⠎", oeng: "⠒", eot: "⠭", oek: "⠪",
   yu: "⠹", yun: "⠆", yut: "⠷",
 };
 
-const SIBILANT_I = "⠙";
-
-const TONE_CELLS: Record<number, string> = { 1: "", 2: "⠁", 3: "⠈", 4: "⠄", 5: "⠠", 6: "⠂", 7: "", 8: "⠈", 9: "⠄" };
-const CHECKED_TONE_CELLS: Record<number, string> = { 1: "", 3: "⠈", 6: "⠄", 7: "", 8: "⠈", 9: "⠄" };
+const TONE_CELLS: Record<number, string> = { 1: "", 2: "⠁", 3: "⠈", 4: "⠄", 5: "⠠", 6: "⠂", 7: "", 8: "⠐", 9: "⠄" };
+const ENTERING_TONES: Record<number, number> = { 1: 7, 3: 8, 6: 9, 7: 7, 8: 8, 9: 9 };
 
 const J_DROPPED_FINALS = new Set(["i", "iu", "im", "in", "yu", "yun", "yut"]);
 const W_DROPPED_FINALS = new Set(["u", "ui", "un", "ut"]);
 
 const PUNCTUATION_CELLS: Record<string, string> = {
+  ";": "⠆", ":": "⠒", "!": "⠖", "?": "⠦", "(": "⠐⠣", ")": "⠐⠜",
   "，": "⠤", "、": "⠘", "。": "⠿⠀", "？": "⠦⠀", "！": "⠮⠀",
   "：": "⠒⠀", "；": "⠢⠀", "…": "⠄⠄⠄", "—": "⠤⠤", "－": "⠤", "–": "⠤",
   "「": "⠀⠦", "」": "⠴⠀", "『": "⠀⠠⠦", "』": "⠴⠄⠀",
@@ -68,17 +67,14 @@ export function parseJyutping(syllable: string): JyutpingSyllable | null {
 export function syllableCells(syllable: JyutpingSyllable): string {
   const { initial, final, tone } = syllable;
   const checked = /[ptk]$/.test(final);
-  const toneCell = checked ? CHECKED_TONE_CELLS[tone] ?? "" : TONE_CELLS[tone] ?? "";
+  const toneCell = TONE_CELLS[checked ? ENTERING_TONES[tone] : tone] ?? "";
   if (final === "") {
     return padSingle(INITIAL_CELLS[initial] + toneCell);
   }
   const dropJ = initial === "j" && J_DROPPED_FINALS.has(final);
   const dropW = initial === "w" && W_DROPPED_FINALS.has(final);
   const initialCell = initial && !dropJ && !dropW ? INITIAL_CELLS[initial] : "";
-  const rimeCell = (initial === "z" || initial === "c" || initial === "s") && final === "i"
-    ? SIBILANT_I
-    : RIME_CELLS[final];
-  return padSingle(initialCell + rimeCell + toneCell);
+  return padSingle(initialCell + RIME_CELLS[final] + toneCell);
 }
 
 const padSingle = (cells: string) => (Array.from(cells).length === 1 ? cells + BRAILLE_BLANK : cells);
@@ -125,7 +121,7 @@ export function translateToCantoneseBraille(text: string, lookup: JyutpingLookup
     latin = "";
   };
 
-  for (const char of Array.from(text)) {
+  for (const char of text.replace(/\r\n?/g, "\n")) {
     if (isCJK(char)) {
       flushLatin();
       const reading = lookup(char);
@@ -136,7 +132,7 @@ export function translateToCantoneseBraille(text: string, lookup: JyutpingLookup
       }
       segments.push({ kind: "syllable", cells, char, jyutping: reading! });
       braille += cells;
-    } else if (char === "\n" || char === "\r") {
+    } else if (char === "\n") {
       flushLatin();
       segments.push({ kind: "newline", cells: "\n", char });
       braille += "\n";
@@ -148,7 +144,7 @@ export function translateToCantoneseBraille(text: string, lookup: JyutpingLookup
       flushLatin();
       segments.push({ kind: "latin", cells: PUNCTUATION_CELLS[char], char });
       braille += PUNCTUATION_CELLS[char];
-    } else if (/[A-Za-z0-9',.\-]/.test(char)) {
+    } else if (/[A-Za-z0-9'’,.\-]/.test(char)) {
       latin += char;
     } else {
       flushLatin();
