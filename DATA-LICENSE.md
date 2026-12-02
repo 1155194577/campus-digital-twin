@@ -34,6 +34,8 @@ Supplementary building footprints and roof-to-base heights for Cheung Sha Wan, C
 
 After preparing the iB1000 footprint supplement, run `python -B scripts/prepare_landsd_buildings.py csw-stations` to make the two additional photo-mesh tiles for the Cheung Sha Wan, Lai Chi Kok and Mei Foo station areas.
 
+Run `python -B scripts/prepare_landsd_buildings.py csw-facades` with the existing CSW tiles present to build the façade supplement from the same public map sheets. It prioritizes previously unmatched footprints, then station-area candidates, and admits only source models with complete photo textures. For CSW footprints without usable photo meshes, Real mode uses procedural walls with windows and floors scaled to the building, tinted from the aerial imagery just inside the roof edge. Those walls are visual estimates, not photographs of the building sides.
+
 The New Asia and United College water towers (君子塔 and 淑女塔) are force-included regardless of the budget, at full 512 px texture size, so the two landmark towers always show their real photogrammetric shape. The Gate of Wisdom 仲門, the Shaw College "Woman's Leg" sign and the Sir Charles Kao statue have no individualised Lands Department mesh at sculpture scale, so they stay labelled footprint features (OpenStreetMap, ODbL) — the Sir Charles Kao statue anchor, on the podium of the Ho Sin-Hang Engineering Building, is approximate because no open dataset records the exact spot. The New Asia Concourse 圓形廣場 (OSM way/230182600) is paved ground, so it has no Lands Department mesh either; it is added from its OpenStreetMap square polygon as a low platform feature with category "plaza", and it is excluded from the New Asia tactile sheet's building list.
 
 ## CUHK directory supplements

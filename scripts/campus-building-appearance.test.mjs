@@ -5,6 +5,7 @@ import { Box3, BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { buildingRoofElevation, buildingShape, createLandsdPlinth, createRealFacadeTexture, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { createCswFacadeTexture, cswFacadeDimensions, cswFacadeStyle, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
 import { decodeCampusTerrain, pickCampusSurface, terrainFootprintRange, terrainHeight } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 import { enrichCswBuildings } from "../lib/csw-buildings.ts";
@@ -62,6 +63,31 @@ test("Mount Sterling's dark neutral atlas patches are lifted without flattening 
   assert.deepEqual([...pixels], [104, 104, 104, 255, 104, 104, 104, 128, 50, 70, 90, 255, 130, 132, 131, 255]);
 });
 
+test("CSW fallback façades use distinct window styles, mapped floors and an inset roof tint", () => {
+  const home = { category: "apartments", height: 24, levels: "8" };
+  assert.equal(cswFacadeStyle(home), "residential");
+  assert.equal(cswFacadeStyle({ category: "industrial", height: 20 }), "industrial");
+  assert.equal(cswFacadeStyle({ category: "shelter", height: 4 }), "solid");
+  assert.deepEqual(cswFacadeDimensions(home, cswFacadeStyle(home)), { bay: 3, floor: 3 });
+  const homeTexture = createCswFacadeTexture("residential");
+  const solidTexture = createCswFacadeTexture("solid");
+  const at = 4 * (40 * 64 + 25);
+  const homeGlass = homeTexture.image.data.slice(at, at + 4);
+  assert.ok(homeGlass[0] > 100 && homeGlass[2] > homeGlass[0]);
+  assert.ok(solidTexture.image.data[at] > 200);
+  assert.ok(homeTexture.generateMipmaps && solidTexture.generateMipmaps);
+  homeTexture.dispose();
+  solidTexture.dispose();
+
+  const width = 32, height = 32;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 8; y < 24; y++) for (let x = 8; x < 24; x++) data.set([204, 102, 51, 255], 4 * (y * width + x));
+  const outline = [[-8, -8], [8, -8], [8, 8], [-8, 8]];
+  const roof = { width, height, data };
+  assert.deepEqual(sampleFacadeRoof(outline, width, height, roof), [.8, .4, .2]);
+  assert.deepEqual(sampleFacadeRoof(outline.toReversed(), width, height, roof), [.8, .4, .2]);
+});
+
 test("CSW partial tower models preserve podium coverage and buried meshes cannot replace a fallback", () => {
   const bounds = new Box3(new Vector3(-5, 0, -5), new Vector3(5, 8, 5));
   assert.equal(landsdModelAboveTerrain(bounds, () => 9), false);
@@ -86,7 +112,7 @@ test("each campus loads every LandsD tile that holds one of its buildings", () =
     const gltf = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
     return new Set(gltf.nodes.map(node => node.extras?.featureId).filter(Boolean));
   };
-  const tiles = Object.fromEntries(["hkstp", "cuhk-north", "cuhk-south", "csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f"].map(tile => [tile, tileFeatureIds(tile)]));
+  const tiles = Object.fromEntries(["hkstp", "cuhk-north", "cuhk-south", "csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f", "csw-g"].map(tile => [tile, tileFeatureIds(tile)]));
   for (const id of ["hkstp", "cuhk", "csw"]) {
     const original = JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url)));
     const campus = id === "csw" ? enrichCswBuildings(original, JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)))) : original;
@@ -110,7 +136,7 @@ test("each campus loads bundled, photo-textured building geometry within the sta
   const csw = landsdBuildingFiles("csw");
   assert.ok(hkstp.length < cuhk.length);
   assert.deepEqual(landsdBuildingFiles("combined"), cuhk);
-  assert.deepEqual(csw, ["/data/landsd-buildings-csw-a.glb", "/data/landsd-buildings-csw-b.glb", "/data/landsd-buildings-csw-c.glb", "/data/landsd-buildings-csw-d.glb", "/data/landsd-buildings-csw-e.glb", "/data/landsd-buildings-csw-f.glb"]);
+  assert.deepEqual(csw, ["/data/landsd-buildings-csw-a.glb", "/data/landsd-buildings-csw-b.glb", "/data/landsd-buildings-csw-c.glb", "/data/landsd-buildings-csw-d.glb", "/data/landsd-buildings-csw-e.glb", "/data/landsd-buildings-csw-f.glb", "/data/landsd-buildings-csw-g.glb"]);
   for (const path of [...cuhk, ...csw]) {
     const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
     assert.equal(bytes.toString("ascii", 0, 4), "glTF");
@@ -118,6 +144,14 @@ test("each campus loads bundled, photo-textured building geometry within the sta
     const model = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
     assert.ok(model.extensionsRequired.includes("EXT_meshopt_compression"));
     assert.ok(model.materials.some(material => material.pbrMetallicRoughness?.baseColorTexture));
+    if (path.endsWith("csw-g.glb")) {
+      assert.ok(bytes.length <= 10_000_000);
+      for (const mesh of model.meshes) for (const primitive of mesh.primitives) {
+        const colorTexture = model.materials[primitive.material].pbrMetallicRoughness?.baseColorTexture;
+        assert.ok(colorTexture && Number.isInteger(primitive.attributes.TEXCOORD_0));
+        assert.ok(Number.isInteger(model.images[model.textures[colorTexture.index].source].bufferView));
+      }
+    }
     for (const index of model.scenes[0].nodes) {
       assert.match(model.nodes[index].extras.featureId, /^(?:way|relation|landsd)\//);
     }
@@ -166,6 +200,7 @@ test("a LandsD plinth selects its building normally and lets route endpoint clic
   const facade = new MeshStandardMaterial();
   const plinth = createLandsdPlinth(section, 0, facade, feature);
   assert.equal(plinth.material, facade);
+  assert.ok(plinth.geometry.getAttribute("uv").array.some(value => value !== 0));
   const bounds = landsdBuildingBounds(plinth);
   assert.deepEqual(bounds.min.toArray(), [50, 0, 70]);
   assert.deepEqual(bounds.max.toArray(), [61.25, 8, 79]);
