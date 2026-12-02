@@ -25,6 +25,7 @@ import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
+import { decodeCswPointCloud } from "@/lib/csw-point-cloud";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
 type BuildingMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[]>;
@@ -291,7 +292,7 @@ const deviceIcons: Record<AccessibilityKind, typeof MoveVertical> = {
   lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, ramp: TrendingUp, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
 };
 
-export default function CampusScene({ campus, terrain, groundImage, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
+export default function CampusScene({ campus, terrain, groundImage, showPointCloud, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
   campus: Campus; layers: Layers; selected: CampusPlace | null; showTransit: boolean; onSelect: (f: CampusPlace | null) => void;
   devices?: AccessibilityDevice[]; selectedDevice?: AccessibilityDevice | null; onSelectDevice?: (device: AccessibilityDevice | null) => void;
   stops?: BusStop[]; selectedStop?: BusStop | null; onSelectStop?: (stop: BusStop) => void;
@@ -299,6 +300,7 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
   cameras?: TrafficCamera[]; selectedCamera?: TrafficCamera | null; onSelectCamera?: (camera: TrafficCamera) => void;
   terrain?: CampusTerrain;
   groundImage?: HTMLImageElement;
+  showPointCloud: boolean;
   scheduledBuildings?: ReadonlySet<string>;
   colorRegions: boolean; highlightedRegion: CuhkRegion | null;
   onMapPoint?: (point: Point) => void; routeStart?: Point; routeDestination?: Point; routePath?: Point[];
@@ -692,6 +694,36 @@ export default function CampusScene({ campus, terrain, groundImage, layers, sele
   }, [campus, terrain]);
 
   useEffect(() => { state.current?.setActive(active); }, [active, campus, terrain]);
+  useEffect(() => {
+    const s = state.current;
+    if (!s || !showPointCloud || campus.id !== "csw") return;
+    const controller = new AbortController();
+    let cloud: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | undefined;
+    const load = async () => {
+      const response = await fetch("/data/csw-point-cloud.bin", { signal: controller.signal });
+      if (!response.ok) throw new Error("Point cloud request failed");
+      const buffer = await response.arrayBuffer();
+      if (controller.signal.aborted) return;
+      const { positions, colors } = decodeCswPointCloud(campus.width, campus.depth, buffer);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3, true));
+      cloud = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 1.4, vertexColors: true, toneMapped: false }));
+      s.scene.add(cloud);
+      s.invalidate();
+    };
+    load().catch(() => {
+      if (!controller.signal.aborted) callbacks.current.onError("The LiDAR surface points could not load. The aerial map is still available.");
+    });
+    return () => {
+      controller.abort();
+      if (!cloud) return;
+      cloud.removeFromParent();
+      cloud.geometry.dispose();
+      cloud.material.dispose();
+      s.invalidate();
+    };
+  }, [campus, showPointCloud, terrain]);
   useEffect(() => {
     const s = state.current;
     if (!s || !campus || !groundImage) return;
