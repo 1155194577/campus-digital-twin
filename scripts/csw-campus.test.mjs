@@ -68,6 +68,17 @@ test("CSW flat-map towers use the DSM-supported surveyed height of their stacked
   assert.equal(buildings.get("way/1082128897").height, 3, "the low KMB building keeps its surveyed height");
 });
 
+test("Cheung Sha Wan Plaza's retail podium excludes separately mapped towers from its height", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const buildings = new Map(enrichCswBuildings(csw, supplement).features.map(feature => [feature.id, feature]));
+  const podium = buildings.get("way/354995749");
+  assert.equal(podium.height, 15.4);
+  assert.equal(podium.heightSource, "landsd");
+  for (const id of ["way/386592634", "way/386592838"]) {
+    assert.ok(buildings.get(id).height > 40, `${id} retains the separately mapped tower height`);
+  }
+});
+
 test("every polygon in the CSW map export is closed and topology-preserving", () => {
   const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
   const exported = campusGeoJson(enrichCswBuildings(csw, supplement));

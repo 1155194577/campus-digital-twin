@@ -77,6 +77,8 @@ def quantized_polygons(poly):
 
 
 def sample_dsm(poly, dsm, dtm, w, d):
+    if poly.is_empty:
+        return None
     rows, cols = dsm.shape
     x0, z0, x1, z1 = poly.bounds
     c0, c1 = max(0, math.floor((x0 / w + .5) * cols)), min(cols, math.ceil((x1 / w + .5) * cols))
@@ -96,6 +98,21 @@ def sample_dsm(poly, dsm, dtm, w, d):
                       se + (1 - u) * (sw - se) + (1 - v) * (ne - se))
     value = float(np.quantile((heights - ground)[inside], .65)) / 10
     return round(value, 1) if 1.5 <= value <= 200 else None
+
+
+def exposed_roof(index, footprints, names, tree):
+    footprint = footprints[index]
+    if footprint.is_empty:
+        return footprint
+    inside = []
+    for other in tree.query(footprint, predicate="intersects"):
+        nested = footprints[other]
+        if other == index or nested.area >= .95 * footprint.area or names[index] and names[index] == names[other]:
+            continue
+        overlap = footprint.intersection(nested)
+        if overlap.area >= .9 * nested.area:
+            inside.append(overlap)
+    return footprint.difference(union_all(inside)) if inside else footprint
 
 
 def main():
@@ -125,7 +142,8 @@ def main():
 
     extent = box(-w / 2, -d / 2, w / 2, d / 2)
     osm = [f for f in campus["features"] if f["kind"] == "building"]
-    footprints = [make_valid(Polygon(f["points"])) for f in osm]
+    footprints = [make_valid(Polygon(f["points"], f.get("holes"))) for f in osm]
+    names = [" ".join(f["name"].casefold().split()) for f in osm]
     osm_tree = STRtree(footprints)
     official = []
     for record in download(cache, query):
@@ -170,14 +188,17 @@ def main():
         return dict(height=round(record["rooflevel"] - (record["baselevel"] if base is None else base), 1), heightEstimated=False,
                     heightSource="landsd", roofElevation=round(record["rooflevel"], 1))
 
+    def osm_dsm_height(index):
+        return sample_dsm(exposed_roof(index, footprints, names, osm_tree), dsm, dtm, w, d)
+
     heights = {}
-    for i, (f, poly) in enumerate(zip(osm, footprints)):
+    for i, f in enumerate(osm):
         if i in covered:
             height = measured(covered[i][1])
             parts = surveyed_parts[i]
             has_osm_height = not f["heightEstimated"] or f["levels"]
             if len(parts) > 1 or has_osm_height and abs(f["height"] - height["height"]) > 12:
-                dsm_height = sample_dsm(poly, dsm, dtm, w, d)
+                dsm_height = osm_dsm_height(i)
             else:
                 dsm_height = None
             if dsm_height is not None and dsm_height > height["height"] + 12:
@@ -196,7 +217,7 @@ def main():
                 if dsm_height is not None and abs(f["height"] - dsm_height) + 8 < abs(height["height"] - dsm_height):
                     continue
             heights[f["id"]] = height
-        elif f["heightEstimated"] and not f["levels"] and (height := sample_dsm(poly, dsm, dtm, w, d)) is not None:
+        elif f["heightEstimated"] and not f["levels"] and (height := osm_dsm_height(i)) is not None:
             heights[f["id"]] = dict(height=height, heightEstimated=True, heightSource="dsm")
 
     buildings = []
