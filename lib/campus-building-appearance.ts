@@ -1,20 +1,52 @@
-import { Box3, BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, Path, RepeatWrapping, Shape, SRGBColorSpace, Vector2, Vector3, MeshStandardMaterial, type Object3D } from "three";
+import { Box3, BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, Path, RepeatWrapping, Shape, SRGBColorSpace, Vector2, Vector3, MeshStandardMaterial, type Intersection, type Object3D } from "three";
 import type { Feature, Point } from "./types";
 
 const coverageResolution = 48;
 const plinthResolution = 96;
 export const minimumBuildingCoverage = .75;
 const minimumTerrainRetention = .9;
+const terrainRetentionClearance = .15;
 
+const hkstpTiles = ["hkstp", "hkstp-facades"];
+const cuhkTiles = [...hkstpTiles, "cuhk-north", "cuhk-south", "cuhk-facades-a", "cuhk-facades-b"];
 const landsdTiling: Record<string, readonly string[]> = {
-  hkstp: ["hkstp"],
-  cuhk: ["hkstp", "cuhk-north", "cuhk-south"],
-  combined: ["hkstp", "cuhk-north", "cuhk-south"],
+  hkstp: hkstpTiles,
+  cuhk: cuhkTiles,
+  combined: cuhkTiles,
   csw: ["csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f", "csw-g"],
 };
 
 export function landsdBuildingFiles(campusId: string) {
   return (landsdTiling[campusId] ?? []).map(tile => `/data/landsd-buildings-${tile}.glb`);
+}
+
+export function combinedLandsdFootprintResolver(footprints: readonly Feature[]) {
+  const surveyRecord = (id: string) => id.match(/^(landsd\/[^/]+)\/\d+\/\d+$/)?.[1];
+  const byRecord = new Map<string, Feature[]>();
+  const ids = new Set<string>();
+  for (const footprint of footprints) {
+    ids.add(footprint.id);
+    const key = surveyRecord(footprint.id);
+    if (!key) continue;
+    const parts = byRecord.get(key) ?? [];
+    parts.push(footprint);
+    byRecord.set(key, parts);
+  }
+  return (model: Object3D): string => {
+    const id = model.userData.featureId;
+    if (typeof id !== "string" || ids.has(id)) return id;
+    const key = surveyRecord(id);
+    if (!key) return id;
+    let best = id, bestCoverage = 0;
+    for (const part of byRecord.get(key) ?? []) {
+      const coverage = landsdBuildingCoverage(part.points, [model], part.holes);
+      if (coverage > bestCoverage) {
+        best = part.id;
+        bestCoverage = coverage;
+      }
+    }
+    return best;
+  };
 }
 
 export function landsdBuildingBounds(model: Object3D) {
@@ -48,7 +80,7 @@ export function landsdModelAboveTerrain(bounds: Box3, heightAt: (x: number, z: n
   const { min, max } = bounds;
   for (const x of [min.x, (min.x + max.x) / 2, max.x]) {
     for (const z of [min.z, (min.z + max.z) / 2, max.z]) {
-      if (max.y > heightAt(x, z) + .15) return true;
+      if (max.y > heightAt(x, z) + terrainRetentionClearance) return true;
     }
   }
   return false;
@@ -59,13 +91,28 @@ export function landsdModelClearsTerrain(model: Object3D, heightAt: (x: number, 
   if (!landsdModelAboveTerrain(bounds, heightAt)) return false;
   if (max.y >= heightAt((min.x + max.x) / 2, (min.z + max.z) / 2) + 1) return true;
   const extent: Point[] = [[min.x, min.z], [max.x, min.z], [max.x, max.z], [min.x, max.z]];
-  const visible = landsdBuildingCoverage(extent, [model], [], heightAt);
+  const visible = landsdBuildingCoverage(extent, [model], [], (x, z) => heightAt(x, z) + terrainRetentionClearance);
   const projected = landsdBuildingCoverage(extent, [model]);
   return projected > 0 && visible >= minimumTerrainRetention * projected;
 }
 
 export function landsdPartialAboveFallback(coverage: number, modelRoof: number, fallbackRoof: number) {
   return coverage >= .2 && modelRoof > fallbackRoof + 4;
+}
+
+export function landsdCoveredFootprints(
+  footprints: readonly Feature[], models: readonly Object3D[], heightAt: (x: number, z: number) => number,
+) {
+  const bounds = models.map(landsdBuildingBounds);
+  return footprints.filter(({ points, holes }) => {
+    const xs = points.map(([x]) => x), zs = points.map(([, z]) => z);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    const overlapping = models.filter((_, i) => {
+      const { min, max } = bounds[i];
+      return min.x < maxX && max.x > minX && min.z < maxZ && max.z > minZ;
+    });
+    return overlapping.length > 0 && landsdBuildingCoverage(points, overlapping, holes, heightAt) >= minimumBuildingCoverage;
+  });
 }
 
 export function flattenLandsdBuilding(models: readonly Object3D[]) {
@@ -122,6 +169,28 @@ export function pickableBuildingParts(parts: Mesh[], placingRouteEndpoint: boole
   return placingRouteEndpoint ? parts.filter(part => !part.userData.landsdPlinth) : parts;
 }
 
+const genericBuildingLabel = /^(?:(?:mapped building|unnamed|unknown|block|tower|structure)|(?:(?:apartment|commercial|hospital|industrial|public|residential|retail|school|service|university) )?building(?: block| under construction)?|village house|house|shelter|grandstand|warehouse|kiosk|covered structure|temporary structure|podium|footbridge|dormitory|changing rooms|garage|car park|place of worship|public toilets)(?: near .+)?$/i;
+
+function hasDistinctBuildingName(feature: Feature) {
+  return [feature.name, feature.localName].some(label => label?.trim() && !genericBuildingLabel.test(label.trim()));
+}
+
+export function pickedBuildingFeature({ object, point: { x, z } }: Intersection): Feature {
+  const primary = object.userData.feature as Feature;
+  const covered = object.userData.coveredFootprints as readonly Feature[] | undefined;
+  if (!covered?.length) return primary;
+  const contains = (ring: readonly Point[]) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, az] = ring[j], [bx, bz] = ring[i];
+      if ((az > z) !== (bz > z) && x < ax + (bx - ax) * (z - az) / (bz - az)) inside = !inside;
+    }
+    return inside;
+  };
+  const containing = covered.filter(feature => contains(feature.points) && !feature.holes?.some(contains));
+  return containing.find(hasDistinctBuildingName) ?? (hasDistinctBuildingName(primary) ? primary : containing[0] ?? primary);
+}
+
 export function landsdBuildingCoverage(
   footprint: readonly Point[],
   models: readonly Object3D[],
@@ -158,7 +227,7 @@ export function landsdBuildingCoverage(
   if (!inside) return 0;
 
   const terrain = heightAt && Float32Array.from(samples, (inside, cell) => inside
-    ? heightAt(minX + (cell % size + .5) / scaleX, minZ + (Math.floor(cell / size) + .5) / scaleZ) + .15 : Infinity);
+    ? heightAt(minX + (cell % size + .5) / scaleX, minZ + (Math.floor(cell / size) + .5) / scaleZ) : Infinity);
   for (const model of models) {
     if (covered === inside) break;
     projectModel(model, size, minX, minZ, scaleX, scaleZ, cell => {
@@ -225,16 +294,16 @@ export function projectRoofUVs(geometry: BufferGeometry, width: number, depth: n
   }
 }
 
-export type CswFacadeStyle = "residential" | "commercial" | "industrial" | "solid";
+export type FacadeStyle = "residential" | "commercial" | "industrial" | "solid";
 
-export function cswFacadeStyle(feature: Pick<Feature, "category" | "height">): CswFacadeStyle {
+export function facadeStyleFor(feature: Pick<Feature, "category" | "height">): FacadeStyle {
   if (feature.height <= 3 || ["roof", "shelter", "steps", "parking", "plaza"].includes(feature.category)) return "solid";
   if (["apartments", "residential", "house", "dormitory"].includes(feature.category)) return "residential";
   if (["industrial", "warehouse", "service"].includes(feature.category)) return "industrial";
   return "commercial";
 }
 
-export function cswFacadeDimensions(feature: Pick<Feature, "height" | "levels">, style: CswFacadeStyle) {
+export function facadeDimensions(feature: Pick<Feature, "height" | "levels">, style: FacadeStyle) {
   const floor = feature.height / Number(feature.levels);
   return { bay: style === "industrial" ? 5 : style === "residential" ? 3 : 3.8, floor: floor >= 2.5 && floor <= 5.5 ? floor : 3.5 };
 }
@@ -279,17 +348,7 @@ export function projectFacadeUVs(geometry: BufferGeometry, bay = 3.5, floor = 3.
   }
 }
 
-export function createRealFacadeTexture() {
-  const size = 32;
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const shade = y < 3 ? 224 : (y >= 9 && y < 24 && x >= 5 && x < 27) ? 177 : 208;
-    data.set([shade, shade, shade, 255], (y * size + x) * 4);
-  }
-  return tiledFacade(data, size);
-}
-
-export function createCswFacadeTexture(style: CswFacadeStyle) {
+export function createRealFacadeTexture(style: FacadeStyle) {
   const size = 64;
   const data = new Uint8Array(size * size * 4);
   const margins = { residential: 15, commercial: 7, industrial: 9, solid: size };

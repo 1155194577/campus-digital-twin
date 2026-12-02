@@ -1,6 +1,6 @@
 """Pack LandsD Individualised glTF buildings for all Campus Atlas views.
 
-Usage: python scripts/prepare_landsd_buildings.py [combined|csw|csw-stations|csw-facades] (default: combined csw)
+Usage: python scripts/prepare_landsd_buildings.py [combined|csw|csw-stations|csw-facades|campus-facades] (default: combined csw)
 
 Sheets (1:1000 map sheets of the LandsD 3D Visualisation Map, Individualised
 models, https://download.map.gov.hk/api/3d-zip/GLTF/<sheet>.zip): 7-NE-* for the
@@ -14,6 +14,7 @@ fall back to the OpenStreetMap blocks with aerial rooftops. See DATA-LICENSE.md.
 """
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from http.client import RemoteDisconnected
 from io import BytesIO
 import json
 import math
@@ -49,6 +50,8 @@ CSW_STATION_TILES = ("csw-e", "csw-f")
 CSW_STATION_DOWNLOAD_BUDGET = 96_000_000
 CSW_FACADE_TILE = "csw-g"
 CSW_FACADE_DOWNLOAD_BUDGET = 80_000_000
+CAMPUS_FACADE_DOWNLOAD_BUDGET = 60_000_000
+CAMPUS_TILES = ("hkstp", "cuhk-north", "cuhk-south")
 CSW_STATIONS = ((22.3355066, 114.1561596), (22.3373962, 114.1484136), (22.3379273, 114.1391803),
                 (22.3366754, 114.1402562), (22.3396752, 114.1364566), (22.3354941, 114.1493176))
 CACHE = Path(os.environ.get("LANDSD_CACHE", "")) if os.environ.get("LANDSD_CACHE") else None
@@ -90,12 +93,16 @@ def campus_buildings(ident):
     return campus["center"], [feature for feature in campus["features"] if feature["kind"] == "building"]
 
 
-def footprints(supplement=False):
+def supplemental_buildings(ident):
+    return json.loads((DATA / f"{ident}-buildings.json").read_text())["buildings"]
+
+
+def footprints(supplement=(), campuses=("hkstp", "cuhk", "csw")):
     seen = set()
-    for ident in ("hkstp", "cuhk", "csw"):
+    for ident in campuses:
         (lat, lon), buildings = campus_buildings(ident)
-        if ident == "csw" and supplement:
-            buildings += json.loads((DATA / "csw-buildings.json").read_text())["buildings"]
+        if ident in supplement:
+            buildings += supplemental_buildings(ident)
         dx, dz = (lon - LON) * X_SCALE, (LAT - lat) * METRES_PER_DEGREE
         scale = X_SCALE / (METRES_PER_DEGREE * math.cos(math.radians(lat)))
         for feature in buildings:
@@ -114,8 +121,8 @@ def contains(ring, x, z):
                for (u, v), (t, w) in zip(ring, ring[1:] + ring[:1])) % 2
 
 
-def candidates(archives, supplement=False):
-    records = sorted(footprints(supplement), key=lambda item: item[1])
+def candidates(archives, footprints):
+    records = sorted(footprints, key=lambda item: item[1])
     seen = set()
     for group in archives:
         for url, name, entries in group:
@@ -133,9 +140,9 @@ def cluster_geometry(entries):
     return sum(entry.file_size for entry in entries if entry.filename.endswith(".bin"))
 
 
-def csw_bundled_roots():
+def bundled_model_roots(tiles):
     roots = {}
-    for tile in (*CSW_TILES, *CSW_STATION_TILES):
+    for tile in tiles:
         with (DATA / f"landsd-buildings-{tile}.glb").open("rb") as file:
             file.seek(12)
             length = struct.unpack("<I", file.read(4))[0]
@@ -239,7 +246,7 @@ def extract_batch(batch, ranges=None):
                     if cache:
                         cache.write_bytes(payload)
                     return payload
-                except (EOFError, HTTPError, TimeoutError) as error:
+                except (EOFError, HTTPError, RemoteDisconnected, TimeoutError) as error:
                     if attempt == 2 or isinstance(error, HTTPError) and error.code not in (429, 502, 503, 504):
                         raise
                     sleep(2 ** attempt)
@@ -327,11 +334,19 @@ def build_view(view):
     bytes_used = defaultdict(int)
     station_supplement = view == "csw-stations"
     facade_supplement = view == "csw-facades"
-    bundled_roots = csw_bundled_roots() if facade_supplement else {}
+    campus_facades = view == "campus-facades"
+    bundled_roots = bundled_model_roots((*CSW_TILES, *CSW_STATION_TILES)) if facade_supplement else (
+        bundled_model_roots(CAMPUS_TILES) if campus_facades else {})
     bundled_features = set(bundled_roots.values())
+    if campus_facades:
+        hkstp_ids.update(feature["id"] for feature in supplemental_buildings("hkstp"))
+        cuhk_ids.update(feature["id"] for feature in supplemental_buildings("cuhk"))
+        records = footprints(("hkstp", "cuhk"), ("hkstp", "cuhk"))
+    else:
+        records = footprints(("csw",) if station_supplement or facade_supplement else ())
+    sheets = "csw" if station_supplement or facade_supplement else "combined" if campus_facades else view
     with ThreadPoolExecutor(8) as pool:
-        matches = list(candidates(pool.map(building_index, SHEETS["csw" if station_supplement or facade_supplement else view]),
-                                  station_supplement or facade_supplement))
+        matches = list(candidates(pool.map(building_index, SHEETS[sheets]), records))
         print(f"{view}: found {len(matches)} candidate buildings", flush=True)
         def station_distance(match):
             name = match[1]
@@ -342,10 +357,20 @@ def build_view(view):
         if facade_supplement:
             priority = lambda match: (match[3] in bundled_features, station_distance(match) > 300,
                                       sum(entry.compress_size for entry in match[2]), station_distance(match))
+        elif campus_facades:
+            priority = lambda match: (match[3] in bundled_features, sum(entry.compress_size for entry in match[2]))
         for candidate in sorted(matches, key=priority):
             url, name, entries, feature, area = candidate
             cluster = cluster_geometry(entries)
-            if facade_supplement:
+            if campus_facades:
+                if name in bundled_roots:
+                    continue
+                tile = "hkstp-facades" if feature in hkstp_ids else "cuhk-facades"
+                size = sum(entry.compress_size for entry in entries)
+                if size > 8_000_000 or bytes_used[tile] + size > CAMPUS_FACADE_DOWNLOAD_BUDGET:
+                    continue
+                limits = csw_texture(cluster)
+            elif facade_supplement:
                 if name in bundled_roots or feature in hkstp_ids or feature in cuhk_ids:
                     continue
                 size = sum(entry.compress_size for entry in entries)
@@ -384,6 +409,13 @@ def build_view(view):
                 limits = (512, 74) if area > 700 or feature in LANDMARK_IDS else (256, 74)
             selected[tile].append((*candidate, limits))
             bytes_used[tile] += size
+        if campus_facades and "cuhk-facades" in selected:
+            cuhk = selected.pop("cuhk-facades")
+            parts = ("cuhk-facades-a", "cuhk-facades-b")
+            for candidate in sorted(cuhk, key=lambda match: -sum(entry.compress_size for entry in match[2])):
+                tile = min(parts, key=bytes_used.__getitem__)
+                selected[tile].append(candidate)
+                bytes_used[tile] += sum(entry.compress_size for entry in candidate[2])
         print("Selected buildings:", {tile: len(entries) for tile, entries in selected.items()}, flush=True)
     if CACHE:
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -392,9 +424,10 @@ def build_view(view):
         for tile in sorted(selected):
             with ThreadPoolExecutor(6) as pool:
                 buildings = [model for task in pool.map(
-                    lambda batch: extract_batch(batch, ranges if station_supplement or facade_supplement else None), batches(selected[tile])
+                    lambda batch: extract_batch(batch, ranges if station_supplement or facade_supplement or campus_facades else None),
+                    batches(selected[tile])
                 ) for model in task]
-            if facade_supplement:
+            if facade_supplement or campus_facades:
                 downloaded = len(buildings)
                 buildings = [building for building in buildings if textured_model(building)]
                 print(f"Skipped {downloaded - len(buildings)} models without complete photo textures", flush=True)
@@ -404,7 +437,7 @@ def build_view(view):
             pack(raw, buildings)
             subprocess.run([*cli, "weld", raw, welded], check=True)
             subprocess.run([*cli, "meshopt", welded, target], check=True)
-            if facade_supplement and target.stat().st_size > 10_000_000:
+            if (facade_supplement or campus_facades) and target.stat().st_size > 10_000_000:
                 raise ValueError(f"{target.name} exceeds the 10 MB façade tile budget")
             print(f"{target.name}: {len(buildings)} buildings, {target.stat().st_size:,} bytes", flush=True)
 
