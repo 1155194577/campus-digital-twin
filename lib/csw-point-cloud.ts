@@ -7,15 +7,15 @@ const linear = (component: number) => component <= 0.04045
 const linear5 = Uint8Array.from({ length: 32 }, (_, i) => Math.round(linear(i / 31) * 255));
 const linear6 = Uint8Array.from({ length: 64 }, (_, i) => Math.round(linear(i / 63) * 255));
 
-export function decodeCswPointCloud(width: number, depth: number, buffer: ArrayBuffer) {
+export function decodeCampusPointCloud(width: number, depth: number, buffer: ArrayBuffer) {
   const data = new DataView(buffer);
   if (data.byteLength < headerBytes || data.getUint32(0) !== 0x43535031) {
-    throw new Error("Invalid CSW point cloud header");
+    throw new Error("Invalid point cloud header");
   }
   const cols = data.getUint16(4, true), rows = data.getUint16(6, true);
   const cells = cols * rows;
   if (!cells || cols !== Math.ceil(width) || rows !== Math.ceil(depth) || data.byteLength !== headerBytes + cells * sampleBytes) {
-    throw new Error("Invalid CSW point cloud grid");
+    throw new Error("Invalid point cloud grid");
   }
   let count = 0;
   for (let p = headerBytes; p < data.byteLength; p += sampleBytes) {
@@ -38,3 +38,5 @@ export function decodeCswPointCloud(width: number, depth: number, buffer: ArrayB
   }
   return { positions, colors };
 }
+
+export const decodeCswPointCloud = decodeCampusPointCloud;

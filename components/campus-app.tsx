@@ -20,7 +20,7 @@ import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
 import { featureLabel } from "@/lib/feature-label";
 import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/combined-campus";
 import { partColors } from "@/lib/types";
-import { cswBuildingSource, enrichCswBuildings, type CswBuildingSupplement } from "@/lib/csw-buildings";
+import { buildingSupplementCampusIds, cswBuildingSource, enrichCampusBuildings, type CswBuildingSupplement } from "@/lib/csw-buildings";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { buildWalkingGraph, distance, findWalkingRoute, formatEndpoint, parseEndpoint } from "@/lib/walking-route";
 import { campusGeoJson, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
@@ -43,20 +43,25 @@ const formatSize = (value: number) => value.toLocaleString("en-GB", value < 100 
 const initialCampusId = "hkstp";
 const campuses = [{id:"hkstp",short:"HKSTP",label:"HKSTP campus",name:"Hong Kong Science Park",tag:"Science & innovation"},{id:"cuhk",short:"CUHK",label:"CUHK campus",name:"The Chinese University of Hong Kong",tag:"Education & research"},{id:"csw",short:"CSW",label:"Cheung Sha Wan campus",name:"Cheung Sha Wan",tag:"Urban Kowloon"},{id:combinedCampusId,short:"HKSTP + CUHK",label:"HKSTP + CUHK combined",name:"Hong Kong Science Park and CUHK",tag:"Joined view"}];
 const groundDataCampusIds = new Set(["hkstp","cuhk","csw",combinedCampusId]);
+const pointCloudCampusIds = groundDataCampusIds;
+async function loadCampusSnapshot(id: string, signal: AbortSignal): Promise<Campus> {
+  const response = await fetch(`/data/${id}.json`, { signal });
+  if (!response.ok) throw new Error("Campus data could not be loaded. Please try again.");
+  return await response.json() as Campus;
+}
 async function loadCampus(id: string, signal: AbortSignal): Promise<Campus> {
-  const snapshot = fetch(`/data/${id}.json`, { signal }).then(async response => {
-    if (!response.ok) throw new Error("Campus data could not be loaded. Please try again.");
-    return await response.json() as Campus;
-  });
-  if (id !== "csw") return snapshot;
-  const buildings = fetch("/data/csw-buildings.json", { signal }).then(async response =>
+  const snapshot = id === combinedCampusId
+    ? Promise.all(combinedSourceIds.map(sourceId => loadCampusSnapshot(sourceId, signal))).then(combineCampuses)
+    : loadCampusSnapshot(id, signal);
+  if (!buildingSupplementCampusIds.has(id)) return snapshot;
+  const buildings = fetch(`/data/${id}-buildings.json`, { signal }).then(async response =>
     response.ok ? await response.json() as CswBuildingSupplement : null
   ).catch(error => {
     if (signal.aborted) throw error;
     return null;
   });
   const [campus, supplement] = await Promise.all([snapshot, buildings]);
-  return supplement ? enrichCswBuildings(campus, supplement) : campus;
+  return supplement ? enrichCampusBuildings(campus, supplement) : campus;
 }
 const layerOptions = [{key:"building",name:"Buildings",icon:Building2,color:"#b7c7cd"},{key:"road",name:"Roads & pathways",icon:Map,color:"#c2c9c3"},{key:"park",name:"Green spaces",icon:Leaf,color:"#92b79d"},{key:"water",name:"Water bodies",icon:Waves,color:"#8abcc6"}] as const;
 const photoCovered = new Set<string>(["park","water"]);
@@ -176,7 +181,7 @@ export default function CampusApp() {
     if (!locationReady) return;
     const controller=new AbortController();
     setCampus(null);setLoading(true);setSceneReady(false);setError("");setQuery("");setModelFiles([]);setAction(null);setDeviceId(null);setAccessibility(null);
-    (campusId===combinedCampusId?Promise.all(combinedSourceIds.map(id=>loadCampus(id,controller.signal))).then(combineCampuses):loadCampus(campusId,controller.signal)).then(data=>{setCampus(data);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
+    loadCampus(campusId,controller.signal).then(data=>{setCampus(data);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
     return ()=>controller.abort();
   },[campusId, locationReady]);
   useEffect(()=>{
@@ -207,7 +212,7 @@ export default function CampusApp() {
     }).catch(()=>{
       if(controller.signal.aborted)return;
       setTerrainEnabled(false);
-      if(activeCampus.id==="csw")setPointCloudEnabled(false);
+      if(pointCloudCampusIds.has(activeCampus.id))setPointCloudEnabled(false);
       setError("Terrain elevation could not be loaded. The flat map is still available.");
     });
     return ()=>controller.abort();
@@ -227,21 +232,21 @@ export default function CampusApp() {
     }).catch(()=>{
       if(cancelled)return;
       setAerialEnabled(false);
-      if(activeCampus.id==="csw")setPointCloudEnabled(false);
+      if(pointCloudCampusIds.has(activeCampus.id))setPointCloudEnabled(false);
       setError("The aerial photo could not be loaded. The grey ground is still available.");
     });
     return ()=>{cancelled=true;if(!decoded)image.src="";};
   },[activeCampus,comparePrint,groundImage,terrainAvailable,aerialEnabled]);
   const chooseGround=(aerial:boolean)=>{
     if(aerial===aerialEnabled)return;
-    if(!aerial&&campusId==="csw")setPointCloudEnabled(false);
+    if(!aerial&&pointCloudCampusIds.has(campusId))setPointCloudEnabled(false);
     setAerialEnabled(aerial);
   };
   const toggleTerrain=()=>{
-    if(terrainEnabled&&campusId==="csw")setPointCloudEnabled(false);
+    if(terrainEnabled&&pointCloudCampusIds.has(campusId))setPointCloudEnabled(false);
     setTerrainEnabled(!terrainEnabled);
   };
-  const showPointCloud=campusId==="csw"&&pointCloudEnabled&&Boolean(terrain&&groundImage);
+  const showPointCloud=pointCloudCampusIds.has(campusId)&&pointCloudEnabled&&Boolean(terrain&&groundImage);
   const togglePointCloud=()=>{
     if(!pointCloudEnabled){setTerrainEnabled(true);chooseGround(true);}
     setPointCloudEnabled(!pointCloudEnabled);
@@ -520,9 +525,9 @@ export default function CampusApp() {
               <button type="button" className="secondary-button" aria-pressed={aerialEnabled} disabled={!activeCampus||loading} onClick={()=>chooseGround(true)}>Real</button>
             </div>
             {aerialEnabled&&!groundImage&&<span role="status">Loading aerial photo…</span>}
-            {campusId==="csw"&&<button type="button" className="secondary-button" aria-pressed={pointCloudEnabled} disabled={!activeCampus||loading} onClick={togglePointCloud}>LiDAR surface points</button>}
+            {pointCloudCampusIds.has(campusId)&&<button type="button" className="secondary-button" aria-pressed={pointCloudEnabled} disabled={!activeCampus||loading} onClick={togglePointCloud}>LiDAR surface points</button>}
             {showPointCloud&&<a href="https://portal.csdi.gov.hk/csdi-webpage/dataset/cedd_rcd_1629267205233_87895" target="_blank" rel="noreferrer">Surface points: CEDD 2020 LiDAR-derived DSM, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
-            {campusId==="csw"&&<a href={cswBuildingSource} target="_blank" rel="noreferrer">Building footprints and heights: iB1000, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
+            {groundDataCampusIds.has(campusId)&&<a href={cswBuildingSource} target="_blank" rel="noreferrer">Building footprints and heights: iB1000, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {terrain&&<a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm" target="_blank" rel="noreferrer">5 m DTM: Lands Department, HKSAR Government, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a>}
             {groundImage&&<><a href="https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1701762716904_4826" target="_blank" rel="noreferrer">Aerial photo: True Digital Orthophoto 2025, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>
               <a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-visualisation-map-individualised-models" target="_blank" rel="noreferrer">3D buildings: 3D Visualisation Map, Lands Department, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a></>}
