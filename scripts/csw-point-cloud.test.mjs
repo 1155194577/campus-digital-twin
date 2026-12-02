@@ -112,8 +112,14 @@ test("CUHK and HKSTP iB1000 + LiDAR building supplements produce valid extrusion
   assert.ok(cuhkById.get("way/1345999842").height < 12, "Lakeside 1 podium stays at podium height");
   assert.ok(cuhkById.get("way/1345999841").height < 12, "Lakeside 2 podium stays at podium height");
 
-  // Combined view transforms courtyard holes into the combined coordinate frame.
+  // Combined view transforms courtyard holes into the combined coordinate frame
+  // and keeps surveyed heights when one campus copy only has an estimate.
   const combined = combineCampuses([hkstp, cuhk]);
+  const combinedById = new Map(combined.features.map(feature => [feature.id, feature]));
+  assert.equal(combinedById.get("way/135264060").height, 29.2, "PGH 5 keeps CUHK surveyed LandsD height");
+  assert.equal(combinedById.get("way/135264060").heightSource, "landsd");
+  assert.equal(combinedById.get("way/493826590").height, 49.8, "20E keeps HKSTP surveyed LandsD height");
+  assert.equal(combinedById.get("way/493826590").heightSource, "landsd");
   const withHoles = combined.features.find(feature => feature.holes?.length);
   assert.ok(withHoles, "combined view preserves courtyard holes");
   for (const hole of withHoles.holes) {
