@@ -44,6 +44,9 @@
 .route-badge{min-width:23px;height:23px;display:grid;place-items:center;border-radius:50%;color:#fff;background:#073f75;font-weight:700}
 .route-badge.destination{background:#841d51}
 .route-limitations{color:#304e49}
+.pedestrian-legend{display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 4px 5px;font-size:10px;color:var(--text-muted)}
+.pedestrian-legend span{display:inline-flex;align-items:center;gap:4px}
+.pedestrian-legend i{width:10px;height:2px}
 .main-workspace.planning-workspace{height:auto;max-height:none}
 .planning-workspace .building-list{max-height:clamp(130px,28vh,340px)}
 .planning-workspace .viewer{min-height:clamp(375px,46vh,605px)}

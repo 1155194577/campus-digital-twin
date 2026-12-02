@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Database, Play, Square, X } from "lucide-react";
-import { exampleQueries, resultToCsv, runSelect, SQL_ROW_LIMIT } from "@/lib/campus-sql";
+import { exampleQueries, pedestrianQuery, resultToCsv, runSelect, SQL_ROW_LIMIT } from "@/lib/campus-sql";
+import type { PedestrianGraphSnapshot } from "@/lib/pedestrian-graph";
 import type { HkstpCompany, SqlQueryResult } from "@/lib/campus-sql";
 import type { AccessibilityDevice } from "@/lib/campus-accessibility";
 import type { BusStop } from "@/lib/campus-bus";
@@ -12,8 +13,9 @@ import type { Database as SqlDatabase } from "sql.js";
 
 const DEFAULT_QUERY = exampleQueries[0].sql;
 
-export default function SqlPortal({ campus, food, stops, devices, onClose }: {
+export default function SqlPortal({ campus, food, stops, devices, pedestrianGraph, pedestrianLoading, pedestrianLoadFailed, onClose }: {
   campus: Campus; food: FoodPlace[] | null; stops: BusStop[] | null; devices: AccessibilityDevice[] | null; onClose: () => void;
+  pedestrianGraph?: PedestrianGraphSnapshot; pedestrianLoading: boolean; pedestrianLoadFailed: boolean;
 }) {
   const [companies, setCompanies] = useState<HkstpCompany[] | null | undefined>(undefined);
   const [db, setDb] = useState<SqlDatabase | null>(null);
@@ -56,15 +58,15 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
     return () => controller.abort();
   }, []);
   useEffect(() => {
-    if (companies === undefined) return;
+    if (companies === undefined || pedestrianLoading) return;
     let active = true;
     setRunning(true);
-    createCampusDb(campus, food, stops, devices, companies)
+    createCampusDb({ campus, food, stops, devices, companies, pedestrianGraph })
       .then(database => { if (active) setDb(database); else database.close(); })
       .catch(cause => { if (active) setError(String(cause instanceof Error ? cause.message : cause)); })
       .finally(() => { if (active) setRunning(false); });
     return () => { active = false; };
-  }, [campus, food, stops, devices, companies]);
+  }, [campus, food, stops, devices, companies, pedestrianGraph, pedestrianLoading]);
   useEffect(() => () => { db?.close(); }, [db]);
   const canRun = Boolean(db) && !running;
   const run = (query: string) => {
@@ -95,10 +97,11 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
     <div className="sql-portal">
       <header className="sql-header">
         <h2><Database size={18} aria-hidden/>SQL portal</h2>
-        <p>Query the campus snapshots in your browser with SQLite. Read-only: one SELECT or WITH statement per run. Tables: <code>campus</code>, <code>buildings</code>, <code>food_places</code>, <code>bus_stops</code>, <code>accessibility_devices</code>, <code>hkstp_companies</code>.</p>
+        <p>Query the campus snapshots in your browser with SQLite. Read-only: one SELECT or WITH statement per run. Tables: <code>campus</code>, <code>buildings</code>, <code>food_places</code>, <code>bus_stops</code>, <code>accessibility_devices</code>, <code>hkstp_companies</code>{pedestrianGraph&&<>, <code>pedestrian_nodes</code>, <code>pedestrian_edges</code></>}.</p>
+        {pedestrianLoadFailed&&<p role="status">The pedestrian network could not be loaded. Other tables are still available.</p>}
       </header>
       <div className="sql-chips" role="list" aria-label="Example queries">
-        {exampleQueries.map(query => <button key={query.label} role="listitem" type="button" className="sql-chip" disabled={!canRun} onClick={() => run(query.sql)}>{query.label}</button>)}
+        {(pedestrianGraph?[...exampleQueries,pedestrianQuery]:exampleQueries).map(query => <button key={query.label} role="listitem" type="button" className="sql-chip" disabled={!canRun} onClick={() => run(query.sql)}>{query.label}</button>)}
       </div>
       <textarea
         ref={sqlInput}
@@ -129,6 +132,6 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
   </div>;
 }
 
-function createCampusDb(campus: Campus, food: FoodPlace[] | null, stops: BusStop[] | null, devices: AccessibilityDevice[] | null, companies: HkstpCompany[] | null) {
-  return import("@/lib/campus-sql").then(module => module.createCampusDb({ campus, food, stops, devices, companies }));
+function createCampusDb(input: Parameters<typeof import("@/lib/campus-sql").createCampusDb>[0]) {
+  return import("@/lib/campus-sql").then(module => module.createCampusDb(input));
 }

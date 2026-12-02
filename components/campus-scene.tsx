@@ -28,6 +28,7 @@ import { landsdBuildingFrame } from "@/lib/combined-campus";
 import { decodeCampusPointCloud } from "@/lib/csw-point-cloud";
 import { fitGateOfWisdom, gateOfWisdomAsset, gateOfWisdomId, gateOfWisdomPlacement } from "@/lib/gate-of-wisdom";
 import type { BuildingModelRequest } from "@/lib/building-model-download";
+import { pedestrianPathColor, pedestrianStairColor, type PedestrianGraphSnapshot } from "@/lib/pedestrian-graph";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
 type BuildingMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[]>;
@@ -36,8 +37,9 @@ type SceneState = {
   scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer;
   controls: OrbitControls; groups: Record<keyof Layers, THREE.Group>; buildings: BuildingMesh[];
   roadVariants: { ground: THREE.Group; plaza: THREE.Group };
+  plazaRoadPaths: Map<string, NonNullable<ReturnType<typeof pathOnPlatforms>>>;
   model: THREE.Group; span: number; flight?: Flight; maxDistance: number; initial: THREE.Vector3; invalidate: () => void;
-  route: THREE.Group;
+  route: THREE.Group; pedestrianNetwork: THREE.Group;
   setActive: (active: boolean) => void;
   view: ViewMode; perspectivePose?: CameraPose; topFrame?: CameraPose; campusBounds: THREE.Box3; modelBounds?: THREE.Box3;
   topSelectionTarget?: THREE.Vector3;
@@ -336,7 +338,7 @@ const deviceIcons: Record<AccessibilityKind, typeof MoveVertical> = {
   lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, ramp: TrendingUp, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
 };
 
-export default function CampusScene({ campus, terrain, groundImage, showPointCloud, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange, buildingDownload }: {
+export default function CampusScene({ campus, terrain, groundImage, showPointCloud, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, pedestrianGraph, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange, buildingDownload }: {
   campus: Campus; layers: Layers; selected: CampusPlace | null; showTransit: boolean; onSelect: (f: CampusPlace | null) => void;
   devices?: AccessibilityDevice[]; selectedDevice?: AccessibilityDevice | null; onSelectDevice?: (device: AccessibilityDevice | null) => void;
   stops?: BusStop[]; selectedStop?: BusStop | null; onSelectStop?: (stop: BusStop) => void;
@@ -348,6 +350,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
   scheduledBuildings?: ReadonlySet<string>;
   colorRegions: boolean; highlightedRegion: CuhkRegion | null;
   onMapPoint?: (point: Point) => void; routeStart?: Point; routeDestination?: Point; routePath?: Point[];
+  pedestrianGraph?: PedestrianGraphSnapshot;
   view: ViewMode; action: ViewerAction | null; modelFiles: File[]; upAxis: UpAxis; active: boolean;
   buildingDownload?: { request: BuildingModelRequest; scenePending: boolean; complete: (request: BuildingModelRequest, error?: string) => void };
   onError: (error: string) => void; onModelError: () => void; onReady: () => void; onModelInfo: (info: ModelInfo | null) => void; onHeadingChange: (degrees: number) => void;
@@ -523,6 +526,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       else outlines.push(new THREE.EdgesGeometry(geometry, 30).translate(0, mesh.position.y, 0));
     }
     const roadVariants = { ground: new THREE.Group(), plaza: new THREE.Group() };
+    const plazaRoadPaths: SceneState["plazaRoadPaths"] = new Map();
     groups.road.add(roadVariants.ground, roadVariants.plaza);
     const batchRoads = { common: new Map<string, number[]>(), ground: new Map<string, number[]>(), plaza: new Map<string, number[]>() };
     const sampleRoad = (start: Point, end: Point) => terrain ? terrainSegment(terrain, start, end) : [start, end];
@@ -547,6 +551,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         }
       }
       if (connected) {
+        plazaRoadPaths.set(road.id, connected);
         const positions = batch(batchRoads.plaza, color);
         for (let i = 1; i < connected.length; i++) positions.push(...connected[i - 1], ...connected[i]);
       }
@@ -580,7 +585,8 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     }
     const model = new THREE.Group();
     const route = new THREE.Group();
-    scene.add(model, route);
+    const pedestrianNetwork = new THREE.Group();
+    scene.add(model, route, pedestrianNetwork);
     let frame: number | undefined;
     let visible = true;
     let ready = false;
@@ -599,7 +605,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       }
     };
     const topTerrainLevelsAt = terrain && ((x: number, z: number) => terrainTopLevels(terrain, terrainRoofs.concat(sceneState.realisticRoofs), x, z, controls.minDistance));
-    const sceneState: SceneState = { scene, camera, renderer, controls, groups, buildings, roadVariants, model, route, span, initial, invalidate, setActive, view: "perspective", campusBounds, maxDistance: controls.maxDistance, heightAt, topTerrainLevels: topTerrainLevelsAt, groundMaterial, roofMaterial, buildingOutlines, buildingClippingPlanes: clippingPlanes,
+    const sceneState: SceneState = { scene, camera, renderer, controls, groups, buildings, roadVariants, plazaRoadPaths, model, route, pedestrianNetwork, span, initial, invalidate, setActive, view: "perspective", campusBounds, maxDistance: controls.maxDistance, heightAt, topTerrainLevels: topTerrainLevelsAt, groundMaterial, roofMaterial, buildingOutlines, buildingClippingPlanes: clippingPlanes,
       clipBuildingMaterial: material => {
         clipToTerrain(material);
         material.stencilWrite = terrainOutlineClipped;
@@ -1212,6 +1218,37 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     s.controls.touches.ONE = orbit ? THREE.TOUCH.ROTATE : THREE.TOUCH.PAN;
     s.controls.touches.TWO = view === "top" || orbit ? THREE.TOUCH.DOLLY_PAN : THREE.TOUCH.DOLLY_ROTATE;
   }, [view, campus, modelFiles, terrain]);
+  useEffect(() => {
+    const s = state.current;
+    if (!s) return;
+    disposeObject(s.pedestrianNetwork);
+    s.pedestrianNetwork.clear();
+    s.invalidate();
+    if (!pedestrianGraph || modelFiles.length) return;
+    const paths: number[] = [], stairs: number[] = [];
+    const drawnPlazaWays = new Set<string>();
+    const vertex = ([x, z]: Point) => [x, s.heightAt(x, z) + 1.5, z];
+    for (const { fromNode, toNode, highway, sourceWay } of pedestrianGraph.edges) {
+      const positions = highway === "steps" ? stairs : paths;
+      const plazaPath = layers.building ? s.plazaRoadPaths.get(sourceWay) : undefined;
+      if (plazaPath) {
+        if (drawnPlazaWays.has(sourceWay)) continue;
+        drawnPlazaWays.add(sourceWay);
+        const elevated = plazaPath.map(([x, y, z]) => [x, y + .6, z]);
+        for (let i = 1; i < elevated.length; i++) positions.push(...elevated[i - 1], ...elevated[i]);
+        continue;
+      }
+      const a = pedestrianGraph.nodes[fromNode].point, b = pedestrianGraph.nodes[toNode].point;
+      const points = terrain ? terrainSegment(terrain, a, b) : [a, b];
+      for (let i = 1; i < points.length; i++) positions.push(...vertex(points[i - 1]), ...vertex(points[i]));
+    }
+    for (const [color, positions] of [[pedestrianPathColor, paths], [pedestrianStairColor, stairs]] as const) {
+      if (!positions.length) continue;
+      const geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      const material = new THREE.LineBasicMaterial({ color, toneMapped: false, clippingPlanes: s.buildingClippingPlanes });
+      s.pedestrianNetwork.add(new THREE.LineSegments(geometry, material));
+    }
+  }, [campus, layers.building, modelFiles, pedestrianGraph, terrain]);
   useEffect(() => {
     const s = state.current;
     if (!s) return;

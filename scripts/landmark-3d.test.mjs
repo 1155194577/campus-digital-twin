@@ -124,6 +124,20 @@ test("the plaza stays out of the NA tactile sheet building list", () => {
   assert.ok(!area.buildings.some(b => b.name.includes("廣場")), "plaza must not appear under any name");
 });
 
+test("the pedestrian snapshot's New Asia stair and footway use the plaza road projection", () => {
+  const graph = JSON.parse(readFileSync(new URL("../public/data/cuhk-pedestrian-graph.json", import.meta.url), "utf8"));
+  const plaza = byId.get("way/230182600");
+  const roof = 1 + plaza.height;
+  for (const id of ["way/230286886", "way/1021573536"]) {
+    const edges = graph.edges.filter(edge => edge.sourceWay === id);
+    assert.ok(edges.length > 0, id);
+    const path = [graph.nodes[edges[0].fromNode].point, ...edges.map(edge => graph.nodes[edge.toNode].point)];
+    assert.deepEqual(path, byId.get(id).points);
+    const vertices = pathOnPlatforms(path, [{ points: plaza.points, height: roof + .1 }], () => .9, (a, b) => [a, b]);
+    assert.ok(vertices.some(([, y]) => y > roof), id);
+  }
+});
+
 const liftedSegments = (path, points) =>
   pathSurfaceSegments(path, [{ points, height: 3.1 }]).filter(({ height }) => height !== undefined).map(({ start, end }) => [start, end]);
 
