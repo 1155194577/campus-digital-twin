@@ -2,7 +2,8 @@
 
 Usage: python scripts/prepare_csw_point_cloud.py [--campus csw|cuhk|hkstp|combined ...] [--cache /path/to/tile-cache]
        python scripts/prepare_csw_point_cloud.py [--campus csw] --las /path/to/*.la[sz]
-Requires NumPy, pyproj, Pillow and rasterio; LAS/LAZ also requires laspy[lazrs].
+       python scripts/prepare_csw_point_cloud.py --campus csw cuhk hkstp combined --export-existing [--las-output /path/to/exports]
+Requires NumPy, pyproj, Pillow and laspy[lazrs]; rebuilding from the DSM also requires rasterio.
 Source: CEDD 2020 airborne LiDAR DSM, https://portal.csdi.gov.hk/csdi-webpage/dataset/cedd_rcd_1629267205233_87895
 © Government of the Hong Kong SAR and relevant organisations. CSDI Terms of Use:
 https://portal.csdi.gov.hk/csdi-webpage/doc/TNC. See DATA-LICENSE.md for both sources.
@@ -10,6 +11,7 @@ https://portal.csdi.gov.hk/csdi-webpage/doc/TNC. See DATA-LICENSE.md for both so
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import math
 from pathlib import Path
 import shutil
@@ -20,7 +22,7 @@ from zipfile import ZipFile
 
 import numpy as np
 from PIL import Image
-from pyproj import Transformer
+from pyproj import CRS, Transformer
 
 from prepare_terrain import DATA, METRES_PER_DEGREE, campus_frame
 
@@ -60,6 +62,8 @@ CAMPUS_TILES = {
 DSM_TILES = CAMPUS_TILES["csw"]
 CELL_SIZE = 1
 NODATA = -32768
+CSP_HEADER = struct.Struct("<4sHH")
+CSP_CELL = np.dtype([("height", "<i2"), ("rgb", "<u2")])
 
 
 def download_tile(cache, tile):
@@ -81,15 +85,18 @@ def download_tile(cache, tile):
     return path
 
 
+def cell_center_lon_lat(width, depth, lat, lon, cols, rows):
+    x = ((np.arange(cols) + .5) / cols - .5) * width
+    z = ((np.arange(rows) + .5) / rows - .5) * depth
+    return lon + x / (METRES_PER_DEGREE * math.cos(math.radians(lat))), lat - z / METRES_PER_DEGREE
+
+
 def raster_heights(cache, width, depth, lat, lon, cols, rows, dsm_tiles=DSM_TILES):
     import rasterio
     from rasterio.io import MemoryFile
     from rasterio.transform import rowcol
 
-    x = ((np.arange(cols) + .5) / cols - .5) * width
-    z = ((np.arange(rows) + .5) / rows - .5) * depth
-    lons, lats = np.meshgrid(lon + x / (METRES_PER_DEGREE * math.cos(math.radians(lat))),
-                            lat - z / METRES_PER_DEGREE)
+    lons, lats = np.meshgrid(*cell_center_lon_lat(width, depth, lat, lon, cols, rows))
     heights = np.full((rows, cols), np.nan, dtype=np.float32)
     with ThreadPoolExecutor(len(dsm_tiles)) as pool:
         tiles = list(pool.map(lambda tile: download_tile(cache, tile), dsm_tiles))
@@ -135,19 +142,74 @@ def write_cloud(heights, image_path, output):
     values = np.rint(10 * heights[valid])
     if not values.size or values.min() <= NODATA or values.max() > 32767:
         raise ValueError("Missing or out-of-range surface elevations")
-    packed = np.empty((rows, cols), dtype=[("height", "<i2"), ("rgb", "<u2")])
+    packed = np.empty((rows, cols), dtype=CSP_CELL)
     packed["height"] = NODATA
     packed["height"][valid] = values
     packed["rgb"] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
     with output.open("wb") as stream:
-        stream.write(struct.pack("<4sHH", b"CSP1", cols, rows))
+        stream.write(CSP_HEADER.pack(b"CSP1", cols, rows))
         packed.tofile(stream)
     print(f"{output.name}: {values.size:,} points on a {cols} × {rows} grid, "
           f"{output.stat().st_size:,} bytes, {values.min()/10:g}–{values.max()/10:g} m")
 
 
-def build_campus(campus_id, cache=None, las_paths=None):
+def export_cloud(source, width, depth, lat, lon, las_output=None):
+    import laspy
+
+    with source.open("rb") as stream:
+        raw_header = stream.read(CSP_HEADER.size)
+    if len(raw_header) != CSP_HEADER.size:
+        raise ValueError(f"Invalid CSP1 header: {source}")
+    magic, cols, rows = CSP_HEADER.unpack(raw_header)
+    if (magic != b"CSP1" or not cols or not rows
+            or (cols, rows) != (math.ceil(width / CELL_SIZE), math.ceil(depth / CELL_SIZE))
+            or source.stat().st_size != CSP_HEADER.size + rows * cols * CSP_CELL.itemsize):
+        raise ValueError(f"Invalid CSP1 grid: {source}")
+
+    cells = np.memmap(source, dtype=CSP_CELL, mode="r", offset=CSP_HEADER.size, shape=(rows, cols))
+    lons, lats = cell_center_lon_lat(width, depth, lat, lon, cols, rows)
+    crs = CRS.from_epsg(2326)
+    project = Transformer.from_crs(4326, crs, always_xy=True)
+    east, north = project.transform(lon, lat)
+    header = laspy.LasHeader(point_format=7, version="1.4")
+    header.add_crs(crs)
+    header.system_identifier = "Campus surface grid"
+    header.scales = np.array([.01, .01, .1])
+    header.offsets = np.array([round(east), round(north), 0])
+    outputs = [source.with_suffix(".laz")]
+    if las_output is not None:
+        las_output.mkdir(parents=True, exist_ok=True)
+        outputs.append(las_output / source.with_suffix(".las").name)
+
+    with ExitStack() as stack:
+        writers = [stack.enter_context(laspy.open(output, mode="w", header=header)) for output in outputs]
+        for start in range(0, rows, 128):
+            block = cells[start:start + 128]
+            row, col = np.nonzero(block["height"] != NODATA)
+            if not row.size:
+                continue
+            points = laspy.ScaleAwarePointRecord.zeros(row.size, header=header)
+            points.x, points.y = project.transform(lons[col], lats[row + start])
+            points.Z = block["height"][row, col]
+            rgb = block["rgb"][row, col].astype(np.uint32)
+            points.red = np.rint((rgb >> 11) * (65535 / 31))
+            points.green = np.rint(((rgb >> 5) & 63) * (65535 / 63))
+            points.blue = np.rint((rgb & 31) * (65535 / 31))
+            points.synthetic[:] = 1
+            points.return_number[:] = 1
+            points.number_of_returns[:] = 1
+            for writer in writers:
+                writer.write_points(points)
+    for output in outputs:
+        print(f"{output.name}: {output.stat().st_size:,} bytes")
+
+
+def build_campus(campus_id, cache=None, las_paths=None, export_existing=False, las_output=None):
     width, depth, lat, lon = campus_frame(campus_id)
+    output = DATA / f"{campus_id}-point-cloud.bin"
+    if export_existing:
+        export_cloud(output, width, depth, lat, lon, las_output)
+        return
     cols, rows = math.ceil(width / CELL_SIZE), math.ceil(depth / CELL_SIZE)
     frame = width, depth, lat, lon, cols, rows
     if las_paths:
@@ -158,7 +220,8 @@ def build_campus(campus_id, cache=None, las_paths=None):
     else:
         with TemporaryDirectory() as temp_cache:
             heights = raster_heights(Path(temp_cache), *frame, dsm_tiles=CAMPUS_TILES[campus_id])
-    write_cloud(heights, DATA / f"{campus_id}-aerial.webp", DATA / f"{campus_id}-point-cloud.bin")
+    write_cloud(heights, DATA / f"{campus_id}-aerial.webp", output)
+    export_cloud(output, width, depth, lat, lon, las_output)
 
 
 def main():
@@ -168,9 +231,12 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--cache", type=Path, help="keep and reuse the official DSM download archives")
     source.add_argument("--las", nargs="+", type=Path, help="LAS/LAZ tiles with elevations in metres above HKPD")
+    source.add_argument("--export-existing", action="store_true", help="export from existing CSP1 grids without downloading or rebuilding them")
+    parser.add_argument("--las-output", type=Path, metavar="DIR", help="also write uncompressed LAS files to DIR")
     args = parser.parse_args()
     for campus_id in args.campus:
-        build_campus(campus_id, cache=args.cache, las_paths=args.las)
+        build_campus(campus_id, cache=args.cache, las_paths=args.las,
+                     export_existing=args.export_existing, las_output=args.las_output)
 
 
 if __name__ == "__main__":

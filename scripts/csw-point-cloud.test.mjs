@@ -47,6 +47,24 @@ test("bundled LiDAR DSM points are within the host budget and local campus frame
   assert.ok(raised > 1000, "the DSM should include roofs well above the terrain");
 });
 
+test("each bundled LAZ is a georeferenced RGB export of the campus surface grid", () => {
+  for (const id of ["csw", "cuhk", "hkstp", "combined"]) {
+    const grid = new DataView(readData(`${id}-point-cloud.bin`));
+    let count = 0;
+    for (let i = 8; i < grid.byteLength; i += 4) {
+      if (grid.getInt16(i, true) !== -32768) count++;
+    }
+    const file = readFileSync(new URL(`../public/data/${id}-point-cloud.laz`, import.meta.url));
+    assert.ok(file.length <= 25 * 1024 * 1024, `${id} within Cloudflare's asset limit`);
+    assert.equal(file.toString("ascii", 0, 4), "LASF", id);
+    assert.equal(file.readUInt16BE(24), 0x0104, `${id} LAS 1.4`);
+    assert.equal(file[104], 0x80 | 7, `${id} compressed point format 7 (RGB)`);
+    assert.equal(file.readBigUInt64LE(247), BigInt(count), `${id} valid cell count`);
+    assert.ok(file.readUInt16LE(6) & 16, `${id} WKT CRS flag`);
+    assert.match(file.toString("ascii", 375, file.readUInt32LE(96)), /ID\["EPSG",2326\]/, id);
+  }
+});
+
 test("CUHK, HKSTP and combined LiDAR DSM point clouds align with their terrain and host budget", () => {
   const hkstp = JSON.parse(readFileSync(new URL("../public/data/hkstp.json", import.meta.url)));
   const cuhk = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url)));
