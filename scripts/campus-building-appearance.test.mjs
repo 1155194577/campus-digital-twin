@@ -297,22 +297,29 @@ test("HKSTP and CUHK façade supplements replace visible fallback buildings in t
   for (const id of ["hkstp", "cuhk"]) {
     const campus = enrichCampusBuildings(JSON.parse(read(`${id}.json`)), JSON.parse(read(`${id}-buildings.json`)));
     const terrain = decodeCampusTerrain(campus.width, campus.depth, buffer(read(`${id}-terrain.bin`)));
+    const heightAt = (x, z) => terrainHeight(terrain, x, z);
     const features = new Map(campus.features.filter(feature => feature.kind === "building").map(feature => [feature.id, feature]));
     const files = landsdBuildingFiles(id);
-    const baseline = new Set((await Promise.all(files.filter(path => !path.includes("-facades")).map(path => frameTile(campus, path))))
-      .flatMap(scene => scene.children.map(child => child.userData.featureId)));
-    const supplements = await Promise.all(files.filter(path => path.includes(`-${id}-facades`)).map(path => frameTile(campus, path)));
-    const matches = Map.groupBy(supplements.flatMap(scene => scene.children), child => child.userData.featureId);
+    const tiles = await Promise.all(files.map(path => frameTile(campus, path)));
+    const roots = paths => tiles.flatMap((scene, i) => paths(files[i]) ? scene.children : []);
+    const baseline = new Set(roots(path => !path.includes("-facades")).map(child => child.userData.featureId));
+    const matches = Map.groupBy(roots(path => path.includes(`-${id}-facades`)), child => child.userData.featureId);
+    const visibleCoverage = (feature, models) => landsdBuildingCoverage(feature.points, models.filter(model =>
+      landsdModelHasTextures(model) && landsdModelClearsTerrain(model, heightAt)), feature.holes, heightAt);
     let replacements = 0;
     for (const [featureId, models] of matches) {
       const feature = features.get(featureId);
       assert.ok(feature, featureId);
       if (baseline.has(featureId)) continue;
-      const visible = models.filter(model => landsdModelHasTextures(model) &&
-        landsdModelClearsTerrain(model, (x, z) => terrainHeight(terrain, x, z)));
-      if (landsdBuildingCoverage(feature.points, visible, feature.holes, (x, z) => terrainHeight(terrain, x, z)) >= minimumBuildingCoverage) replacements++;
+      if (visibleCoverage(feature, models) >= minimumBuildingCoverage) replacements++;
     }
     assert.ok(replacements > 0, `${id} must use added photo-textured meshes on previously unmatched footprints`);
+    if (id === "cuhk") {
+      const all = Map.groupBy(roots(() => true), child => child.userData.featureId);
+      const franklin = "way/135265606", villageOffice = "way/166475878";
+      assert.ok(visibleCoverage(features.get(franklin), all.get(franklin)) >= minimumBuildingCoverage, "Benjamin Franklin Centre clears the rendered terrain");
+      assert.ok(visibleCoverage(features.get(villageOffice), all.get(villageOffice)) < .2, "Cheung Shue Tan village office still needs its fallback");
+    }
   }
 });
 

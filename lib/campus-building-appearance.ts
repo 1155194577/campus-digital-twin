@@ -5,6 +5,7 @@ const coverageResolution = 48;
 const plinthResolution = 96;
 export const minimumBuildingCoverage = .75;
 const minimumTerrainRetention = .9;
+const terrainRetentionClearance = .15;
 
 const hkstpTiles = ["hkstp", "hkstp-facades"];
 const cuhkTiles = [...hkstpTiles, "cuhk-north", "cuhk-south", "cuhk-facades-a", "cuhk-facades-b"];
@@ -79,7 +80,7 @@ export function landsdModelAboveTerrain(bounds: Box3, heightAt: (x: number, z: n
   const { min, max } = bounds;
   for (const x of [min.x, (min.x + max.x) / 2, max.x]) {
     for (const z of [min.z, (min.z + max.z) / 2, max.z]) {
-      if (max.y > heightAt(x, z) + .15) return true;
+      if (max.y > heightAt(x, z) + terrainRetentionClearance) return true;
     }
   }
   return false;
@@ -90,7 +91,7 @@ export function landsdModelClearsTerrain(model: Object3D, heightAt: (x: number, 
   if (!landsdModelAboveTerrain(bounds, heightAt)) return false;
   if (max.y >= heightAt((min.x + max.x) / 2, (min.z + max.z) / 2) + 1) return true;
   const extent: Point[] = [[min.x, min.z], [max.x, min.z], [max.x, max.z], [min.x, max.z]];
-  const visible = landsdBuildingCoverage(extent, [model], [], heightAt);
+  const visible = landsdBuildingCoverage(extent, [model], [], (x, z) => heightAt(x, z) + terrainRetentionClearance);
   const projected = landsdBuildingCoverage(extent, [model]);
   return projected > 0 && visible >= minimumTerrainRetention * projected;
 }
@@ -189,7 +190,7 @@ export function landsdBuildingCoverage(
   if (!inside) return 0;
 
   const terrain = heightAt && Float32Array.from(samples, (inside, cell) => inside
-    ? heightAt(minX + (cell % size + .5) / scaleX, minZ + (Math.floor(cell / size) + .5) / scaleZ) + .15 : Infinity);
+    ? heightAt(minX + (cell % size + .5) / scaleX, minZ + (Math.floor(cell / size) + .5) / scaleZ) : Infinity);
   for (const model of models) {
     if (covered === inside) break;
     projectModel(model, size, minX, minZ, scaleX, scaleZ, cell => {
