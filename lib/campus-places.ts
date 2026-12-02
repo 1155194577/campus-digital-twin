@@ -142,10 +142,10 @@ export function searchPlaces(places: CampusPlace[], campusId: string, query: str
   return places.flatMap(place => {
     const names = [place.name, place.localName ?? ""].map(normalize);
     const aliases = placeAliases(campusId, place).map(normalize);
-    const exact = [...names, ...aliases].includes(term);
+    const rank = names.includes(term) ? 2 : aliases.includes(term) ? 1 : 0;
     const partialAlias = campusId === "csw" && place.kind === "building" && aliases.some(alias => alias.includes(term));
-    return exact || names.join(" ").includes(term) || partialAlias ? [{ place, exact }] : [];
-  }).sort((a, b) => Number(b.exact) - Number(a.exact)).map(({ place }) => place);
+    return rank || names.join(" ").includes(term) || partialAlias ? [{ place, rank }] : [];
+  }).sort((a, b) => b.rank - a.rank).map(({ place }) => place);
 }
 
 export function isTransitPlace(place: CampusPlace): place is TransitPlace {

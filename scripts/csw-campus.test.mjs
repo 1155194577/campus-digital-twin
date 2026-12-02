@@ -266,6 +266,14 @@ test("search finds each Nam Wah school wing by its distinct mapped name", () => 
   }
 });
 
+test("CSW exact display names rank ahead of exact aliases", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const places = enrichCswBuildings(csw, supplement).features.filter(feature => feature.kind === "building")
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const matches = searchPlaces(places, "csw", "The Globe");
+  assert.deepEqual(matches.slice(0, 2).map(place => place.name), ["The Globe", "Dragon Centre"]);
+});
+
 test("aerial, terrain, and LandsD 3D artifacts exist within the host budget", () => {
   const aerial = statSync(new URL("../public/data/csw-aerial.webp", import.meta.url));
   assert.ok(aerial.size > 500 * 1024 && aerial.size < 5 * 1024 * 1024, `${aerial.size} bytes`);
