@@ -824,7 +824,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
             (!terrainHeightAt || landsdModelClearsTerrain(model, terrainHeightAt));
           return model.visible;
         });
-        const coverage = proxy ? landsdBuildingCoverage(proxy.userData.feature.points, models, proxy.userData.feature.holes) : 0;
+        const coverage = proxy ? landsdBuildingCoverage(proxy.userData.feature.points, models, proxy.userData.feature.holes, terrainHeightAt) : 0;
         const replaces = coverage >= minimumBuildingCoverage;
         const partial = !replaces && proxy && terrain && coverage > 0 &&
           landsdPartialAboveFallback(coverage, Math.max(...models.map(model => landsdBuildingBounds(model).max.y)),

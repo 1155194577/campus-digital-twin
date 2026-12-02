@@ -188,6 +188,22 @@ test("LandsD terrain roof bounds use the campus frame before the first render", 
   assert.deepEqual(max.toArray(), [122.5, 50, -225]);
 });
 
+test("mostly buried model coverage does not replace the fallback footprint", () => {
+  const footprint = [[-5, -5], [5, -5], [5, 5], [-5, 5]];
+  const model = new Group();
+  model.add(new Mesh(new BoxGeometry(10, 1, 10)));
+  const highSection = new Mesh(new BoxGeometry(1, 8, 10));
+  highSection.position.x = -4.5;
+  model.add(highSection);
+  const heightAt = () => 2;
+  assert.ok(landsdModelClearsTerrain(model, heightAt));
+  assert.equal(landsdBuildingCoverage(footprint, [model]), 1);
+  const visibleCoverage = landsdBuildingCoverage(footprint, [model], [], heightAt);
+  assert.ok(visibleCoverage > .05 && visibleCoverage < .2);
+  assert.ok(visibleCoverage < minimumBuildingCoverage);
+  assert.equal(landsdPartialAboveFallback(visibleCoverage, 4, 2), false);
+});
+
 test("a LandsD plinth selects its building normally and lets route endpoint clicks through to the ground", () => {
   const frame = new Group();
   frame.position.set(50, 0, 70);
@@ -294,7 +310,7 @@ test("HKSTP and CUHK façade supplements replace visible fallback buildings in t
       if (baseline.has(featureId)) continue;
       const visible = models.filter(model => landsdModelHasTextures(model) &&
         landsdModelClearsTerrain(model, (x, z) => terrainHeight(terrain, x, z)));
-      if (landsdBuildingCoverage(feature.points, visible, feature.holes) >= minimumBuildingCoverage) replacements++;
+      if (landsdBuildingCoverage(feature.points, visible, feature.holes, (x, z) => terrainHeight(terrain, x, z)) >= minimumBuildingCoverage) replacements++;
     }
     assert.ok(replacements > 0, `${id} must use added photo-textured meshes on previously unmatched footprints`);
   }
