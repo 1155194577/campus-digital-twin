@@ -314,6 +314,27 @@ test("HKSTP and CUHK façade supplements replace visible fallback buildings in t
       if (visibleCoverage(feature, models) >= minimumBuildingCoverage) replacements++;
     }
     assert.ok(replacements > 0, `${id} must use added photo-textured meshes on previously unmatched footprints`);
+    if (id === "hkstp") {
+      const tower = features.get("way/600174015");
+      const fragment = features.get("landsd/1810137423/0/1");
+      const models = roots(() => true).filter(model => model.userData.featureId === tower.id &&
+        landsdModelHasTextures(model) && landsdModelClearsTerrain(model, heightAt));
+      const coveredFootprints = landsdCoveredFootprints([fragment], models, heightAt);
+      assert.deepEqual(coveredFootprints, [fragment]);
+      assert.equal(fragment.name, "");
+      const parts = [];
+      for (const model of models) model.traverse(part => {
+        if (!(part instanceof Mesh)) return;
+        part.userData.feature = tower;
+        part.userData.coveredFootprints = coveredFootprints;
+        parts.push(part);
+      });
+      const hit = pickCampusSurface(new Raycaster(new Vector3(-445, 180, -496), new Vector3(0, -1, 0)), parts, []);
+      assert.ok(hit);
+      assert.equal(pickedBuildingFeature(hit), tower);
+      hit.object.userData.coveredFootprints = [{ ...fragment, name: "Building block near an adjacent road" }];
+      assert.equal(pickedBuildingFeature(hit), tower);
+    }
     if (id === "cuhk") {
       const all = Map.groupBy(roots(() => true), child => child.userData.featureId);
       const franklin = "way/135265606", villageOffice = "way/166475878";
@@ -321,6 +342,7 @@ test("HKSTP and CUHK façade supplements replace visible fallback buildings in t
       assert.ok(visibleCoverage(features.get(villageOffice), all.get(villageOffice)) < .2, "Cheung Shue Tan village office still needs its fallback");
       const college = features.get("way/230185998");
       const tower = features.get("landsd/1810073539/0/0");
+      assert.equal(tower.name, "Tower Block");
       const models = all.get(college.id).filter(model =>
         landsdModelHasTextures(model) && landsdModelClearsTerrain(model, heightAt));
       const coverage = landsdBuildingCoverage(college.points, models, college.holes, heightAt);

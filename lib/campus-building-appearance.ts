@@ -169,7 +169,16 @@ export function pickableBuildingParts(parts: Mesh[], placingRouteEndpoint: boole
   return placingRouteEndpoint ? parts.filter(part => !part.userData.landsdPlinth) : parts;
 }
 
+const genericBuildingLabel = /^(?:(?:mapped building|unnamed|unknown|block|tower|structure)|(?:(?:apartment|commercial|hospital|industrial|public|residential|retail|school|service|university) )?building(?: block| under construction)?|village house|house|shelter|grandstand|warehouse|kiosk|covered structure|temporary structure|podium|footbridge|dormitory|changing rooms|garage|car park|place of worship|public toilets)(?: near .+)?$/i;
+
+function hasDistinctBuildingName(feature: Feature) {
+  return [feature.name, feature.localName].some(label => label?.trim() && !genericBuildingLabel.test(label.trim()));
+}
+
 export function pickedBuildingFeature({ object, point: { x, z } }: Intersection): Feature {
+  const primary = object.userData.feature as Feature;
+  const covered = object.userData.coveredFootprints as readonly Feature[] | undefined;
+  if (!covered?.length) return primary;
   const contains = (ring: readonly Point[]) => {
     let inside = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -178,8 +187,8 @@ export function pickedBuildingFeature({ object, point: { x, z } }: Intersection)
     }
     return inside;
   };
-  const covered = object.userData.coveredFootprints as readonly Feature[] | undefined;
-  return covered?.find(feature => contains(feature.points) && !feature.holes?.some(contains)) ?? object.userData.feature;
+  const containing = covered.filter(feature => contains(feature.points) && !feature.holes?.some(contains));
+  return containing.find(hasDistinctBuildingName) ?? (hasDistinctBuildingName(primary) ? primary : containing[0] ?? primary);
 }
 
 export function landsdBuildingCoverage(

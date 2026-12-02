@@ -12,7 +12,10 @@ export function enrichCampusBuildings(campus: Campus, supplement: CswBuildingSup
   if (!buildingSupplementCampusIds.has(campus.id)) return campus;
   const features = [...campus.features, ...supplement.buildings].map(feature => {
     const height = supplement.heights[feature.id];
-    const name = supplement.names?.[feature.id];
+    // CUHK's official hostel listing identifies this separately surveyed block.
+    const towerBlock = feature.id === "landsd/1810073539/0/0" && (campus.id === "cuhk" || campus.id === "combined") &&
+      !feature.name && !feature.localName ? { name: "Tower Block", localName: "晨興書院高座" } : undefined;
+    const name: Name | undefined = supplement.names?.[feature.id] ?? towerBlock;
     return height || name ? { ...feature, ...height, ...name, nameSource: name ? name.nameSource : feature.nameSource } : feature;
   });
   return { ...campus, features };
