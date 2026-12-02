@@ -19,6 +19,35 @@ export function landsdBuildingFiles(campusId: string) {
   return (landsdTiling[campusId] ?? []).map(tile => `/data/landsd-buildings-${tile}.glb`);
 }
 
+export function combinedLandsdFootprintResolver(footprints: readonly Feature[]) {
+  const surveyRecord = (id: string) => id.match(/^(landsd\/[^/]+)\/\d+\/\d+$/)?.[1];
+  const byRecord = new Map<string, Feature[]>();
+  const ids = new Set<string>();
+  for (const footprint of footprints) {
+    ids.add(footprint.id);
+    const key = surveyRecord(footprint.id);
+    if (!key) continue;
+    const parts = byRecord.get(key) ?? [];
+    parts.push(footprint);
+    byRecord.set(key, parts);
+  }
+  return (model: Object3D): string => {
+    const id = model.userData.featureId;
+    if (typeof id !== "string" || ids.has(id)) return id;
+    const key = surveyRecord(id);
+    if (!key) return id;
+    let best = id, bestCoverage = 0;
+    for (const part of byRecord.get(key) ?? []) {
+      const coverage = landsdBuildingCoverage(part.points, [model], part.holes);
+      if (coverage > bestCoverage) {
+        best = part.id;
+        bestCoverage = coverage;
+      }
+    }
+    return best;
+  };
+}
+
 export function landsdBuildingBounds(model: Object3D) {
   model.updateWorldMatrix(true, false);
   return new Box3().setFromObject(model);

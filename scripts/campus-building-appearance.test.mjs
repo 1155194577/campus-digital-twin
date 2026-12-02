@@ -5,7 +5,7 @@ import { Box3, BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { buildingRoofElevation, buildingShape, createLandsdPlinth, createRealFacadeTexture, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs } from "../lib/campus-building-appearance.ts";
-import { facadeDimensions, facadeStyleFor, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
+import { combinedLandsdFootprintResolver, facadeDimensions, facadeStyleFor, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
 import { decodeCampusTerrain, pickCampusSurface, terrainFootprintRange, terrainHeight } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 import { enrichCampusBuildings, enrichCswBuildings } from "../lib/csw-buildings.ts";
@@ -314,6 +314,38 @@ test("HKSTP and CUHK façade supplements replace visible fallback buildings in t
     }
     assert.ok(replacements > 0, `${id} must use added photo-textured meshes on previously unmatched footprints`);
   }
+});
+
+test("combined view matches CUHK photo models to renumbered surveyed footprint parts", async () => {
+  const read = name => readFileSync(new URL(`../public/data/${name}`, import.meta.url));
+  const json = name => JSON.parse(read(`${name}.json`));
+  const campus = enrichCampusBuildings(combineCampuses([json("hkstp"), json("cuhk")]), json("combined-buildings"));
+  const features = campus.features.filter(feature => feature.kind === "building");
+  const resolve = combinedLandsdFootprintResolver(features);
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(() => ({
+    name: "CombinedFacadeTestTextures",
+    loadTexture: () => Promise.resolve(new Texture()),
+  }));
+  const { x, z, scaleX } = landsdBuildingFrame(campus.center);
+  const roots = (await Promise.all(landsdBuildingFiles("combined").filter(path => path.includes("-facades")).map(async path => {
+    const bytes = read(path.split("/").pop());
+    const { scene } = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
+    scene.position.set(x, 0, z);
+    scene.scale.x = scaleX;
+    return scene.children;
+  }))).flat();
+  for (const record of ["1102440685", "1810199591"]) {
+    const original = `landsd/${record}/0/1`;
+    const target = `landsd/${record}/0/0`;
+    const model = roots.find(root => root.userData.featureId === original);
+    const footprint = features.find(feature => feature.id === target);
+    assert.ok(model && footprint && !features.some(feature => feature.id === original));
+    assert.equal(resolve(model), target);
+    assert.ok(landsdBuildingCoverage(footprint.points, [model], footprint.holes) >= minimumBuildingCoverage);
+  }
+  const outside = roots.find(root => root.userData.featureId === "landsd/1102439811/0/0");
+  assert.ok(outside && !features.some(feature => feature.id === outside.userData.featureId));
+  assert.equal(resolve(outside), outside.userData.featureId);
 });
 
 test("audit the original LandsD matches against base footprints, including the 12W annex", async t => {

@@ -23,7 +23,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainFootprintRange, terrainH
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { buildingRoofElevation, buildingShape, createLandsdPlinth, createRealFacadeTexture, facadeDimensions, facadeStyleFor, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs, sampleFacadeRoof, type FacadeStyle } from "@/lib/campus-building-appearance";
+import { buildingRoofElevation, buildingShape, combinedLandsdFootprintResolver, createLandsdPlinth, createRealFacadeTexture, facadeDimensions, facadeStyleFor, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs, sampleFacadeRoof, type FacadeStyle } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 import { decodeCampusPointCloud } from "@/lib/csw-point-cloud";
 
@@ -810,8 +810,10 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       scene.scale.x = scaleX;
       const byId = new Map(s.buildings.map(mesh => [mesh.userData.feature.id, mesh]));
       const modelsById = new Map<string, THREE.Object3D[]>();
+      const resolveFootprint = campus.id === "combined"
+        ? combinedLandsdFootprintResolver(s.buildings.map(mesh => mesh.userData.feature)) : undefined;
       for (const model of scene.children) {
-        const id = model.userData.featureId;
+        const id = resolveFootprint ? resolveFootprint(model) : model.userData.featureId;
         const models = modelsById.get(id) ?? [];
         models.push(model);
         modelsById.set(id, models);
