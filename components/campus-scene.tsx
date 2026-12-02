@@ -23,7 +23,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainFootprintRange, terrainH
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { buildingRoofElevation, buildingShape, createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "@/lib/campus-building-appearance";
+import { buildingRoofElevation, buildingShape, createLandsdPlinth, createRealFacadeTexture, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 import { decodeCswPointCloud } from "@/lib/csw-point-cloud";
 
@@ -48,6 +48,7 @@ type SceneState = {
   heightAt: (x: number, z: number) => number;
   groundMaterial: THREE.MeshStandardMaterial;
   roofMaterial: THREE.MeshStandardMaterial;
+  facadeMap?: THREE.Texture;
   buildingOutlines?: THREE.LineSegments;
   buildingClippingPlanes: THREE.Plane[];
   clipBuildingMaterial: (material: THREE.Material) => void;
@@ -195,6 +196,48 @@ function placeFrame(s: SceneState, place: CampusPlace, campus: Campus) {
 
 function buildingMaterial(mesh: BuildingMesh) {
   return Array.isArray(mesh.material) ? mesh.material[1] : mesh.material;
+}
+
+function cswFacadeTints(aerial: HTMLImageElement, campus: Campus, buildings: BuildingMesh[]) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return;
+  context.drawImage(aerial, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  for (const mesh of buildings) {
+    const { points } = mesh.userData.feature as Feature;
+    const [x, z] = points.reduce(([sx, sz], [px, pz]) => [sx + px, sz + pz], [0, 0]);
+    const col = Math.floor((.5 + x / points.length / campus.width) * canvas.width);
+    const row = Math.floor((.5 + z / points.length / campus.depth) * canvas.height);
+    if (col < 0 || col >= canvas.width || row < 0 || row >= canvas.height) continue;
+    const at = (row * canvas.width + col) * 4;
+    const roof = new THREE.Color().setRGB(data[at] / 255, data[at + 1] / 255, data[at + 2] / 255, THREE.SRGBColorSpace);
+    mesh.userData.realFacadeColor = new THREE.Color("#d7d7d7").lerp(roof, .3);
+  }
+}
+
+function repairMountSterlingAtlas(material: THREE.MeshStandardMaterial, originals: Map<THREE.Texture, THREE.Texture>) {
+  const original = material.map;
+  if (material.name !== "B323432208201063A0_001" || !original?.image) return;
+  let repaired = originals.get(original);
+  if (!repaired) {
+    const canvas = document.createElement("canvas");
+    const image = original.image;
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    liftLandsdGrayAtlasShadows(pixels.data);
+    context.putImageData(pixels, 0, 0);
+    repaired = original.clone();
+    repaired.source = new THREE.Source(canvas);
+    repaired.needsUpdate = true;
+    originals.set(original, repaired);
+  }
+  material.map = repaired;
 }
 
 function tintRealisticBuilding(mesh: BuildingMesh, realistic: THREE.Mesh[], highlighted: boolean) {
@@ -459,6 +502,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       const color = feature.name ? "#d3dce0" : "#e1e6e4";
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .85, metalness: .02, clippingPlanes }));
       projectRoofUVs(geometry, campus.width, campus.depth);
+      if (campus.id === "csw") projectFacadeUVs(geometry);
       clipToTerrain(mesh.material);
       mesh.position.y = base;
       if (feature.category === "plaza") plazaSurfaces.push({ points, height: roof + .1 });
@@ -743,11 +787,16 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     material.needsUpdate = true;
     s.roofMaterial.map = map;
     s.roofMaterial.needsUpdate = true;
+    if (campus.id === "csw") {
+      s.facadeMap = createRealFacadeTexture();
+      cswFacadeTints(groundImage, campus, s.buildings);
+    }
     for (const mesh of s.buildings) mesh.material = [s.roofMaterial, buildingMaterial(mesh)];
     if (s.buildingOutlines) s.buildingOutlines.visible = false;
     s.invalidate();
     const controller = new AbortController();
     const clippingMaterials = new Set<THREE.Material>();
+    const repairedAtlases = new Map<THREE.Texture, THREE.Texture>();
     const plinths: THREE.Mesh[] = [];
     let loaded: THREE.Group | undefined;
     const loadBuildings = async () => {
@@ -814,6 +863,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
             child.userData.feature = proxy.userData.feature;
             child.material.clippingPlanes = s.buildingClippingPlanes;
             if (!clippingMaterials.has(child.material)) {
+              if (campus.id === "csw" && child.material instanceof THREE.MeshStandardMaterial) repairMountSterlingAtlas(child.material, repairedAtlases);
               s.clipBuildingMaterial(child.material);
               clippingMaterials.add(child.material);
             }
@@ -835,13 +885,22 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       controller.abort();
       clippingMaterials.forEach(s.unclipBuildingMaterial);
       if (loaded) { s.groups.building.remove(loaded); disposeObject(loaded); }
+      for (const original of repairedAtlases.keys()) original.dispose();
       for (const plinth of plinths) {
         plinth.removeFromParent();
         plinth.geometry.dispose();
       }
       s.realisticBuildings.clear();
       s.realisticRoofs.length = 0;
-      for (const mesh of s.buildings) { mesh.visible = true; mesh.material = buildingMaterial(mesh); }
+      for (const mesh of s.buildings) {
+        const facade = buildingMaterial(mesh);
+        mesh.visible = true;
+        mesh.material = facade;
+        if (facade.map === s.facadeMap) { facade.map = null; facade.needsUpdate = true; }
+        delete mesh.userData.realFacadeColor;
+      }
+      s.facadeMap?.dispose();
+      s.facadeMap = undefined;
       if (s.buildingOutlines) s.buildingOutlines.visible = true;
       s.roofMaterial.map = null;
       map.dispose();
@@ -979,7 +1038,9 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         : mesh.userData.baseColor;
       const scheduled = scheduledBuildings?.has(mesh.userData.feature.id);
       const highlighted = Boolean(isSelected || scheduled || highlightedRegion && region);
-      material.color.set(isSelected ? "#317cff" : scheduled ? "#087e70" : baseColor);
+      material.color.set(isSelected ? "#317cff" : scheduled ? "#087e70" : groundImage && !highlighted ? mesh.userData.realFacadeColor ?? baseColor : baseColor);
+      const facadeMap = groundImage && !highlighted ? s.facadeMap ?? null : null;
+      if (material.map !== facadeMap) { material.map = facadeMap; material.needsUpdate = true; }
       material.emissive.set(isSelected ? "#092649" : "#000000");
       mesh.userData.highlighted = highlighted;
       if (groundImage) {

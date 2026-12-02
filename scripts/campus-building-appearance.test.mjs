@@ -4,7 +4,7 @@ import test from "node:test";
 import { Box3, BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Plane, PlaneGeometry, Raycaster, Shape, Texture, Vector2, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { buildingRoofElevation, buildingShape, createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { buildingRoofElevation, buildingShape, createLandsdPlinth, createRealFacadeTexture, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs } from "../lib/campus-building-appearance.ts";
 import { decodeCampusTerrain, pickCampusSurface, terrainFootprintRange, terrainHeight } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 import { enrichCswBuildings } from "../lib/csw-buildings.ts";
@@ -36,6 +36,30 @@ test("aerial roof caps use the same north-up UV coordinates as the campus ground
     assert.equal(uv.getY(i), positions.getZ(i) < 0 ? .75 : .25);
   }
   assert.deepEqual(Array.from(uv.array.slice(walls.start * 2)), before);
+});
+
+test("Real fallback façades tile in metres without replacing aerial roof UVs or introducing black texels", () => {
+  const geometry = new ExtrudeGeometry(buildingShape([[0, 0], [7, 0], [7, 14], [0, 14]]), { depth: 7, bevelEnabled: false }).rotateX(-Math.PI / 2);
+  projectRoofUVs(geometry, 50, 50);
+  const caps = geometry.groups.find(group => group.materialIndex === 0);
+  const walls = geometry.groups.find(group => group.materialIndex === 1);
+  const uv = geometry.getAttribute("uv");
+  const roof = uv.array.slice(caps.start * 2, (caps.start + caps.count) * 2);
+  projectFacadeUVs(geometry);
+  assert.deepEqual(uv.array.slice(caps.start * 2, (caps.start + caps.count) * 2), roof);
+  assert.equal(Math.max(...Array.from({ length: walls.count }, (_, i) => uv.getY(walls.start + i))), 2);
+  const texture = createRealFacadeTexture();
+  const shades = new Set(texture.image.data.filter((_, i) => i % 4 === 0));
+  assert.ok(shades.size > 1 && Math.min(...shades) > 160);
+  assert.ok(texture.generateMipmaps);
+  texture.dispose();
+  geometry.dispose();
+});
+
+test("Mount Sterling's dark neutral atlas patches are lifted without flattening coloured detail", () => {
+  const pixels = Uint8ClampedArray.of(60, 60, 60, 255, 61, 61, 61, 128, 50, 70, 90, 255, 130, 132, 131, 255);
+  liftLandsdGrayAtlasShadows(pixels);
+  assert.deepEqual([...pixels], [104, 104, 104, 255, 104, 104, 104, 128, 50, 70, 90, 255, 130, 132, 131, 255]);
 });
 
 test("CSW partial tower models preserve podium coverage and buried meshes cannot replace a fallback", () => {

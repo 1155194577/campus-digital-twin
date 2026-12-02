@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Path, Shape, Vector2, Vector3, MeshStandardMaterial, type Object3D } from "three";
+import { Box3, BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, Path, RepeatWrapping, Shape, SRGBColorSpace, Vector2, Vector3, MeshStandardMaterial, type Object3D } from "three";
 import type { Feature, Point } from "./types";
 
 const coverageResolution = 48;
@@ -218,5 +218,43 @@ export function projectRoofUVs(geometry: BufferGeometry, width: number, depth: n
     for (let i = group.start; i < group.start + group.count; i++) {
       uv.setXY(i, .5 + positions.getX(i) / width, .5 - positions.getZ(i) / depth);
     }
+  }
+}
+
+export function projectFacadeUVs(geometry: BufferGeometry) {
+  const positions = geometry.getAttribute("position"), normals = geometry.getAttribute("normal");
+  const uv = geometry.getAttribute("uv");
+  for (const group of geometry.groups) {
+    if (group.materialIndex !== 1) continue;
+    for (let i = group.start; i < group.start + group.count; i++) {
+      const alongWall = normals.getX(i) * positions.getZ(i) - normals.getZ(i) * positions.getX(i);
+      uv.setXY(i, alongWall / 3.5, positions.getY(i) / 3.5);
+    }
+  }
+}
+
+export function createRealFacadeTexture() {
+  const size = 32;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const shade = y < 3 ? 224 : (y >= 9 && y < 24 && x >= 5 && x < 27) ? 177 : 208;
+    data.set([shade, shade, shade, 255], (y * size + x) * 4);
+  }
+  const texture = new DataTexture(data, size, size);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function liftLandsdGrayAtlasShadows(pixels: Uint8ClampedArray) {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const min = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+    const max = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+    const lift = Math.max(0, 104 - max) * Math.max(0, 1 - (max - min) / 12);
+    for (let rgb = 0; rgb < 3; rgb++) pixels[i + rgb] += lift;
   }
 }
