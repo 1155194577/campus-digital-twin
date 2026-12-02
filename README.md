@@ -153,6 +153,20 @@ The `hkstp_companies` table holds the HKSTP company directory (company name, tec
 
 The SQL portal is powered by [sql.js](https://sql.js.org/) (SQLite compiled to WebAssembly, MIT/public-domain lineage), self-hosted at `public/sql-wasm.wasm` — no server, no upload, and queries stay on the device. Results are capped at 500 rows and can be downloaded as CSV.
 
+### MCP server
+
+The Cloudflare Worker (`worker/agent.ts` → `lib/mcp-server.ts`) exposes a read-only **Streamable HTTP MCP server** at `/mcp` and `/api/mcp` (`https://campus-digital-twin.1155194577.workers.dev/api/mcp`). It serves all 58 datasets in `public/data/` via 14 query tools (`list_datasets`, `list_campuses`, `search_buildings`, `get_building`, `search_food`, `search_bus_stops`, `search_accessibility`, `search_hkstp_companies`, `query_cuhk_hostels`, `query_cuhk_timetable`, `query_indoor_maps`, `query_pedestrian_graph`, `get_terrain_elevation`, `query_hk_datasets`) and MCP resources (`campus-twin://datasets`, `campus-twin://data/{filename}`), with direct download URLs for binary LiDAR point clouds, 3D GLB models, terrain grids, and aerial orthophotos.
+
+```json
+{
+  "mcpServers": {
+    "campus-digital-twin": {
+      "url": "https://campus-digital-twin.1155194577.workers.dev/api/mcp"
+    }
+  }
+}
+```
+
 ### Tactile print references
 
 **Compare print** uses images rendered from the [full-detail, slicer-checked Touch Mapper STLs](https://app.devin.ai/sessions/1a5ad4ae3862445fadd972f9d076d408), not the separate named-roads-only exports. The campus panel is clipped to the original generation bounds; outlines and paths can differ because it uses a separate OSM snapshot and does not simulate print relief.
