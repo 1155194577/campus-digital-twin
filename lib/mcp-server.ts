@@ -1,4 +1,5 @@
 import { cuhkBuildingRegion } from "./cuhk-regions.ts";
+import { enrichCampusBuildings, type CswBuildingSupplement } from "./csw-buildings.ts";
 import { decodeCampusTerrain, terrainHeight, type CampusTerrain } from "./campus-terrain.ts";
 import { combinedBounds } from "./combined-campus.ts";
 import { formatMinutes, type Timetable } from "./cuhk-timetable.ts";
@@ -17,6 +18,7 @@ const SERVER_VERSION = "1.0.0";
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
 const MAX_REQUEST_BYTES = 256 * 1024;
+const MAX_BATCH_SIZE = 10;
 const MAX_RESOURCE_INLINE_BYTES = 250 * 1024;
 const METERS_PER_DEGREE = 111320;
 const BASE_CAMPUSES = ["cuhk", "hkstp", "csw"] as const;
@@ -41,12 +43,6 @@ type JsonRpcResponse = {
   id: string | number | null;
   result?: unknown;
   error?: { code: number; message: string; data?: unknown };
-};
-
-type SupplementBuildings = {
-  buildings: Feature[];
-  heights?: Record<string, number>;
-  names?: Record<string, { name?: string; localName?: string } | string>;
 };
 
 type CompaniesSnapshot = {
@@ -82,7 +78,7 @@ type CuhkIndoorSnapshot = {
       names?: Record<string, string>;
       groundFloor?: string | null;
       bbox?: number[];
-      floors?: { id: string; name?: string; ordinal?: number | string }[];
+      floors?: { id: string; code?: string; name?: string; ordinal?: number | string }[];
     }[];
   }[];
   features: {
@@ -735,12 +731,12 @@ async function callTool(
       const hits: Hit[] = [];
 
       for (const id of campusIds) {
-        const campus = await cache.json<Campus>(`${id}.json`);
-        const list: Feature[] = [...campus.features];
-        if (includeSupplement) {
-          const sup = await cache.json<SupplementBuildings>(`${id}-buildings.json`);
-          list.push(...sup.buildings);
-        }
+        const baseCampus = await cache.json<Campus>(`${id}.json`);
+        const sup = await cache.json<CswBuildingSupplement>(`${id}-buildings.json`);
+        const campus = enrichCampusBuildings(baseCampus, sup);
+        const list: Feature[] = includeSupplement
+          ? campus.features
+          : campus.features.slice(0, baseCampus.features.length);
         for (const feature of list) {
           if (kind !== "all" && feature.kind !== kind) continue;
           if (category && !feature.category.toLowerCase().includes(category)) continue;
@@ -797,16 +793,17 @@ async function callTool(
       const id = typeof args.id === "string" ? args.id.trim() : "";
       const nameQuery = norm(args.name);
       if (!id && !nameQuery) throw new Error("Provide either 'id' or 'name'.");
-      const campus = await cache.json<Campus>(`${campusId}.json`);
+      const baseCampus = await cache.json<Campus>(`${campusId}.json`);
+      const sup = await cache.json<CswBuildingSupplement>(`${campusId}-buildings.json`);
+      const campus = enrichCampusBuildings(baseCampus, sup);
       let feature: Feature | undefined;
       if (id) {
         feature = campus.features.find(f => f.id === id);
-        if (!feature) {
-          const sup = await cache.json<SupplementBuildings>(`${campusId}-buildings.json`);
-          feature = sup.buildings.find(f => f.id === id);
-        }
       } else {
+        const buildingsOnly = campus.features.filter(f => f.kind === "building");
         feature =
+          buildingsOnly.find(f => f.name.toLowerCase() === nameQuery || f.localName?.toLowerCase() === nameQuery) ??
+          buildingsOnly.find(f => matchesText(nameQuery, [f.name, f.localName, ...(f.nameAliases ?? [])])) ??
           campus.features.find(f => f.name.toLowerCase() === nameQuery || f.localName?.toLowerCase() === nameQuery) ??
           campus.features.find(f => matchesText(nameQuery, [f.name, f.localName, ...(f.nameAliases ?? [])]));
       }
@@ -881,7 +878,11 @@ async function callTool(
         }
       }
       if (nearLat !== undefined && nearLon !== undefined) {
-        results.sort((a, b) => (Number(a.distance_m) || Infinity) - (Number(b.distance_m) || Infinity));
+        results.sort(
+          (a, b) =>
+            (typeof a.distance_m === "number" ? a.distance_m : Infinity) -
+            (typeof b.distance_m === "number" ? b.distance_m : Infinity),
+        );
       }
       return { total_matches: results.length, returned: Math.min(limit, results.length), truncated: results.length > limit, places: results.slice(0, limit) };
     }
@@ -909,7 +910,7 @@ async function callTool(
           if (shelter && (s.tags.shelter ?? "").toLowerCase() !== shelter) continue;
           if (tactile && (s.tags.tactile_paving ?? "").toLowerCase() !== tactile) continue;
           if (wheelchair && (s.tags.wheelchair ?? "").toLowerCase() !== wheelchair) continue;
-          if (route && !allRoutes.some(r => r.toLowerCase() === route || r.toLowerCase().includes(route))) continue;
+          if (route && !allRoutes.some(r => r.toLowerCase() === route)) continue;
           if (query && !matchesText(query, [s.name, s.localName, extra.official, ...allRoutes])) continue;
           let dist: number | undefined;
           if (nearLat !== undefined && nearLon !== undefined) {
@@ -932,7 +933,11 @@ async function callTool(
         }
       }
       if (nearLat !== undefined && nearLon !== undefined) {
-        results.sort((a, b) => (Number(a.distance_m) || Infinity) - (Number(b.distance_m) || Infinity));
+        results.sort(
+          (a, b) =>
+            (typeof a.distance_m === "number" ? a.distance_m : Infinity) -
+            (typeof b.distance_m === "number" ? b.distance_m : Infinity),
+        );
       }
       return { total_matches: results.length, returned: Math.min(limit, results.length), truncated: results.length > limit, stops: results.slice(0, limit) };
     }
@@ -973,7 +978,11 @@ async function callTool(
         });
       }
       if (nearLat !== undefined && nearLon !== undefined) {
-        matched.sort((a, b) => (Number(a.distance_m) || Infinity) - (Number(b.distance_m) || Infinity));
+        matched.sort(
+          (a, b) =>
+            (typeof a.distance_m === "number" ? a.distance_m : Infinity) -
+            (typeof b.distance_m === "number" ? b.distance_m : Infinity),
+        );
       }
       return {
         campus: "cuhk",
@@ -1119,10 +1128,10 @@ async function callTool(
 
       if (source === "all" || source === "cuhk") {
         const snap = await cache.json<CuhkIndoorSnapshot>("cuhk-indoor.json");
-        const buildingNameById = new Map<string, { venue: string; building: string }>();
-        const floorNameById = new Map<string, string>();
+        const buildingNameById = new Map<string, { venueId: string; venue: string; building: string }>();
+        const floorInfoById = new Map<string, { code: string; ordinal: string }>();
         for (const v of snap.venues) {
-          if (!venueQ || matchesText(venueQ, [v.id, v.name, ...v.buildings.map(b => b.name)])) {
+          if (!venueQ || matchesText(venueQ, [v.id, v.name, ...v.buildings.flatMap(b => [b.id, b.name])])) {
             venuesOut.push({
               source: "cuhk",
               id: v.id,
@@ -1131,14 +1140,17 @@ async function callTool(
                 id: b.id,
                 name: b.name,
                 bbox: b.bbox ?? null,
-                floors: (b.floors ?? []).map(f => ({ id: f.id, name: f.name ?? null, ordinal: f.ordinal ?? null })),
+                floors: (b.floors ?? []).map(f => ({ id: f.id, code: f.code ?? f.name ?? null, ordinal: f.ordinal ?? null })),
               })),
             });
           }
           for (const b of v.buildings) {
-            buildingNameById.set(b.id, { venue: v.name, building: b.name });
+            buildingNameById.set(b.id, { venueId: v.id, venue: v.name, building: b.name });
             for (const f of b.floors ?? []) {
-              floorNameById.set(f.id, String(f.name ?? f.ordinal ?? ""));
+              floorInfoById.set(f.id, {
+                code: String(f.code ?? f.name ?? ""),
+                ordinal: f.ordinal !== undefined && f.ordinal !== null ? String(f.ordinal) : "",
+              });
             }
           }
         }
@@ -1150,10 +1162,14 @@ async function callTool(
             if (kind !== "all" && fKind !== kind) continue;
             const bId = String(p.buildingId ?? p["ref:building"] ?? "");
             const meta = buildingNameById.get(bId);
-            if (venueQ && !matchesText(venueQ, [bId, meta?.venue, meta?.building])) continue;
-            const levelId = String(p["ref:level"] ?? "");
-            const floorLabel = String(p.ordinal ?? floorNameById.get(levelId) ?? (fKind === "floor" ? p.name : ""));
-            if (floorQ && !floorLabel.toLowerCase().includes(floorQ)) continue;
+            if (venueQ && !matchesText(venueQ, [meta?.venueId, bId, meta?.venue, meta?.building])) continue;
+            const levelId = String(p["ref:level"] ?? (fKind === "floor" ? p.id ?? "" : ""));
+            const fInfo = floorInfoById.get(levelId);
+            const floorCode = fInfo?.code || (fKind === "floor" ? String(p.name ?? "") : "");
+            const floorOrd = p.ordinal !== undefined && p.ordinal !== null ? String(p.ordinal) : fInfo?.ordinal ?? "";
+            const floorLabel = floorCode || floorOrd;
+            if (floorQ && !matchesText(floorQ, [floorCode, floorOrd, levelId])) continue;
+            const category = String(p.place ?? p.unit ?? p.category ?? "");
             if (
               query &&
               !matchesText(query, [
@@ -1161,8 +1177,7 @@ async function callTool(
                 String(p["name:en"] ?? ""),
                 String(p["name:zh-Hant"] ?? ""),
                 String(p["name:zh-Hans"] ?? ""),
-                String(p.category ?? ""),
-                String(p.place ?? ""),
+                category,
               ])
             ) {
               continue;
@@ -1171,14 +1186,16 @@ async function callTool(
             if (featuresOut.length < limit) {
               featuresOut.push({
                 source: "cuhk",
+                venue_id: meta?.venueId ?? null,
                 venue: meta?.venue ?? null,
+                building_id: bId || null,
                 building: meta?.building ?? null,
                 floor: floorLabel || null,
                 kind: fKind,
                 id: p.id ?? null,
                 name: p.name ?? null,
                 name_zh: p["name:zh-Hant"] ?? null,
-                category: p.category ?? p.place ?? null,
+                category: category || null,
                 geometry_type: f.geometry?.type ?? null,
               });
             }
@@ -1206,9 +1223,27 @@ async function callTool(
             const p = f.properties;
             const fKind = String(p.kind ?? "");
             if (kind !== "all" && fKind !== kind) continue;
-            if (venueQ && !matchesText(venueQ, [mtr.venue.name, mtr.venue.localName, "mtr", String(p.building ?? "")])) continue;
-            const floorLabel = String(p.levelShort ?? p.level ?? p.ordinal ?? "");
-            if (floorQ && !matchesText(floorQ, [floorLabel, String(p.level ?? ""), String(p.ordinal ?? "")])) continue;
+            if (
+              venueQ &&
+              !matchesText(venueQ, [
+                mtr.venue.id,
+                String(p["ref:venue"] ?? ""),
+                String(p["ref:building"] ?? ""),
+                mtr.venue.name,
+                mtr.venue.localName,
+                "mtr",
+                String(p.building ?? ""),
+              ])
+            ) {
+              continue;
+            }
+            const floorFields = [
+              String(p.levelShort ?? ""),
+              String(p.level ?? ""),
+              String(p.ordinal ?? ""),
+              ...(fKind === "floor" ? [String(p.name ?? ""), String(p.localName ?? "")] : []),
+            ];
+            if (floorQ && !matchesText(floorQ, floorFields)) continue;
             if (query && !matchesText(query, [String(p.name ?? ""), String(p.localName ?? ""), String(p.category ?? "")])) continue;
             totalFeatures++;
             if (featuresOut.length < limit) {
@@ -1419,13 +1454,22 @@ async function callTool(
         const nearLat = parseOptionalNumber(args.near_lat);
         const nearLon = parseOptionalNumber(args.near_lon);
         const radiusM = parseOptionalNumber(args.radius_m);
+        let districtZhByEn: Map<string, string> | null = null;
+        if (district) {
+          const vi = await cache.json<ViHkSnapshot>("vi-hk.json");
+          districtZhByEn = new Map(vi.districts.map(d => [d.en.toLowerCase(), d.zh]));
+        }
         const matched = snap.cameras
           .map(c => {
             const dist = nearLat !== undefined && nearLon !== undefined ? distanceMeters(nearLat, nearLon, c.lat, c.lon) : undefined;
             return { ...c, ...(dist !== undefined ? { distance_m: Math.round(dist) } : {}) };
           })
           .filter(c => {
-            if (district && !(c.district ?? "").toLowerCase().includes(district)) return false;
+            if (district) {
+              const en = c.district ?? "";
+              const zh = districtZhByEn?.get(en.toLowerCase()) ?? "";
+              if (!matchesText(district, [en, zh])) return false;
+            }
             if (query && !matchesText(query, [c.id, c.name, c.localName, c.district, c.direction])) return false;
             if (radiusM !== undefined && c.distance_m !== undefined && c.distance_m > radiusM) return false;
             return true;
@@ -1821,9 +1865,17 @@ export function createMcpHandler(fetcher: AssetFetcher) {
       if (parsed.length === 0) {
         return mcpJson({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Empty JSON-RPC batch." } }, 400);
       }
-      const responses = (
-        await Promise.all(parsed.map(item => handleRpc((item ?? {}) as JsonRpcRequest, cache, origin)))
-      ).filter((r): r is JsonRpcResponse => r !== null);
+      if (parsed.length > MAX_BATCH_SIZE) {
+        return mcpJson(
+          { jsonrpc: "2.0", id: null, error: { code: -32600, message: `JSON-RPC batch exceeds limit of ${MAX_BATCH_SIZE} requests.` } },
+          400,
+        );
+      }
+      const responses: JsonRpcResponse[] = [];
+      for (const item of parsed) {
+        const res = await handleRpc((item ?? {}) as JsonRpcRequest, cache, origin);
+        if (res !== null) responses.push(res);
+      }
       if (responses.length === 0) return new Response(null, { status: 202, headers: CORS_HEADERS });
       return mcpJson(responses, 200);
     }

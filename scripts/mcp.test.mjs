@@ -236,3 +236,46 @@ test("timetable, indoor maps, pedestrian graph, routing, terrain elevation, and 
   assert.equal(jyut.readings.length, 6);
   assert.ok(jyut.readings.every(r => typeof r.jyutping === "string" && r.jyutping.length > 0));
 });
+
+test("review regression checks: batch limits, exact routes, zero-distance sort, indoor IDs/floors/units, building enrichment, Chinese CCTV districts", async () => {
+  // SEC_0001: oversized JSON-RPC batch rejected
+  const oversized = Array.from({ length: 11 }, (_, i) => ({ jsonrpc: "2.0", id: i + 1, method: "ping" }));
+  const batchRes = await worker.fetch(
+    new Request("https://twin.example/api/mcp", { method: "POST", body: JSON.stringify(oversized) }),
+    env,
+  );
+  assert.equal(batchRes.status, 400);
+  assert.equal((await batchRes.json()).error.code, -32600);
+
+  // BUG_0001 + BUG_0004 + BUG_0005: indoor floor codes, venue/building IDs, and unit categories
+  const dir = await callTool("query_indoor_maps", { list_venues: true });
+  const cuhkVenue = dir.venues.find(v => v.source === "cuhk");
+  const mtrVenue = dir.venues.find(v => v.source === "mtr");
+  const byCuhkVenueId = await callTool("query_indoor_maps", { source: "cuhk", venue: cuhkVenue.id, floor: "2F", kind: "unit", query: "restroom" });
+  assert.ok(byCuhkVenueId.total_matches > 0);
+  const byMtrVenueId = await callTool("query_indoor_maps", { source: "mtr", venue: mtrVenue.id, floor: "Concourse Level", kind: "floor" });
+  assert.ok(byMtrVenueId.total_matches > 0);
+
+  // BUG_0002: exact route match for route "2" excludes "582" / "72"
+  const route2 = await callTool("search_bus_stops", { campus: "all", route: "2", limit: 50 });
+  assert.ok(route2.total_matches > 0);
+  assert.ok(route2.stops.every(s => s.routes.some(r => r.toLowerCase() === "2")));
+
+  // BUG_0003 + BUG_0006: surveyed LandsD names/heights applied & get_building prefers building over road
+  const towerBlock = await callTool("get_building", { campus: "cuhk", name: "Tower Block" });
+  assert.equal(towerBlock.found, true);
+  assert.equal(towerBlock.building.id, "landsd/1810073539/0/0");
+  const hub = await callTool("get_building", { campus: "cuhk", name: "University Station Cycling Entry/Exit Hub" });
+  if (hub.found) assert.equal(hub.building.kind, "building");
+
+  // BUG_0007: zero-metre exact coordinate match sorts first in proximity queries
+  const firstFood = (await callTool("search_food", { campus: "cuhk", limit: 1 })).places[0];
+  const nearFood = await callTool("search_food", { campus: "cuhk", near_lat: firstFood.lat, near_lon: firstFood.lon, limit: 5 });
+  assert.equal(nearFood.places[0].distance_m, 0);
+
+  // BUG_0008: Chinese district name matches TD CCTV cameras
+  const shatinZh = await callTool("query_hk_datasets", { dataset: "td_cctv", district: "沙田" });
+  const shatinEn = await callTool("query_hk_datasets", { dataset: "td_cctv", district: "Sha Tin" });
+  assert.equal(shatinZh.total_matches, shatinEn.total_matches);
+  assert.ok(shatinZh.total_matches > 0);
+});
