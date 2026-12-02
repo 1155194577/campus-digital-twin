@@ -36,36 +36,10 @@ export function landsdBuildingFrame([lat, lon]: Campus["center"]) {
 const sameLine = (a: Point[], b: Point[]) =>
   a.length === b.length && a.every(([x, y], i) => Math.abs(x - b[i][0]) < 0.1 && Math.abs(y - b[i][1]) < 0.1);
 
-type Bounds = [number, number, number, number];
-
-function pointBounds(points: Point[]): Bounds {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const [x, y] of points) {
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-  }
-  return [minX, minY, maxX, maxY];
-}
-
-function sameLandsdPart(a: Bounds, b: Bounds) {
-  const overlapX = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
-  const overlapY = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
-  if (overlapX <= 0 || overlapY <= 0) return false;
-  const areaA = (a[2] - a[0]) * (a[3] - a[1]);
-  const areaB = (b[2] - b[0]) * (b[3] - b[1]);
-  const minArea = Math.min(areaA, areaB);
-  return minArea > 0 && overlapX * overlapY >= 0.5 * minArea;
-}
-
-const landsdBuildingId = (id: string) => (id.startsWith("landsd/") ? id.split("/")[1] : null);
-
 export function combineCampuses(sources: readonly Campus[]): Campus {
   const lat = combinedLat, lon = combinedLon;
   const factor = metresPerDegree * Math.cos(lat * Math.PI / 180);
   const features = new Map<string, Feature>();
-  const landsdParts = new Map<string, Array<{ sourceId: string; id: string; bounds: Bounds }>>();
   const coastline: Point[][] = [];
   const walkDetails: NonNullable<Campus["walkDetails"]> = {};
   for (const source of sources) {
@@ -76,25 +50,6 @@ export function combineCampuses(sources: readonly Campus[]): Campus {
     for (const feature of source.features) {
       const moved: Feature = { ...feature, points: feature.points.map(move) };
       if (feature.holes) moved.holes = feature.holes.map(hole => hole.map(move));
-      const buildingId = landsdBuildingId(feature.id);
-      if (buildingId) {
-        const bounds = pointBounds(moved.points);
-        const existing = landsdParts.get(buildingId) ?? [];
-        const match = existing.find(entry => entry.sourceId !== source.id && sameLandsdPart(entry.bounds, bounds));
-        if (match) {
-          const previous = features.get(match.id)!;
-          const keepPrevious = (previous.area ?? 0) >= (moved.area ?? 0);
-          const merged = keepPrevious ? mergeFeatureHeight(previous, moved) : mergeFeatureHeight({ ...moved, id: match.id }, previous);
-          features.set(match.id, merged);
-          if (!keepPrevious) match.bounds = bounds;
-          continue;
-        }
-        if (features.has(moved.id)) moved.id = `${moved.id}@${source.id}`;
-        features.set(moved.id, moved);
-        existing.push({ sourceId: source.id, id: moved.id, bounds });
-        landsdParts.set(buildingId, existing);
-        continue;
-      }
       const previous = features.get(feature.id);
       if (previous) {
         const keepPrevious = hasName(previous) || (!hasName(moved) && (previous.area ?? 0) >= (moved.area ?? 0));

@@ -44,11 +44,15 @@ const initialCampusId = "hkstp";
 const campuses = [{id:"hkstp",short:"HKSTP",label:"HKSTP campus",name:"Hong Kong Science Park",tag:"Science & innovation"},{id:"cuhk",short:"CUHK",label:"CUHK campus",name:"The Chinese University of Hong Kong",tag:"Education & research"},{id:"csw",short:"CSW",label:"Cheung Sha Wan campus",name:"Cheung Sha Wan",tag:"Urban Kowloon"},{id:combinedCampusId,short:"HKSTP + CUHK",label:"HKSTP + CUHK combined",name:"Hong Kong Science Park and CUHK",tag:"Joined view"}];
 const groundDataCampusIds = new Set(["hkstp","cuhk","csw",combinedCampusId]);
 const pointCloudCampusIds = groundDataCampusIds;
+async function loadCampusSnapshot(id: string, signal: AbortSignal): Promise<Campus> {
+  const response = await fetch(`/data/${id}.json`, { signal });
+  if (!response.ok) throw new Error("Campus data could not be loaded. Please try again.");
+  return await response.json() as Campus;
+}
 async function loadCampus(id: string, signal: AbortSignal): Promise<Campus> {
-  const snapshot = fetch(`/data/${id}.json`, { signal }).then(async response => {
-    if (!response.ok) throw new Error("Campus data could not be loaded. Please try again.");
-    return await response.json() as Campus;
-  });
+  const snapshot = id === combinedCampusId
+    ? Promise.all(combinedSourceIds.map(sourceId => loadCampusSnapshot(sourceId, signal))).then(combineCampuses)
+    : loadCampusSnapshot(id, signal);
   if (!buildingSupplementCampusIds.has(id)) return snapshot;
   const buildings = fetch(`/data/${id}-buildings.json`, { signal }).then(async response =>
     response.ok ? await response.json() as CswBuildingSupplement : null
@@ -177,7 +181,7 @@ export default function CampusApp() {
     if (!locationReady) return;
     const controller=new AbortController();
     setCampus(null);setLoading(true);setSceneReady(false);setError("");setQuery("");setModelFiles([]);setAction(null);setDeviceId(null);setAccessibility(null);
-    (campusId===combinedCampusId?Promise.all(combinedSourceIds.map(id=>loadCampus(id,controller.signal))).then(combineCampuses):loadCampus(campusId,controller.signal)).then(data=>{setCampus(data);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
+    loadCampus(campusId,controller.signal).then(data=>{setCampus(data);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
     return ()=>controller.abort();
   },[campusId, locationReady]);
   useEffect(()=>{

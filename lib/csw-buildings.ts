@@ -1,7 +1,7 @@
 import type { Campus, Feature } from "./types";
 
 export const cswBuildingSource = "https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637223748322_25497";
-export const buildingSupplementCampusIds = new Set(["hkstp", "cuhk", "csw"]);
+export const buildingSupplementCampusIds = new Set(["hkstp", "cuhk", "csw", "combined"]);
 
 type Height = Pick<Feature, "height" | "heightEstimated" | "heightSource" | "roofElevation">;
 export type CswBuildingSupplement = { heights: Record<string, Height>; buildings: Feature[] };

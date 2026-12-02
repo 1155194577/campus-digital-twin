@@ -1,6 +1,6 @@
 """Supplement campuses with iB1000 buildings and measured roof heights.
 
-Usage: python scripts/prepare_csw_buildings.py [--campus csw|cuhk|hkstp ...] [--cache /path/to/cache]
+Usage: python scripts/prepare_csw_buildings.py [--campus csw|cuhk|hkstp|combined ...] [--cache /path/to/cache]
 Requires NumPy, pyproj and Shapely. Run after prepare_csw_point_cloud.py.
 Source: Lands Department iB1000 Building layer, via CSDI (see DATA-LICENSE.md).
 """
@@ -20,7 +20,7 @@ from shapely.geometry import Polygon, box, shape
 from shapely.ops import transform
 from shapely.strtree import STRtree
 
-from prepare_terrain import DATA, METRES_PER_DEGREE
+from prepare_terrain import COMBINED_BOUNDS, DATA, METRES_PER_DEGREE
 
 PROFILE = "csdi_landsd_rcd_1637223748322_25497"
 URL = "https://pgrst.open-data.hk/building"
@@ -145,8 +145,38 @@ def exposed_roof(index, footprints, names, osm_heights, tree):
     return footprint.difference(union_all(inside)) if inside else footprint
 
 
+def load_campus(campus_id):
+    if campus_id != "combined":
+        return json.loads((DATA / f"{campus_id}.json").read_text())
+    west, south, east, north = COMBINED_BOUNDS
+    lat, lon = (south + north) / 2, (west + east) / 2
+    factor = METRES_PER_DEGREE * math.cos(math.radians(lat))
+    features = {}
+    for source_id in ("hkstp", "cuhk"):
+        source = json.loads((DATA / f"{source_id}.json").read_text())
+        source_lat, source_lon = source["center"]
+        scale = factor / (METRES_PER_DEGREE * math.cos(math.radians(source_lat)))
+        dx, dy = (source_lon - lon) * factor, (lat - source_lat) * METRES_PER_DEGREE
+
+        def move(point):
+            return [round(point[0] * scale + dx, 2), round(point[1] + dy, 2)]
+
+        for feature in source["features"]:
+            previous = features.get(feature["id"])
+            prev_named = previous is not None and bool(previous["name"].strip() or (previous.get("localName") or "").strip())
+            curr_named = bool(feature["name"].strip() or (feature.get("localName") or "").strip())
+            if previous is not None and (prev_named or (not curr_named and (previous.get("area") or 0) >= (feature.get("area") or 0))):
+                continue
+            moved = {**feature, "points": [move(p) for p in feature["points"]]}
+            if feature.get("holes"):
+                moved["holes"] = [[move(p) for p in hole] for hole in feature["holes"]]
+            features[feature["id"]] = moved
+    return dict(id="combined", center=[lat, lon], width=round((east - west) * factor),
+                depth=round((north - south) * METRES_PER_DEGREE), features=list(features.values()))
+
+
 def build_campus(campus_id, cache_root=None):
-    campus = json.loads((DATA / f"{campus_id}.json").read_text())
+    campus = load_campus(campus_id)
     w, d = campus["width"], campus["depth"]
     lat, lon = campus["center"]
     scale = METRES_PER_DEGREE * math.cos(math.radians(lat))
@@ -316,7 +346,7 @@ def build_campus(campus_id, cache_root=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--campus", nargs="+", choices=("csw", "cuhk", "hkstp"), default=["csw"],
+    parser.add_argument("--campus", nargs="+", choices=("csw", "cuhk", "hkstp", "combined"), default=["csw"],
                         help="campus ID(s) to build (default: csw)")
     parser.add_argument("--cache", type=Path)
     args = parser.parse_args()

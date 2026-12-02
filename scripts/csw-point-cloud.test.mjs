@@ -80,15 +80,19 @@ test("CUHK and HKSTP iB1000 + LiDAR building supplements produce valid extrusion
   const cuhkRaw = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url)));
   const hkstpSupp = JSON.parse(readFileSync(new URL("../public/data/hkstp-buildings.json", import.meta.url)));
   const cuhkSupp = JSON.parse(readFileSync(new URL("../public/data/cuhk-buildings.json", import.meta.url)));
+  const combinedSupp = JSON.parse(readFileSync(new URL("../public/data/combined-buildings.json", import.meta.url)));
   const hkstp = enrichCampusBuildings(hkstpRaw, hkstpSupp);
   const cuhk = enrichCampusBuildings(cuhkRaw, cuhkSupp);
+  const combined = enrichCampusBuildings(combineCampuses([hkstpRaw, cuhkRaw]), combinedSupp);
 
   assert.ok(Object.keys(hkstpSupp.heights).length >= 140);
   assert.ok(hkstpSupp.buildings.length >= 100);
   assert.ok(Object.keys(cuhkSupp.heights).length >= 650);
   assert.ok(cuhkSupp.buildings.length >= 1000);
+  assert.ok(Object.keys(combinedSupp.heights).length >= 750);
+  assert.ok(combinedSupp.buildings.length >= 1200);
 
-  for (const [id, campus, supp] of [["hkstp", hkstp, hkstpSupp], ["cuhk", cuhk, cuhkSupp]]) {
+  for (const [id, campus, supp] of [["hkstp", hkstp, hkstpSupp], ["cuhk", cuhk, cuhkSupp], ["combined", combined, combinedSupp]]) {
     const buildings = campus.features.filter(feature => feature.kind === "building");
     assert.equal(new Set(buildings.map(feature => feature.id)).size, buildings.length, `${id} unique ids`);
     for (const feature of buildings) {
@@ -112,21 +116,22 @@ test("CUHK and HKSTP iB1000 + LiDAR building supplements produce valid extrusion
   assert.ok(cuhkById.get("way/1345999842").height < 12, "Lakeside 1 podium stays at podium height");
   assert.ok(cuhkById.get("way/1345999841").height < 12, "Lakeside 2 podium stays at podium height");
 
-  // Combined view transforms courtyard holes into the combined coordinate frame
-  // and keeps surveyed heights when one campus copy only has an estimate.
-  const combined = combineCampuses([hkstp, cuhk]);
+  // Combined view enriches the joined raw snapshot directly with combined-buildings.json
+  // (no duplicate Staff Student Centre footprint, accurate heights, courtyard holes preserved).
   const combinedById = new Map(combined.features.map(feature => [feature.id, feature]));
-  assert.equal(combinedById.get("way/135264060").height, 29.2, "PGH 5 keeps CUHK surveyed LandsD height");
+  assert.equal(combinedById.get("way/135264060").height, 29.2, "PGH 5 keeps surveyed LandsD height");
   assert.equal(combinedById.get("way/135264060").heightSource, "landsd");
-  assert.equal(combinedById.get("way/493826590").height, 49.8, "20E keeps HKSTP surveyed LandsD height");
+  assert.equal(combinedById.get("way/493826590").height, 49.8, "20E keeps surveyed LandsD height");
   assert.equal(combinedById.get("way/493826590").heightSource, "landsd");
-  // Combined view deduplicates overlapping LandsD supplement parts across campuses
-  // without dropping distinct parts that share a campus-local part number.
-  const b9882 = combined.features.filter(feature => feature.id.startsWith("landsd/1102439882/"));
-  assert.equal(b9882.filter(feature => feature.area > 300).length, 1, "1102439882 large footprint appears once");
   const b9919 = combined.features.filter(feature => feature.id.startsWith("landsd/1102439919/"));
-  assert.ok(b9919.some(feature => feature.area > 600), "1102439919 CUHK wing is not dropped by local ID collision");
-  assert.equal(b9919.length, 2, "1102439919 overlapping sliver is deduplicated");
+  assert.equal(b9919.length, 2, "1102439919 keeps only its uncovered wings beside Staff Student Centre");
+  assert.ok(b9919.some(feature => feature.area > 600) && b9919.some(feature => feature.area < 100));
+
+  // combineCampuses also preserves surveyed heights if called on already-enriched campuses.
+  const mergedEnriched = combineCampuses([hkstp, cuhk]);
+  const mergedById = new Map(mergedEnriched.features.map(feature => [feature.id, feature]));
+  assert.equal(mergedById.get("way/135264060").height, 29.2);
+  assert.equal(mergedById.get("way/493826590").height, 49.8);
 
   const withHoles = combined.features.find(feature => feature.holes?.length);
   assert.ok(withHoles, "combined view preserves courtyard holes");
