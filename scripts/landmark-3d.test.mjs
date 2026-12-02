@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { inflateSync } from "node:zlib";
+import { Box3, BoxGeometry, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { cuhkBuildingRegion } from "../lib/cuhk-regions.ts";
+import { fitGateOfWisdom, gateOfWisdomAsset, gateOfWisdomId, gateOfWisdomPlacement } from "../lib/gate-of-wisdom.ts";
 import { naCollegeArea } from "../lib/na-college-map.ts";
 import { pathOnPlatforms, pathSurfaceSegments } from "../lib/path-polygon.ts";
 import { decodeCampusTerrain, terrainHeight, terrainSegment } from "../lib/campus-terrain.ts";
@@ -54,6 +57,45 @@ test("named artwork landmarks are mapped and labelled", () => {
     assert.ok(feature.points.length >= 4);
     assert.ok(feature.height > 0 && feature.heightEstimated);
   }
+});
+
+test("Johnny's coloured Gate of Wisdom replaces the solid placeholder at its mapped footprint", async () => {
+  const feature = byId.get(gateOfWisdomId);
+  const placement = gateOfWisdomPlacement(feature);
+  const data = readFileSync(new URL(`../public${gateOfWisdomAsset}`, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(data).buffer, "");
+  const material = new MeshStandardMaterial();
+  const mesh = new Mesh(new BoxGeometry(), material);
+  mesh.userData.feature = feature;
+  fitGateOfWisdom(scene, mesh, material, placement, 100);
+
+  const bounds = new Box3().setFromObject(mesh, true);
+  const size = bounds.getSize(new Vector3());
+  assert.equal(mesh.userData.feature, feature);
+  assert.equal(bounds.min.y, 100);
+  assert.ok(Math.abs(bounds.getCenter(new Vector3()).z - -29.16) < .03);
+  assert.ok(size.x > 2.3 && size.x < 2.7 && size.z > 5 && size.z < 5.2);
+  assert.ok(size.y > 2.8 && size.y < 3.1);
+  assert.ok(Math.abs(size.y - placement.height) < .001);
+  assert.ok(material.vertexColors);
+  const colors = mesh.geometry.getAttribute("color");
+  assert.equal(colors.count, mesh.geometry.getAttribute("normal").count);
+  assert.ok(new Set(colors.array).size > 10);
+  let bronze = 0, patina = 0;
+  for (let i = 0; i < colors.count; i++) {
+    if (colors.getX(i) > .45 && colors.getX(i) > 2 * colors.getY(i)) bronze++;
+    if (colors.getY(i) > .25 && colors.getY(i) > 1.5 * colors.getX(i)) patina++;
+  }
+  assert.ok(bronze > 100 && patina > 100, "both bronze and patina should be visible");
+  assert.ok(mesh.geometry.index.count / 3 < 20000);
+
+  const seeThrough = (x, y) => {
+    const from = mesh.localToWorld(new Vector3(x, y, 1));
+    const to = mesh.localToWorld(new Vector3(x, y, 0));
+    return new Raycaster(from, to.sub(from).normalize()).intersectObject(mesh).length === 0;
+  };
+  assert.ok(seeThrough(0, .2), "the arch opening should be clear");
+  assert.ok(!seeThrough(0, .49), "the beam should be pickable");
 });
 
 test("the artwork landmarks sit in their campus regions", () => {
