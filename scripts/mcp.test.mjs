@@ -278,4 +278,33 @@ test("review regression checks: batch limits, exact routes, zero-distance sort, 
   const shatinEn = await callTool("query_hk_datasets", { dataset: "td_cctv", district: "Sha Tin" });
   assert.equal(shatinZh.total_matches, shatinEn.total_matches);
   assert.ok(shatinZh.total_matches > 0);
+
+  // Round-2 regression checks:
+  // 1) floor: "0" must only return ground-floor (ordinal 0) CUHK features, never 2F features whose level ID contains "0"
+  const floor0 = await callTool("query_indoor_maps", { source: "cuhk", floor: "0", kind: "unit", query: "restroom", limit: 50 });
+  assert.ok(floor0.features.every(f => f.floor !== "2F"));
+
+  // 2) Exact alias ("Park Building") outranks partial matches in get_building
+  const parkBldg = await callTool("get_building", { campus: "csw", name: "Park Building" });
+  assert.equal(parkBldg.found, true);
+  assert.ok(
+    parkBldg.building.name.toLowerCase() === "park building" ||
+      (parkBldg.building.nameAliases ?? []).some(a => a.toLowerCase() === "park building"),
+  );
+
+  // 3) Full-width Chinese building name ("荔康街學校Ｂ變電站") matches NFKC-normalized enriched name
+  const fullWidth = await callTool("get_building", { campus: "csw", name: "荔康街學校Ｂ變電站" });
+  assert.equal(fullWidth.found, true);
+
+  // 4) Surveyed building name works in walking route and terrain elevation
+  const surveyedElev = await callTool("get_terrain_elevation", { campus: "csw", building: "Pacific Century Cyber Works Sports Complex" });
+  assert.equal(surveyedElev.samples.length, 1);
+  assert.ok(surveyedElev.samples[0].in_bounds);
+  const surveyedRoute = await callTool("query_pedestrian_graph", {
+    campus: "csw",
+    mode: "route",
+    from: "Pacific Century Cyber Works Sports Complex",
+    to: "Park Building",
+  });
+  assert.equal(surveyedRoute.found, true);
 });

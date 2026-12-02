@@ -612,6 +612,12 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   },
 ];
 
+async function loadEnrichedCampus(cache: DataCache, campusId: BaseCampusId): Promise<{ baseCampus: Campus; campus: Campus }> {
+  const baseCampus = await cache.json<Campus>(`${campusId}.json`);
+  const sup = await cache.json<CswBuildingSupplement>(`${campusId}-buildings.json`);
+  return { baseCampus, campus: enrichCampusBuildings(baseCampus, sup) };
+}
+
 function hasExactFeatureName(feature: Feature, normalizedQuery: string): boolean {
   if (norm(feature.name) === normalizedQuery || norm(feature.localName) === normalizedQuery) return true;
   return (feature.nameAliases ?? []).some(alias => norm(alias) === normalizedQuery);
@@ -734,9 +740,7 @@ async function callTool(
       const hits: Hit[] = [];
 
       for (const id of campusIds) {
-        const baseCampus = await cache.json<Campus>(`${id}.json`);
-        const sup = await cache.json<CswBuildingSupplement>(`${id}-buildings.json`);
-        const campus = enrichCampusBuildings(baseCampus, sup);
+        const { baseCampus, campus } = await loadEnrichedCampus(cache, id);
         const list: Feature[] = includeSupplement
           ? campus.features
           : campus.features.slice(0, baseCampus.features.length);
@@ -796,9 +800,7 @@ async function callTool(
       const id = typeof args.id === "string" ? args.id.trim() : "";
       const nameQuery = norm(args.name);
       if (!id && !nameQuery) throw new Error("Provide either 'id' or 'name'.");
-      const baseCampus = await cache.json<Campus>(`${campusId}.json`);
-      const sup = await cache.json<CswBuildingSupplement>(`${campusId}-buildings.json`);
-      const campus = enrichCampusBuildings(baseCampus, sup);
+      const { campus } = await loadEnrichedCampus(cache, campusId);
       let feature: Feature | undefined;
       if (id) {
         feature = campus.features.find(f => f.id === id);
@@ -1285,7 +1287,7 @@ async function callTool(
         if (typeof args.from !== "string" || typeof args.to !== "string") {
           throw new Error("Mode 'route' requires both 'from' and 'to' parameters.");
         }
-        const campus = await cache.json<Campus>(`${campusId}.json`);
+        const { campus } = await loadEnrichedCampus(cache, campusId);
         const originEp = resolveRouteEndpoint(campus, args.from);
         const destEp = resolveRouteEndpoint(campus, args.to);
         const graph = buildWalkingGraph(campus);
@@ -1400,7 +1402,7 @@ async function callTool(
       if (campusRaw === "combined") {
         ({ center, width, depth } = combinedFrame());
       } else {
-        campusData = await cache.json<Campus>(`${campusRaw}.json`);
+        ({ campus: campusData } = await loadEnrichedCampus(cache, campusRaw as BaseCampusId));
         center = campusData.center;
         width = campusData.width;
         depth = campusData.depth;
