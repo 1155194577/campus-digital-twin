@@ -129,14 +129,15 @@ def sample_dsm(poly, dsm, dtm, w, d, minimum):
     return (round(height, 1), round(roof, 1)) if minimum <= height <= 200 else None
 
 
-def exposed_roof(index, footprints, names, tree):
+def exposed_roof(index, footprints, names, osm_heights, tree):
     footprint = footprints[index]
     if footprint.is_empty:
         return footprint
     inside = []
     for other in tree.query(footprint, predicate="intersects"):
         nested = footprints[other]
-        if other == index or nested.area >= .95 * footprint.area or names[index] and names[index] == names[other]:
+        if (other == index or nested.area >= .95 * footprint.area
+                or (names[index] and names[index] == names[other] and osm_heights[other] <= osm_heights[index])):
             continue
         overlap = footprint.intersection(nested)
         if overlap.area >= .9 * nested.area:
@@ -170,6 +171,7 @@ def build_campus(campus_id, cache_root=None):
     osm = [f for f in campus["features"] if f["kind"] == "building"]
     footprints = [make_valid(Polygon(f["points"], f.get("holes"))) for f in osm]
     names = [" ".join(f["name"].casefold().split()) for f in osm]
+    osm_heights = [f["height"] for f in osm]
     minimums = [minimum_heights(f, name) for f, name in zip(osm, names)]
     osm_tree = STRtree(footprints)
     official = []
@@ -218,7 +220,7 @@ def build_campus(campus_id, cache_root=None):
 
     def sample_osm_dsm(index):
         footprint = footprints[index]
-        roof = exposed_roof(index, footprints, names, osm_tree)
+        roof = exposed_roof(index, footprints, names, osm_heights, osm_tree)
         if roof.area < .1 * footprint.area:
             return None
         return sample_dsm(roof, dsm, dtm, w, d, minimums[index][1])
@@ -227,7 +229,7 @@ def build_campus(campus_id, cache_root=None):
         if tower["typeofbuildingblock"] != "T":
             return None
         footprint = footprints[index]
-        roof = exposed_roof(index, footprints, names, osm_tree)
+        roof = exposed_roof(index, footprints, names, osm_heights, osm_tree)
         if roof.area >= footprint.area:
             return None
         matches = [

@@ -103,11 +103,14 @@ test("CUHK and HKSTP iB1000 + LiDAR building supplements produce valid extrusion
     }
   }
 
-  // Curated CUHK landmarks keep their original heights.
+  // Curated CUHK landmarks keep their original heights, and podiums stay below their towers.
   const cuhkById = new Map(cuhk.features.map(feature => [feature.id, feature]));
   assert.equal(cuhkById.get("way/230182600").height, 2, "New Asia Concourse");
   assert.equal(cuhkById.get("way/134408692").height, 37, "NA Water Tower");
   assert.equal(cuhkById.get("way/135193162").height, 37, "UC Water Tower");
+  assert.ok(cuhkById.get("way/135716438").height < 12, "Harbour View 2 podium stays at podium height");
+  assert.ok(cuhkById.get("way/1345999842").height < 12, "Lakeside 1 podium stays at podium height");
+  assert.ok(cuhkById.get("way/1345999841").height < 12, "Lakeside 2 podium stays at podium height");
 
   // Combined view transforms courtyard holes into the combined coordinate frame.
   const combined = combineCampuses([hkstp, cuhk]);
