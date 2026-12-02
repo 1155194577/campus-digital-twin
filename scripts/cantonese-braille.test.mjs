@@ -93,8 +93,22 @@ test("text translation mixes Chinese, Latin and punctuation without spaces", () 
 
 test("unknown characters are reported, not silently dropped from the audit", () => {
   const result = translateToCantoneseBraille("你好", () => null);
-  assert.equal(result.braille, "");
+  assert.equal(result.braille, "⠿⠿⠿⠿");
   assert.deepEqual(result.unknown, ["你", "好"]);
+  const symbols = translateToCantoneseBraille("A🙂Ｂ", () => null);
+  assert.equal(symbols.braille, "⠠⠁⠿⠿⠠⠃");
+  assert.equal(brailleToAscii(symbols.braille), ",A==,B");
+  assert.deepEqual(symbols.unknown, ["🙂"]);
+});
+
+test("fullwidth Latin letters, digits and percent translate without changing Chinese punctuation", () => {
+  const translate = text => translateToCantoneseBraille(text, char => dictionary.readings[char] ?? null);
+  const offer = translate("優惠１０％");
+  assert.equal(offer.braille, translate("優惠10%").braille);
+  assert.equal(offer.braille.slice(-5), "⠼⠁⠚⠒⠏");
+  assert.deepEqual(offer.unknown, []);
+  assert.equal(translate("Ａｂ　３款").braille, translate("Ab 3款").braille);
+  assert.equal(translate("！!").braille, "⠮⠀⠖");
 });
 
 test("a braille blank separates a touching number and Cantonese syllable", () => {

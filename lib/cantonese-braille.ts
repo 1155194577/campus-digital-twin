@@ -1,6 +1,7 @@
 import { toBraille } from "./braille.ts";
 
 export const BRAILLE_BLANK = "⠀";
+export const UNSUPPORTED_CELLS = "⠿⠿";
 
 const INITIAL_CELLS: Record<string, string> = {
   b: "⠏", p: "⠯", m: "⠍", f: "⠋",
@@ -28,7 +29,7 @@ const J_DROPPED_FINALS = new Set(["i", "iu", "im", "in", "yu", "yun", "yut"]);
 const W_DROPPED_FINALS = new Set(["u", "ui", "un", "ut"]);
 
 const PUNCTUATION_CELLS: Record<string, string> = {
-  ";": "⠆", ":": "⠒", "!": "⠖", "?": "⠦", "(": "⠐⠣", ")": "⠐⠜",
+  ";": "⠆", ":": "⠒", "!": "⠖", "?": "⠦", "(": "⠐⠣", ")": "⠐⠜", "%": "⠒⠏",
   "，": "⠤", "、": "⠘", "。": "⠿⠀", "？": "⠦⠀", "！": "⠮⠀",
   "：": "⠒⠀", "；": "⠢⠀", "…": "⠄⠄⠄", "—": "⠤⠤", "－": "⠤", "–": "⠤",
   "「": "⠀⠦", "」": "⠴⠀", "『": "⠀⠠⠦", "』": "⠴⠄⠀",
@@ -93,7 +94,7 @@ const isCJK = (char: string) => {
 };
 
 export interface BrailleSegment {
-  kind: "syllable" | "latin" | "newline";
+  kind: "syllable" | "latin" | "newline" | "unknown";
   cells: string;
   char: string;
   jyutping?: string;
@@ -121,13 +122,20 @@ export function translateToCantoneseBraille(text: string, lookup: JyutpingLookup
     latin = "";
   };
 
+  const appendUnknown = (char: string) => {
+    unknown.push(char);
+    segments.push({ kind: "unknown", cells: UNSUPPORTED_CELLS, char });
+    braille += UNSUPPORTED_CELLS;
+  };
+
   for (const char of text.replace(/\r\n?/g, "\n")) {
+    const normalized = !PUNCTUATION_CELLS[char] && /[\uff01-\uff5e]/.test(char) ? char.normalize("NFKC") : char;
     if (isCJK(char)) {
       const reading = lookup(char);
       const cells = reading ? jyutpingToBraille(reading) : null;
       flushLatin(Boolean(cells));
       if (!cells) {
-        unknown.push(char);
+        appendUnknown(char);
         continue;
       }
       segments.push({ kind: "syllable", cells, char, jyutping: reading! });
@@ -136,18 +144,19 @@ export function translateToCantoneseBraille(text: string, lookup: JyutpingLookup
       flushLatin();
       segments.push({ kind: "newline", cells: "\n", char });
       braille += "\n";
-    } else if (char === " ") {
+    } else if (/\s/.test(char)) {
       flushLatin();
       segments.push({ kind: "latin", cells: " ", char });
       braille += " ";
-    } else if (PUNCTUATION_CELLS[char]) {
+    } else if (PUNCTUATION_CELLS[normalized]) {
       flushLatin();
-      segments.push({ kind: "latin", cells: PUNCTUATION_CELLS[char], char });
-      braille += PUNCTUATION_CELLS[char];
-    } else if (/[A-Za-z0-9'’,.\-]/.test(char)) {
-      latin += char;
+      segments.push({ kind: "latin", cells: PUNCTUATION_CELLS[normalized], char });
+      braille += PUNCTUATION_CELLS[normalized];
+    } else if (/[A-Za-z0-9'’,.\-]/.test(normalized)) {
+      latin += normalized;
     } else {
       flushLatin();
+      appendUnknown(char);
     }
   }
   flushLatin();

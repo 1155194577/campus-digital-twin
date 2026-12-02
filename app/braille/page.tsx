@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Check, Copy, Download, Eye, Grip, LoaderCircle, TriangleAlert } from "lucide-react";
-import { brailleToAscii, translateToCantoneseBraille, type JyutpingLookup } from "@/lib/cantonese-braille";
+import { brailleToAscii, translateToCantoneseBraille, UNSUPPORTED_CELLS, type JyutpingLookup } from "@/lib/cantonese-braille";
 
 const SAMPLE = "廣東話點字係一套拼音文字。「學」字讀 hok6，寫成三點；用呢個翻譯器，打中文字就出點字。";
 
@@ -85,7 +85,8 @@ export default function BraillePage() {
         </section>
         {result && result.unknown.length > 0 && (
           <p className="br-warning" role="status">
-            <TriangleAlert size={13} aria-hidden="true" /> {result.unknown.length} character{result.unknown.length === 1 ? "" : "s"} without a Cantonese reading were skipped: {result.unknown.slice(0, 40).join(" ")}
+            <TriangleAlert size={13} aria-hidden="true" />
+            <span>Unsupported characters replaced with <span className="braille-text">{UNSUPPORTED_CELLS}</span> ({result.unknown.length}): {result.unknown.slice(0, 40).join(" ")}</span>
           </p>
         )}
         <div className="br-grid">
