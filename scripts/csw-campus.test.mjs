@@ -51,6 +51,22 @@ test("Cheung Sha Wan snapshot follows the shared campus schema", () => {
   assert.ok(csw.walkDetails && typeof csw.walkDetails === "object");
 });
 
+test("CSW flat-map towers use the DSM-supported surveyed height of their stacked parts", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const buildings = new Map(enrichCswBuildings(csw, supplement).features.map(feature => [feature.id, feature]));
+  for (const [id, height, roof] of [
+    ["way/444415047", 86.5, 90.7], // Times Tower
+    ["way/1575318901", 137, 141.1], // Saxon Tower
+    ["way/1575947766", 128.2, 133.9], // CEO Tower
+    ["way/384831569", 123.8, 129], // Billion Plaza II
+  ]) {
+    assert.equal(buildings.get(id).height, height, id);
+    assert.equal(buildings.get(id).roofElevation, roof, id);
+    assert.equal(buildings.get(id).heightSource, "landsd", id);
+  }
+  assert.equal(buildings.get("way/1082128897").height, 3, "the low KMB building keeps its surveyed height");
+});
+
 test("snapshot carries the same feature kinds as the other campuses", () => {
   const kinds = new Set(csw.features.map(feature => feature.kind));
   for (const kind of ["building", "road", "park", "water"]) assert.ok(kinds.has(kind), kind);

@@ -5,6 +5,7 @@ Source: Lands Department iB1000 Building layer, via CSDI (see DATA-LICENSE.md).
 """
 
 import argparse
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import json
 import math
@@ -126,14 +127,17 @@ def main():
         base, roof = record["baselevel"], record["rooflevel"]
         return base is not None and roof is not None and 1.5 <= roof - base <= 200
 
-    covered, extras = {}, []
+    covered, surveyed_parts, extras = {}, defaultdict(list), []
     for record, index, poly in official:
         overlaps = [(i, poly.intersection(footprints[i])) for i in osm_tree.query(poly, predicate="intersects")]
         overlaps = [(i, overlap) for i, overlap in overlaps if overlap.area > 0]
         for i, overlap in overlaps:
             score = overlap.area / (poly.area + footprints[i].area - overlap.area)
-            if score >= .52 and surveyed(record) and score > covered.get(i, (0, None))[0]:
-                covered[i] = score, record
+            if surveyed(record):
+                if score >= .52 and score > covered.get(i, (0, None))[0]:
+                    covered[i] = score, record
+                if overlap.area >= .25 * footprints[i].area:
+                    surveyed_parts[i].append((record, overlap))
         # Do not duplicate an existing building. Keep sizable uncovered portions of
         # podiums and wings rather than either dropping them or overlaying OSM walls.
         remainder = poly.difference(union_all([overlap for _, overlap in overlaps])) if overlaps else poly
@@ -144,16 +148,33 @@ def main():
                 continue
             extras.append((record, index, part, footprint))
 
-    def measured(record):
-        return dict(height=round(record["rooflevel"] - record["baselevel"], 1), heightEstimated=False,
+    def measured(record, base=None):
+        return dict(height=round(record["rooflevel"] - (record["baselevel"] if base is None else base), 1), heightEstimated=False,
                     heightSource="landsd", roofElevation=round(record["rooflevel"], 1))
 
     heights = {}
     for i, (f, poly) in enumerate(zip(osm, footprints)):
         if i in covered:
             height = measured(covered[i][1])
-            if (not f["heightEstimated"] or f["levels"]) and abs(f["height"] - height["height"]) > 12:
+            parts = surveyed_parts[i]
+            has_osm_height = not f["heightEstimated"] or f["levels"]
+            if len(parts) > 1 or has_osm_height and abs(f["height"] - height["height"]) > 12:
                 dsm_height = sample_dsm(poly, dsm, dtm, w, d)
+            else:
+                dsm_height = None
+            if dsm_height is not None and dsm_height > height["height"] + 12:
+                alternatives = []
+                for part, overlap in parts:
+                    base = min((lower["baselevel"] for lower, lower_overlap in parts
+                                if abs(lower["rooflevel"] - part["baselevel"]) <= 1
+                                and lower_overlap.intersection(overlap).area >= .8 * overlap.area),
+                               default=part["baselevel"])
+                    candidate = measured(part, base)
+                    if height["height"] + 12 < candidate["height"] <= 200 and abs(dsm_height - candidate["height"]) <= max(12, .2 * dsm_height):
+                        alternatives.append(candidate)
+                if alternatives:
+                    height = min(alternatives, key=lambda candidate: abs(dsm_height - candidate["height"]))
+            if has_osm_height and abs(f["height"] - height["height"]) > 12:
                 if dsm_height is not None and abs(f["height"] - dsm_height) + 8 < abs(height["height"] - dsm_height):
                     continue
             heights[f["id"]] = height
