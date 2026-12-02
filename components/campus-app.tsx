@@ -15,11 +15,14 @@ import { foodFacts, foodKind, foodLabel, loadFood } from "@/lib/campus-food";
 import type { FoodPlace } from "@/lib/campus-food";
 import { cuhkCampusMap, isTransitPlace, placeAliases, projectPlace, railwayEntranceSource, searchPlaces, transitPlacesFor } from "@/lib/campus-places";
 import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
+import type { BuildingModelFormat, BuildingModelRequest } from "@/lib/building-model-download";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
 import { featureLabel } from "@/lib/feature-label";
+import { gateOfWisdomPlacement } from "@/lib/gate-of-wisdom";
 import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/combined-campus";
 import { partColors } from "@/lib/types";
+import { buildingSupplementCampusIds, cswBuildingNameSource, cswBuildingSource, enrichCampusBuildings, type CswBuildingSupplement } from "@/lib/csw-buildings";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { buildWalkingGraph, distance, findWalkingRoute, formatEndpoint, parseEndpoint } from "@/lib/walking-route";
 import { campusGeoJson, formatBounds, tactileArea, tactileCommand, tactileGeoJson } from "@/lib/tactile-area";
@@ -42,7 +45,26 @@ const formatSize = (value: number) => value.toLocaleString("en-GB", value < 100 
 const initialCampusId = "hkstp";
 const campuses = [{id:"hkstp",short:"HKSTP",label:"HKSTP campus",name:"Hong Kong Science Park",tag:"Science & innovation"},{id:"cuhk",short:"CUHK",label:"CUHK campus",name:"The Chinese University of Hong Kong",tag:"Education & research"},{id:"csw",short:"CSW",label:"Cheung Sha Wan campus",name:"Cheung Sha Wan",tag:"Urban Kowloon"},{id:combinedCampusId,short:"HKSTP + CUHK",label:"HKSTP + CUHK combined",name:"Hong Kong Science Park and CUHK",tag:"Joined view"}];
 const groundDataCampusIds = new Set(["hkstp","cuhk","csw",combinedCampusId]);
-const loadCampus = (id:string, signal:AbortSignal):Promise<Campus> => fetch(`/data/${id}.json`,{signal}).then(r=>{if(!r.ok)throw new Error("Campus data could not be loaded. Please try again.");return r.json();});
+const pointCloudCampusIds = groundDataCampusIds;
+async function loadCampusSnapshot(id: string, signal: AbortSignal): Promise<Campus> {
+  const response = await fetch(`/data/${id}.json`, { signal });
+  if (!response.ok) throw new Error("Campus data could not be loaded. Please try again.");
+  return await response.json() as Campus;
+}
+async function loadCampus(id: string, signal: AbortSignal): Promise<Campus> {
+  const snapshot = id === combinedCampusId
+    ? Promise.all(combinedSourceIds.map(sourceId => loadCampusSnapshot(sourceId, signal))).then(combineCampuses)
+    : loadCampusSnapshot(id, signal);
+  if (!buildingSupplementCampusIds.has(id)) return snapshot;
+  const buildings = fetch(`/data/${id}-buildings.json`, { signal }).then(async response =>
+    response.ok ? await response.json() as CswBuildingSupplement : null
+  ).catch(error => {
+    if (signal.aborted) throw error;
+    return null;
+  });
+  const [campus, supplement] = await Promise.all([snapshot, buildings]);
+  return supplement ? enrichCampusBuildings(campus, supplement) : campus;
+}
 const layerOptions = [{key:"building",name:"Buildings",icon:Building2,color:"#b7c7cd"},{key:"road",name:"Roads & pathways",icon:Map,color:"#c2c9c3"},{key:"park",name:"Green spaces",icon:Leaf,color:"#92b79d"},{key:"water",name:"Water bodies",icon:Waves,color:"#8abcc6"}] as const;
 const photoCovered = new Set<string>(["park","water"]);
 const regionKeys = Object.keys(cuhkRegions) as CuhkRegion[];
@@ -102,7 +124,13 @@ export default function CampusApp() {
   const [terrainEnabled,setTerrainEnabled]=useState(false);
   const [terrainData,setTerrainData]=useState<{campus:Campus; grid:CampusTerrain}>();
   const [aerialEnabled,setAerialEnabled]=useState(false);
+  const [buildingDownload,setBuildingDownload]=useState<(BuildingModelRequest & { campusId: string }) | null>(null);
+  const finishBuildingDownload=useCallback((request:BuildingModelRequest,error?:string)=>{
+    setBuildingDownload(current=>current===request?null:current);
+    if(error)setError(error);
+  },[]);
   const [aerialData,setAerialData]=useState<{campus:Campus; image:HTMLImageElement}>();
+  const [pointCloudEnabled,setPointCloudEnabled]=useState(false);
   const [comparePrint,setComparePrint]=useState(false);
   useEffect(()=>{ if(!hasPrintReference(campusId)) setComparePrint(false); },[campusId]);
   const [accessibility,setAccessibility]=useState<AccessibilitySnapshot|null>(null);
@@ -160,7 +188,7 @@ export default function CampusApp() {
     if (!locationReady) return;
     const controller=new AbortController();
     setCampus(null);setLoading(true);setSceneReady(false);setError("");setQuery("");setModelFiles([]);setAction(null);setDeviceId(null);setAccessibility(null);
-    (campusId===combinedCampusId?Promise.all(combinedSourceIds.map(id=>loadCampus(id,controller.signal))).then(combineCampuses):loadCampus(campusId,controller.signal)).then(data=>{setCampus(data);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
+    loadCampus(campusId,controller.signal).then(data=>{setCampus(data);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
     return ()=>controller.abort();
   },[campusId, locationReady]);
   useEffect(()=>{
@@ -191,6 +219,7 @@ export default function CampusApp() {
     }).catch(()=>{
       if(controller.signal.aborted)return;
       setTerrainEnabled(false);
+      if(pointCloudCampusIds.has(activeCampus.id))setPointCloudEnabled(false);
       setError("Terrain elevation could not be loaded. The flat map is still available.");
     });
     return ()=>controller.abort();
@@ -210,19 +239,36 @@ export default function CampusApp() {
     }).catch(()=>{
       if(cancelled)return;
       setAerialEnabled(false);
+      if(pointCloudCampusIds.has(activeCampus.id))setPointCloudEnabled(false);
       setError("The aerial photo could not be loaded. The grey ground is still available.");
     });
     return ()=>{cancelled=true;if(!decoded)image.src="";};
   },[activeCampus,comparePrint,groundImage,terrainAvailable,aerialEnabled]);
   const chooseGround=(aerial:boolean)=>{
     if(aerial===aerialEnabled)return;
+    if(!aerial&&pointCloudCampusIds.has(campusId))setPointCloudEnabled(false);
     setAerialEnabled(aerial);
+  };
+  const requestBuildingDownload=(feature:Feature,format:BuildingModelFormat)=>{
+    if(terrainAvailable){chooseGround(true);setTerrainEnabled(true);}
+    setBuildingDownload({feature,format,campusId});
+  };
+  const pendingBuildingDownload=buildingDownload?.campusId===campusId&&!comparePrint?buildingDownload:null;
+  const toggleTerrain=()=>{
+    if(terrainEnabled&&pointCloudCampusIds.has(campusId))setPointCloudEnabled(false);
+    setTerrainEnabled(!terrainEnabled);
+  };
+  const showPointCloud=pointCloudCampusIds.has(campusId)&&pointCloudEnabled&&Boolean(terrain&&groundImage);
+  const togglePointCloud=()=>{
+    if(!pointCloudEnabled){setTerrainEnabled(true);chooseGround(true);}
+    setPointCloudEnabled(!pointCloudEnabled);
   };
   const isCuhk=activeCampus?.id==="cuhk";
   const transitPlaces=useMemo(()=>transitPlacesFor(campusId),[campusId]);
   const hasTransit=transitPlaces.length>0;
   const showTransit=hasTransit&&!planning;
   const selected=(showTransit?transitPlaces.find(f=>f.id===selectedId):null)??activeCampus?.features.find(f=>f.id===selectedId)??null;
+  const gateHeight=selected&&!isTransitPlace(selected)?gateOfWisdomPlacement(selected)?.height:undefined;
   const selectedStation=selected&&isTransitPlace(selected)?transitPlaces.find(place=>place.kind==="station"&&(selected.kind==="station"?place.id===selected.id:selected.name.startsWith(place.name))):null;
   const selectedStationExits=selectedStation?transitPlaces.filter((place): place is Extract<TransitPlace,{kind:"exit"}>=>place.kind==="exit"&&place.name.startsWith(selectedStation.name)):[];
   const selectedStationMap=selectedStation&&selectedStation.kind==="station"?selectedStation.map:null;
@@ -484,7 +530,7 @@ export default function CampusApp() {
             <button ref={directoryToggle} className="icon-button mobile-directory-toggle" aria-label="Open campus directory" aria-controls="campus-directory" aria-expanded={mobileDirectory} onClick={()=>setMobileDirectory(true)}><Layers3 size={18}/></button>
           </div>
           {terrainAvailable&&!printMode&&<div className="terrain-controls">
-            <button type="button" className="secondary-button" aria-pressed={terrainEnabled} disabled={!activeCampus||loading} onClick={()=>setTerrainEnabled(enabled=>!enabled)}>Terrain elevation</button>
+            <button type="button" className="secondary-button" aria-pressed={terrainEnabled} disabled={!activeCampus||loading} onClick={toggleTerrain}>Terrain elevation</button>
             {terrainEnabled&&!terrain&&<span role="status">Loading terrain…</span>}
             <div className="ground-switch" role="group" aria-label="Map appearance">
               <span>Appearance</span>
@@ -492,6 +538,10 @@ export default function CampusApp() {
               <button type="button" className="secondary-button" aria-pressed={aerialEnabled} disabled={!activeCampus||loading} onClick={()=>chooseGround(true)}>Real</button>
             </div>
             {aerialEnabled&&!groundImage&&<span role="status">Loading aerial photo…</span>}
+            {pointCloudCampusIds.has(campusId)&&<button type="button" className="secondary-button" aria-pressed={pointCloudEnabled} disabled={!activeCampus||loading} onClick={togglePointCloud}>LiDAR surface points</button>}
+            {showPointCloud&&<a href="https://portal.csdi.gov.hk/csdi-webpage/dataset/cedd_rcd_1629267205233_87895" target="_blank" rel="noreferrer">Surface points: CEDD 2020 LiDAR-derived DSM, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
+            {groundDataCampusIds.has(campusId)&&<a href={cswBuildingSource} target="_blank" rel="noreferrer">Building footprints and heights: iB1000, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
+            {campusId==="csw"&&<a href={cswBuildingNameSource} target="_blank" rel="noreferrer">Building names: Lands Department Building dataset, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {terrain&&<a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm" target="_blank" rel="noreferrer">5 m DTM: Lands Department, HKSAR Government, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a>}
             {groundImage&&<><a href="https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1701762716904_4826" target="_blank" rel="noreferrer">Aerial photo: True Digital Orthophoto 2025, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>
               <a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-visualisation-map-individualised-models" target="_blank" rel="noreferrer">3D buildings: 3D Visualisation Map, Lands Department, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a></>}
@@ -513,7 +563,8 @@ export default function CampusApp() {
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} showPointCloud={showPointCloud} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}
+                  buildingDownload={pendingBuildingDownload?{request:pendingBuildingDownload,scenePending:terrainAvailable&&((aerialEnabled&&!groundImage)||(terrainEnabled&&!terrain)),complete:finishBuildingDownload}:undefined}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
                 <div className="map-title"><span className="map-kicker">{modelFiles.length?"LOCAL MODEL":"CAMPUS DIGITAL TWIN"}</span><h2 id="map-title">{modelName??current.name}</h2><p className="map-subtitle">{modelFiles.length?"Your geometry. A different perspective.":campus?.subtitle}</p><p className="touch-hint">{view==="top"?"Drag to pan · Pinch to zoom · Double-tap to zoom in":modelFiles.length?"Drag to orbit · Pinch to zoom · Two fingers to pan":"Drag to pan · Pinch to zoom · Two fingers to rotate"}</p></div>
@@ -527,6 +578,12 @@ export default function CampusApp() {
               <div className="feature-card-top"><span>{isTransitPlace(selected)?<><TrainFront size={15}/>MTR · {((selectedStation&&selectedStation.kind==="station"?selectedStation.line:null)??"East Rail line").toUpperCase()}</>:<><Building2 size={15}/>BUILDING DETAILS</>}</span><button className="icon-button" aria-label={isTransitPlace(selected)?"Close place details":"Close building details"} onClick={closeDetails}><X size={16}/></button></div>
               <h3 ref={detailsHeading} tabIndex={-1}>{featureLabel(selected)}</h3>
               {selected.localName&&selected.localName!==selected.name&&<p className="local-name">{selected.localName}</p>}
+              {selected.kind==="building"&&<div className="building-model-download">
+                <button className="secondary-button" type="button" disabled={!sceneReady||Boolean(pendingBuildingDownload)||comparePrint} onClick={()=>requestBuildingDownload(selected,"glb")}><ArrowDownToLine size={13}/>Download GLB</button>
+                <button className="secondary-button" type="button" disabled={!sceneReady||Boolean(pendingBuildingDownload)||comparePrint} onClick={()=>requestBuildingDownload(selected,"stl")}><ArrowDownToLine size={13}/>Download STL</button>
+                {pendingBuildingDownload&&<p className="height-note" role="status">Preparing {pendingBuildingDownload.format.toUpperCase()}…</p>}
+                <p className="height-note">GLB preserves available textures. STL is geometry only (1:1,000 when read as mm); check it in your slicer. © <a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-visualisation-map-individualised-models">Lands Department</a> and <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
+              </div>}
               {isTransitPlace(selected)?<>
                 {selectedStationExits.length>0&&<div className="station-exits" aria-label="Station exits">
                   {selectedStationExits.map(exit=><button key={exit.id} className="secondary-button" aria-pressed={exit.id===selected.id} onClick={()=>setSelectedId(exit.id)}>Exit {exit.exit}</button>)}
@@ -537,12 +594,12 @@ export default function CampusApp() {
               </>:<>
                 {showRegions&&selected.kind==="building"&&<p className="building-region-label">{cuhkRegions[cuhkBuildingRegion(selected)].name}</p>}
                 {selected.kind==="building"&&buildingWheelchair(accessibility?.buildings,selected.id)&&<p className="height-note">{wheelchairLabels[buildingWheelchair(accessibility?.buildings,selected.id) as keyof typeof wheelchairLabels]??`Wheelchair: ${buildingWheelchair(accessibility?.buildings,selected.id)}`}</p>}
-                <div className="feature-facts"><div><span>Height {selected.heightEstimated?"(estimated)":"(mapped)"}</span><strong>{selected.height.toFixed(1)}<small> m</small></strong></div><div><span>Footprint</span><strong>{selected.area?.toLocaleString()}<small> m²</small></strong></div></div>
-                <p className="height-note">{selected.category==="water_tower"?"Height estimated from the Lands Department 3D mesh. Not survey-grade.":selected.category==="plaza"?"Platform height is for visualization only.":selected.category==="artwork"?"Approximate height. Not survey-grade.":selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
+                <div className="feature-facts"><div><span>Height {gateHeight!==undefined?"(rendered)":selected.heightEstimated?"(estimated)":"(mapped)"}</span><strong>{(gateHeight??selected.height).toFixed(1)}<small> m</small></strong></div><div><span>Footprint</span><strong>{selected.area?.toLocaleString()}<small> m²</small></strong></div></div>
+                <p className="height-note">{gateHeight!==undefined?"Height of the model at its mapped footprint. Not a surveyed height.":selected.heightSource==="landsd"?"Height from the Lands Department iB1000 building map.":selected.heightSource==="dsm"?"Height estimated from the LiDAR surface and terrain. Not survey-grade.":selected.heightSource==="default"?"Approximate height; no source height was available.":selected.category==="water_tower"?"Height estimated from the Lands Department 3D mesh. Not survey-grade.":selected.category==="plaza"?"Platform height is for visualization only.":selected.category==="artwork"?"Approximate height. Not survey-grade.":selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
                 <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus building</button>
                 {isCuhk&&!showTimetable&&<button className="osm-link" type="button" onClick={()=>{setTimetableOpen(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#cuhk-timetable input")?.focus());}}>View building courses<ChevronRight size={12}/></button>}
                 {selected.locationNote&&<p className="height-note">{selected.locationNote}</p>}
-                {selected.id==="landmark/charles-kao-statue"?<a className="osm-link" href={charlesKaoStatueSource} target="_blank" rel="noreferrer">About the statue (CUHK)<ArrowUpRight size={12}/></a>:<a className="osm-link" href={`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
+                {selected.id==="landmark/charles-kao-statue"?<a className="osm-link" href={charlesKaoStatueSource} target="_blank" rel="noreferrer">About the statue (CUHK)<ArrowUpRight size={12}/></a>:<a className="osm-link" href={selected.id.startsWith("landsd/")?cswBuildingSource:`https://www.openstreetmap.org/${selected.id.split("/").slice(0,2).join("/")}`} target="_blank" rel="noreferrer">View source feature<ArrowUpRight size={12}/></a>}
               </>}
             </article>}
             {selectedDevice&&selectedDeviceAttribution&&showRegions&&!planning&&<article className="feature-card accessibility-card">

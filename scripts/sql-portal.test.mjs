@@ -49,6 +49,20 @@ test("hkstp_companies rows are loaded and queryable", async () => {
   }
 });
 
+test("HKSTP robotics and AI name search matches keywords rather than suffixes", async () => {
+  const db = await createCampusDb({ campus, companies });
+  try {
+    const query = exampleQueries.find(query => query.label === "HKSTP robotics and AI name search");
+    const names = runSelect(db, query.sql).rows.map(([name]) => name);
+    assert.ok(names.includes("AI Guided Limited"));
+    assert.ok(names.includes("Longevity Artificial Intelligence Technology Group Limited"));
+    assert.ok(names.some(name => name.includes("Robotics")));
+    assert.ok(!names.includes("The Hongkong and Shanghai Banking Corporation Limited"));
+  } finally {
+    db.close();
+  }
+});
+
 test("food rows resolve their host building", async () => {
   const db = await createCampusDb({ campus, food, stops: null, devices: null });
   try {

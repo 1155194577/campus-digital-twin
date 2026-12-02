@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { BoxGeometry, ConeGeometry, Mesh, PerspectiveCamera, Raycaster, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { decodeCampusTerrain, pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, terrainTopLevels, terrainTopStep } from "../lib/campus-terrain.ts";
+import { decodeCampusTerrain, pickCampusSurface, terrainCameraHeight, terrainFootprintRange, terrainHeight, terrainSegment, terrainTopLevels, terrainTopStep } from "../lib/campus-terrain.ts";
 
 test("terrain occludes a building behind it but not a building in front of it", () => {
   const ray = new Raycaster(new Vector3(0, 8, 20), new Vector3(0, 0, -1));
@@ -36,6 +36,16 @@ test("terrain heights follow the ground triangles and clamp to the map boundary"
   assert.equal(terrainHeight(terrain, 1.25, 1.25), 5);
   assert.deepEqual(terrainSegment(terrain, [-2.5, -2.5], [2.5, 2.5]), [[-2.5, -2.5], [0, 0], [2.5, 2.5]]);
   assert.throws(() => decodeCampusTerrain(5, 5, new ArrayBuffer(6)), /Invalid campus terrain grid/);
+});
+
+test("footprint terrain extrema include interior grid peaks but exclude open courtyards", () => {
+  const heights = new Float32Array(25).fill(2);
+  heights[12] = 18;
+  const grid = { width: 20, depth: 20, rows: 5, columns: 5, heights };
+  const footprint = [[-8, -8], [8, -8], [8, 8], [-8, 8]];
+  const courtyard = [[-6, -6], [-6, 6], [6, 6], [6, -6]];
+  assert.deepEqual(terrainFootprintRange(grid, footprint), { low: 2, high: 18 });
+  assert.deepEqual(terrainFootprintRange(grid, footprint, [courtyard]), { low: 2, high: 2 });
 });
 
 test("a close orbit on the CUHK hillside clears the terrain under the camera", () => {

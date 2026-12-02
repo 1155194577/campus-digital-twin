@@ -7,13 +7,16 @@ type Geometry =
   | { type: "Point"; coordinates: Point }
   | { type: "LineString"; coordinates: Point[] }
   | { type: "MultiLineString" | "Polygon"; coordinates: Point[][] };
-type NameProvenance = Pick<Feature, "nameSource">;
-type GeoFeature = { type: "Feature"; id?: string; geometry: Geometry; properties: Record<string, unknown> & NameProvenance };
+type FeatureProvenance = Pick<Feature, "nameSource" | "heightSource">;
+type GeoFeature = { type: "Feature"; id?: string; geometry: Geometry; properties: Record<string, unknown> & FeatureProvenance };
 
-export function campusAttributions(features: readonly NameProvenance[]) {
+export function campusAttributions(features: readonly FeatureProvenance[]) {
   const credits = ["© OpenStreetMap contributors (ODbL)"];
   if (features.some(feature => feature.nameSource === "landsd")) {
     credits.push('Supplemental building names: Lands Department "Building" dataset, CSDI Portal, Government of the Hong Kong SAR. © Government of the Hong Kong SAR and the relevant organisations. Source: https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637211194312_35158 Terms: https://portal.csdi.gov.hk/csdi-webpage/doc/TNC');
+  }
+  if (features.some(feature => feature.heightSource)) {
+    credits.push("Supplemental building footprints and heights: Lands Department iB1000 and CEDD LiDAR DSM, CSDI Portal. © Government of the Hong Kong SAR and the relevant organisations. Terms: https://portal.csdi.gov.hk/csdi-webpage/doc/TNC");
   }
   return credits;
 }
@@ -24,12 +27,13 @@ function toWgs84(center: Point, [x, z]: Point): Point {
 
 export function campusGeoJson(campus: Campus) {
   const features = campus.features.map((feature): GeoFeature => {
-    const { name, nameSource, kind, category, height, heightEstimated, syntheticFootprint, locationNote } = feature;
+    const { name, localName, nameSource, kind, category, height, heightEstimated, heightSource, syntheticFootprint, locationNote } = feature;
     const coordinates = feature.points.map(point => toWgs84(campus.center, point));
+    const holes = (feature.holes ?? []).map(ring => ring.map(point => toWgs84(campus.center, point)));
     return {
       type: "Feature", id: feature.id,
-      properties: { name, nameSource, kind, category, height, heightEstimated, syntheticFootprint, locationNote },
-      geometry: kind === "road" ? { type: "LineString", coordinates } : { type: "Polygon", coordinates: [coordinates] },
+      properties: { name, localName, nameSource, kind, category, height, heightEstimated, heightSource, syntheticFootprint, locationNote },
+      geometry: kind === "road" ? { type: "LineString", coordinates } : { type: "Polygon", coordinates: [coordinates, ...holes] },
     };
   });
   return {
@@ -111,18 +115,22 @@ function boundedFeature(feature: Feature, center: Point, bounds: Bounds): GeoFea
     geometry = clipped;
   } else {
     if (!feature.points.every(inside)) return null;
-    const ring = coords(feature.points);
-    const [originX, originY] = ring[0];
-    const signedArea = ring.reduce((area, [x, y], i) => {
-      const [nextX, nextY] = ring[(i + 1) % ring.length];
-      return area + (x - originX) * (nextY - originY) - (nextX - originX) * (y - originY);
-    }, 0);
-    geometry = { type: "Polygon", coordinates: [signedArea < 0 ? ring.reverse() : ring] };
+    const rings = [feature.points, ...feature.holes ?? []].map((points, index) => {
+      const ring = coords(points);
+      const [originX, originY] = ring[0];
+      const signedArea = ring.reduce((area, [x, y], i) => {
+        const [nextX, nextY] = ring[(i + 1) % ring.length];
+        return area + (x - originX) * (nextY - originY) - (nextX - originX) * (y - originY);
+      }, 0);
+      return (index === 0 ? signedArea < 0 : signedArea > 0) ? ring.reverse() : ring;
+    });
+    geometry = { type: "Polygon", coordinates: rings };
   }
   return {
     type: "Feature", id: feature.id, geometry,
     properties: {
-      kind: feature.kind, name: feature.name, nameSource: feature.nameSource, category: feature.category,
+      kind: feature.kind, name: feature.name, localName: feature.localName, nameSource: feature.nameSource,
+      heightSource: feature.heightSource, category: feature.category,
       crossing: feature.crossing, tactilePaving: feature.tactilePaving,
       syntheticFootprint: feature.syntheticFootprint, locationNote: feature.locationNote,
     },

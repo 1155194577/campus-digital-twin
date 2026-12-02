@@ -29,7 +29,7 @@ export const exampleQueries: { label: string; sql: string }[] = [
   { label: "Largest footprints", sql: "SELECT name, local_name, category, area_m2\nFROM buildings\nWHERE name != ''\nORDER BY area_m2 DESC\nLIMIT 15" },
   { label: "HKSTP companies per cluster", sql: "SELECT categories AS category, COUNT(*) AS companies\nFROM hkstp_companies\nGROUP BY categories\nORDER BY companies DESC, categories" },
   { label: "HKSTP biomedical companies", sql: "SELECT name, url\nFROM hkstp_companies\nWHERE categories LIKE '%Biomedical%'\nORDER BY name\nLIMIT 50" },
-  { label: "HKSTP robotics and AI companies", sql: "SELECT name, categories, url\nFROM hkstp_companies\nWHERE name LIKE '%robot%' OR name LIKE '%AI %' OR name LIKE '% artificial%'\nORDER BY name" },
+  { label: "HKSTP robotics and AI name search", sql: "SELECT name, categories, url\nFROM hkstp_companies\nWHERE name LIKE '%robot%' OR name LIKE '%artificial intelligence%'\n   OR (' ' || lower(name) || ' ') GLOB '*[^a-z0-9]ai[^a-z0-9]*'\nORDER BY name" },
 ];
 
 function regionOf(campus: Campus, feature: Campus["features"][number]): string {

@@ -15,7 +15,7 @@ const DEFAULT_QUERY = exampleQueries[0].sql;
 export default function SqlPortal({ campus, food, stops, devices, onClose }: {
   campus: Campus; food: FoodPlace[] | null; stops: BusStop[] | null; devices: AccessibilityDevice[] | null; onClose: () => void;
 }) {
-  const [companies, setCompanies] = useState<HkstpCompany[] | null>(null);
+  const [companies, setCompanies] = useState<HkstpCompany[] | null | undefined>(undefined);
   const [db, setDb] = useState<SqlDatabase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SqlQueryResult | null>(null);
@@ -46,25 +46,29 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
     };
   }, [onClose]);
   useEffect(() => {
-    let active = true;
-    fetch("/data/hkstp-companies.json")
+    const controller = new AbortController();
+    fetch("/data/hkstp-companies.json", { signal: controller.signal })
       .then(response => { if (!response.ok) throw new Error("HKSTP company data could not be loaded."); return response.json(); })
-      .then((snapshot: { companies?: HkstpCompany[] }) => { if (active) setCompanies(snapshot.companies ?? []); })
-      .catch(() => { if (active) setCompanies([]); });
-    return () => { active = false; };
+      .then((snapshot: { companies?: HkstpCompany[] }) => {
+        if (!controller.signal.aborted) setCompanies(Array.isArray(snapshot.companies) ? snapshot.companies : null);
+      })
+      .catch(() => { if (!controller.signal.aborted) setCompanies(null); });
+    return () => controller.abort();
   }, []);
   useEffect(() => {
+    if (companies === undefined) return;
     let active = true;
     setRunning(true);
     createCampusDb(campus, food, stops, devices, companies)
-      .then(database => { if (active) setDb(database); })
+      .then(database => { if (active) setDb(database); else database.close(); })
       .catch(cause => { if (active) setError(String(cause instanceof Error ? cause.message : cause)); })
       .finally(() => { if (active) setRunning(false); });
     return () => { active = false; };
   }, [campus, food, stops, devices, companies]);
   useEffect(() => () => { db?.close(); }, [db]);
+  const canRun = Boolean(db) && !running;
   const run = (query: string) => {
-    if (!db) return;
+    if (!db || !canRun) return;
     setRunning(true);
     setError(null);
     try {
@@ -94,7 +98,7 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
         <p>Query the campus snapshots in your browser with SQLite. Read-only: one SELECT or WITH statement per run. Tables: <code>campus</code>, <code>buildings</code>, <code>food_places</code>, <code>bus_stops</code>, <code>accessibility_devices</code>, <code>hkstp_companies</code>.</p>
       </header>
       <div className="sql-chips" role="list" aria-label="Example queries">
-        {exampleQueries.map(query => <button key={query.label} role="listitem" type="button" className="sql-chip" onClick={() => run(query.sql)}>{query.label}</button>)}
+        {exampleQueries.map(query => <button key={query.label} role="listitem" type="button" className="sql-chip" disabled={!canRun} onClick={() => run(query.sql)}>{query.label}</button>)}
       </div>
       <textarea
         ref={sqlInput}
@@ -106,12 +110,13 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
         onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); run(sql); } }}
       />
       <div className="sql-actions">
-        <button className="primary-button" type="button" disabled={!db || running} onClick={() => run(sql)}>
+        <button className="primary-button" type="button" disabled={!canRun} onClick={() => run(sql)}>
           {running ? <Square size={14}/> : <Play size={14}/>}{db ? (running ? "Running…" : "Run query") : "Loading data…"}
         </button>
         <span className="sql-hint">⌘/Ctrl + Enter to run</span>
         {result && <button className="secondary-button" type="button" onClick={downloadCsv}>Download CSV</button>}
       </div>
+      {companies === null && <p className="sql-error" role="alert">The HKSTP company directory could not be loaded. Other campus tables are still available.</p>}
       {error && <p className="sql-error" role="alert">{error}</p>}
       {result && <div className="sql-results" tabIndex={0} aria-label="Query results">
         <p className="sql-meta">{result.rowCount} row{result.rowCount === 1 ? "" : "s"} in {result.ms.toFixed(0)} ms{result.truncated ? ` — showing first ${SQL_ROW_LIMIT}` : ""}</p>

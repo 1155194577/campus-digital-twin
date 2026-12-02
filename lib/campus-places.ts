@@ -127,6 +127,7 @@ export function placeAliases(campusId: string, place: CampusPlace) {
     `${place.exit} 出口`,
     place.localName.replaceAll(" ", ""),
   ];
+  if (campusId === "csw" && place.kind === "building") return place.nameAliases ?? [];
   if (campusId !== "cuhk") return [];
   return cuhkAliases[place.id] ?? [];
 }
@@ -135,15 +136,39 @@ function normalize(value: string) {
   return value.normalize("NFKD").toLowerCase().replace(/[\p{M}'‘’ʼ.]/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+function isIdentifier(token: string) {
+  return /^(?:[a-z]|\p{N}+)$/u.test(token);
+}
+
+const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u.source;
+const latinOrNumber = /[\p{Script=Latin}\p{N}]/u.source;
+const cjkToLatinOrNumber = new RegExp(`(${cjk})(${latinOrNumber})`, "gu");
+const latinOrNumberToCjk = new RegExp(`(${latinOrNumber})(${cjk})`, "gu");
+
+function separateCjkIdentifiers(value: string) {
+  return value.replace(cjkToLatinOrNumber, "$1 $2").replace(latinOrNumberToCjk, "$1 $2");
+}
+
 export function searchPlaces(places: CampusPlace[], campusId: string, query: string) {
   const term = normalize(query);
   if (!term) return places;
+  const buildingTerm = campusId === "csw" ? separateCjkIdentifiers(term) : term;
+  const tokens = buildingTerm.split(" ");
+  const buildingPhrase = `${isIdentifier(tokens[0]) ? " " : ""}${buildingTerm}${isIdentifier(tokens[tokens.length - 1]) ? " " : ""}`;
   return places.flatMap(place => {
-    const names = [place.name, place.localName ?? ""].map(normalize);
-    const aliases = placeAliases(campusId, place).map(normalize);
-    const exact = [...names, ...aliases].includes(term);
-    return exact || names.join(" ").includes(term) ? [{ place, exact }] : [];
-  }).sort((a, b) => Number(b.exact) - Number(a.exact)).map(({ place }) => place);
+    const cswBuilding = campusId === "csw" && place.kind === "building";
+    const normalizeLabel = cswBuilding ? (value: string) => separateCjkIdentifiers(normalize(value)) : normalize;
+    const names = [place.name, place.localName ?? ""].map(normalizeLabel);
+    const aliases = placeAliases(campusId, place).map(normalizeLabel);
+    const labels = [...names, ...aliases];
+    const exactTerm = cswBuilding ? buildingTerm : term;
+    const exact = names.includes(exactTerm) ? 3 : aliases.includes(exactTerm) ? 2 : 0;
+    const nameMatch = ` ${names.join(" ")} `.includes(cswBuilding ? buildingPhrase : term);
+    const aliasMatch = cswBuilding && aliases.length > 0
+      && tokens.every(token => labels.some(label => isIdentifier(token) ? label.split(" ").includes(token) : label.includes(token)));
+    const rank = exact || (cswBuilding && nameMatch ? 1 : 0);
+    return rank || nameMatch || aliasMatch ? [{ place, rank }] : [];
+  }).sort((a, b) => b.rank - a.rank).map(({ place }) => place);
 }
 
 export function isTransitPlace(place: CampusPlace): place is TransitPlace {

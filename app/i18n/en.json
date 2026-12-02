@@ -1,4 +1,19 @@
 {
+  "acousticScene": {
+    "title": "3D barrier & pressure field",
+    "viewport": "Interactive 3D view of the printable sound barrier",
+    "loading": "Building the printable barrier…",
+    "unavailable": "WebGL 2 is unavailable. You can still run the 2D simulation and export the STL.",
+    "meshError": "The printable barrier could not be displayed for these settings.",
+    "navigation": "Drag to orbit, scroll to zoom, or right-drag (arrow keys when focused) to pan.",
+    "play": "Play wave",
+    "pause": "Pause wave",
+    "time": "Simulation time",
+    "pressure": "Show pressure",
+    "compression": "Red: compression",
+    "rarefaction": "Blue: rarefaction",
+    "model": "The full mesh matches the printable STL. Run the wave simulation to see five slices from a 3D pressure solve in one repeating unit. Tile edges are not modeled. The heat map and transmission spectrum below use the separate 2D model."
+  },
   "nav": {
     "label": "Main navigation",
     "capabilities": "Capabilities",
