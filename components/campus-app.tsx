@@ -15,6 +15,7 @@ import { foodFacts, foodKind, foodLabel, loadFood } from "@/lib/campus-food";
 import type { FoodPlace } from "@/lib/campus-food";
 import { cuhkCampusMap, isTransitPlace, placeAliases, projectPlace, railwayEntranceSource, searchPlaces, transitPlacesFor } from "@/lib/campus-places";
 import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
+import type { BuildingModelFormat, BuildingModelRequest } from "@/lib/building-model-download";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
 import { featureLabel } from "@/lib/feature-label";
@@ -122,6 +123,11 @@ export default function CampusApp() {
   const [terrainEnabled,setTerrainEnabled]=useState(false);
   const [terrainData,setTerrainData]=useState<{campus:Campus; grid:CampusTerrain}>();
   const [aerialEnabled,setAerialEnabled]=useState(false);
+  const [buildingDownload,setBuildingDownload]=useState<(BuildingModelRequest & { campusId: string }) | null>(null);
+  const finishBuildingDownload=useCallback((request:BuildingModelRequest,error?:string)=>{
+    setBuildingDownload(current=>current===request?null:current);
+    if(error)setError(error);
+  },[]);
   const [aerialData,setAerialData]=useState<{campus:Campus; image:HTMLImageElement}>();
   const [pointCloudEnabled,setPointCloudEnabled]=useState(false);
   const [comparePrint,setComparePrint]=useState(false);
@@ -242,6 +248,11 @@ export default function CampusApp() {
     if(!aerial&&pointCloudCampusIds.has(campusId))setPointCloudEnabled(false);
     setAerialEnabled(aerial);
   };
+  const requestBuildingDownload=(feature:Feature,format:BuildingModelFormat)=>{
+    if(terrainAvailable){chooseGround(true);setTerrainEnabled(true);}
+    setBuildingDownload({feature,format,campusId});
+  };
+  const pendingBuildingDownload=buildingDownload?.campusId===campusId&&!comparePrint?buildingDownload:null;
   const toggleTerrain=()=>{
     if(terrainEnabled&&pointCloudCampusIds.has(campusId))setPointCloudEnabled(false);
     setTerrainEnabled(!terrainEnabled);
@@ -550,7 +561,8 @@ export default function CampusApp() {
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} showPointCloud={showPointCloud} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} showPointCloud={showPointCloud} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}
+                  buildingDownload={pendingBuildingDownload?{request:pendingBuildingDownload,scenePending:terrainAvailable&&((aerialEnabled&&!groundImage)||(terrainEnabled&&!terrain)),complete:finishBuildingDownload}:undefined}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
                 <div className="map-title"><span className="map-kicker">{modelFiles.length?"LOCAL MODEL":"CAMPUS DIGITAL TWIN"}</span><h2 id="map-title">{modelName??current.name}</h2><p className="map-subtitle">{modelFiles.length?"Your geometry. A different perspective.":campus?.subtitle}</p><p className="touch-hint">{view==="top"?"Drag to pan · Pinch to zoom · Double-tap to zoom in":modelFiles.length?"Drag to orbit · Pinch to zoom · Two fingers to pan":"Drag to pan · Pinch to zoom · Two fingers to rotate"}</p></div>
@@ -564,6 +576,12 @@ export default function CampusApp() {
               <div className="feature-card-top"><span>{isTransitPlace(selected)?<><TrainFront size={15}/>MTR · {((selectedStation&&selectedStation.kind==="station"?selectedStation.line:null)??"East Rail line").toUpperCase()}</>:<><Building2 size={15}/>BUILDING DETAILS</>}</span><button className="icon-button" aria-label={isTransitPlace(selected)?"Close place details":"Close building details"} onClick={closeDetails}><X size={16}/></button></div>
               <h3 ref={detailsHeading} tabIndex={-1}>{featureLabel(selected)}</h3>
               {selected.localName&&selected.localName!==selected.name&&<p className="local-name">{selected.localName}</p>}
+              {selected.kind==="building"&&<div className="building-model-download">
+                <button className="secondary-button" type="button" disabled={!sceneReady||Boolean(pendingBuildingDownload)||comparePrint} onClick={()=>requestBuildingDownload(selected,"glb")}><ArrowDownToLine size={13}/>Download GLB</button>
+                <button className="secondary-button" type="button" disabled={!sceneReady||Boolean(pendingBuildingDownload)||comparePrint} onClick={()=>requestBuildingDownload(selected,"stl")}><ArrowDownToLine size={13}/>Download STL</button>
+                {pendingBuildingDownload&&<p className="height-note" role="status">Preparing {pendingBuildingDownload.format.toUpperCase()}…</p>}
+                <p className="height-note">GLB preserves available textures. STL is geometry only (1:1,000 when read as mm); check it in your slicer. © <a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-visualisation-map-individualised-models">Lands Department</a> and <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
+              </div>}
               {isTransitPlace(selected)?<>
                 {selectedStationExits.length>0&&<div className="station-exits" aria-label="Station exits">
                   {selectedStationExits.map(exit=><button key={exit.id} className="secondary-button" aria-pressed={exit.id===selected.id} onClick={()=>setSelectedId(exit.id)}>Exit {exit.exit}</button>)}

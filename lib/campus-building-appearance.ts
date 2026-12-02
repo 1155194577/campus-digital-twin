@@ -171,7 +171,7 @@ export function pickableBuildingParts(parts: Mesh[], placingRouteEndpoint: boole
 
 const genericBuildingLabel = /^(?:(?:mapped building|unnamed|unknown|block|tower|structure)|(?:(?:apartment|commercial|hospital|industrial|public|residential|retail|school|service|university) )?building(?: block| under construction)?|village house|house|shelter|grandstand|warehouse|kiosk|covered structure|temporary structure|podium|footbridge|dormitory|changing rooms|garage|car park|place of worship|public toilets)(?: near .+)?$/i;
 
-function hasDistinctBuildingName(feature: Feature) {
+export function hasDistinctBuildingName(feature: Feature) {
   return [feature.name, feature.localName].some(label => label?.trim() && !genericBuildingLabel.test(label.trim()));
 }
 
