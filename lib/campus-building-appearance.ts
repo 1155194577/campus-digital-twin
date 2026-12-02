@@ -6,10 +6,12 @@ const plinthResolution = 96;
 export const minimumBuildingCoverage = .75;
 const minimumTerrainRetention = .9;
 
+const hkstpTiles = ["hkstp", "hkstp-facades"];
+const cuhkTiles = [...hkstpTiles, "cuhk-north", "cuhk-south", "cuhk-facades-a", "cuhk-facades-b"];
 const landsdTiling: Record<string, readonly string[]> = {
-  hkstp: ["hkstp"],
-  cuhk: ["hkstp", "cuhk-north", "cuhk-south"],
-  combined: ["hkstp", "cuhk-north", "cuhk-south"],
+  hkstp: hkstpTiles,
+  cuhk: cuhkTiles,
+  combined: cuhkTiles,
   csw: ["csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f", "csw-g"],
 };
 
@@ -225,16 +227,16 @@ export function projectRoofUVs(geometry: BufferGeometry, width: number, depth: n
   }
 }
 
-export type CswFacadeStyle = "residential" | "commercial" | "industrial" | "solid";
+export type FacadeStyle = "residential" | "commercial" | "industrial" | "solid";
 
-export function cswFacadeStyle(feature: Pick<Feature, "category" | "height">): CswFacadeStyle {
+export function facadeStyleFor(feature: Pick<Feature, "category" | "height">): FacadeStyle {
   if (feature.height <= 3 || ["roof", "shelter", "steps", "parking", "plaza"].includes(feature.category)) return "solid";
   if (["apartments", "residential", "house", "dormitory"].includes(feature.category)) return "residential";
   if (["industrial", "warehouse", "service"].includes(feature.category)) return "industrial";
   return "commercial";
 }
 
-export function cswFacadeDimensions(feature: Pick<Feature, "height" | "levels">, style: CswFacadeStyle) {
+export function facadeDimensions(feature: Pick<Feature, "height" | "levels">, style: FacadeStyle) {
   const floor = feature.height / Number(feature.levels);
   return { bay: style === "industrial" ? 5 : style === "residential" ? 3 : 3.8, floor: floor >= 2.5 && floor <= 5.5 ? floor : 3.5 };
 }
@@ -279,17 +281,7 @@ export function projectFacadeUVs(geometry: BufferGeometry, bay = 3.5, floor = 3.
   }
 }
 
-export function createRealFacadeTexture() {
-  const size = 32;
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const shade = y < 3 ? 224 : (y >= 9 && y < 24 && x >= 5 && x < 27) ? 177 : 208;
-    data.set([shade, shade, shade, 255], (y * size + x) * 4);
-  }
-  return tiledFacade(data, size);
-}
-
-export function createCswFacadeTexture(style: CswFacadeStyle) {
+export function createRealFacadeTexture(style: FacadeStyle) {
   const size = 64;
   const data = new Uint8Array(size * size * 4);
   const margins = { residential: 15, commercial: 7, industrial: 9, solid: size };

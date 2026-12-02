@@ -5,10 +5,10 @@ import { Box3, BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { buildingRoofElevation, buildingShape, createLandsdPlinth, createRealFacadeTexture, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs } from "../lib/campus-building-appearance.ts";
-import { createCswFacadeTexture, cswFacadeDimensions, cswFacadeStyle, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
+import { facadeDimensions, facadeStyleFor, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
 import { decodeCampusTerrain, pickCampusSurface, terrainFootprintRange, terrainHeight } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
-import { enrichCswBuildings } from "../lib/csw-buildings.ts";
+import { enrichCampusBuildings, enrichCswBuildings } from "../lib/csw-buildings.ts";
 
 test("LandsD models in the combined frame translate to a campus's own origin", () => {
   const [west, south, east, north] = combinedBounds;
@@ -49,7 +49,7 @@ test("Real fallback façades tile in metres without replacing aerial roof UVs or
   projectFacadeUVs(geometry);
   assert.deepEqual(uv.array.slice(caps.start * 2, (caps.start + caps.count) * 2), roof);
   assert.equal(Math.max(...Array.from({ length: walls.count }, (_, i) => uv.getY(walls.start + i))), 2);
-  const texture = createRealFacadeTexture();
+  const texture = createRealFacadeTexture("solid");
   const shades = new Set(texture.image.data.filter((_, i) => i % 4 === 0));
   assert.ok(shades.size > 1 && Math.min(...shades) > 160);
   assert.ok(texture.generateMipmaps);
@@ -63,14 +63,14 @@ test("Mount Sterling's dark neutral atlas patches are lifted without flattening 
   assert.deepEqual([...pixels], [104, 104, 104, 255, 104, 104, 104, 128, 50, 70, 90, 255, 130, 132, 131, 255]);
 });
 
-test("CSW fallback façades use distinct window styles, mapped floors and an inset roof tint", () => {
+test("Real fallback façades use distinct window styles, mapped floors and an inset roof tint", () => {
   const home = { category: "apartments", height: 24, levels: "8" };
-  assert.equal(cswFacadeStyle(home), "residential");
-  assert.equal(cswFacadeStyle({ category: "industrial", height: 20 }), "industrial");
-  assert.equal(cswFacadeStyle({ category: "shelter", height: 4 }), "solid");
-  assert.deepEqual(cswFacadeDimensions(home, cswFacadeStyle(home)), { bay: 3, floor: 3 });
-  const homeTexture = createCswFacadeTexture("residential");
-  const solidTexture = createCswFacadeTexture("solid");
+  assert.equal(facadeStyleFor(home), "residential");
+  assert.equal(facadeStyleFor({ category: "industrial", height: 20 }), "industrial");
+  assert.equal(facadeStyleFor({ category: "shelter", height: 4 }), "solid");
+  assert.deepEqual(facadeDimensions(home, facadeStyleFor(home)), { bay: 3, floor: 3 });
+  const homeTexture = createRealFacadeTexture("residential");
+  const solidTexture = createRealFacadeTexture("solid");
   const at = 4 * (40 * 64 + 25);
   const homeGlass = homeTexture.image.data.slice(at, at + 4);
   assert.ok(homeGlass[0] > 100 && homeGlass[2] > homeGlass[0]);
@@ -112,10 +112,10 @@ test("each campus loads every LandsD tile that holds one of its buildings", () =
     const gltf = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
     return new Set(gltf.nodes.map(node => node.extras?.featureId).filter(Boolean));
   };
-  const tiles = Object.fromEntries(["hkstp", "cuhk-north", "cuhk-south", "csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f", "csw-g"].map(tile => [tile, tileFeatureIds(tile)]));
+  const tiles = Object.fromEntries(["hkstp", "hkstp-facades", "cuhk-north", "cuhk-south", "cuhk-facades-a", "cuhk-facades-b", "csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f", "csw-g"].map(tile => [tile, tileFeatureIds(tile)]));
   for (const id of ["hkstp", "cuhk", "csw"]) {
     const original = JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url)));
-    const campus = id === "csw" ? enrichCswBuildings(original, JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)))) : original;
+    const campus = enrichCampusBuildings(original, JSON.parse(readFileSync(new URL(`../public/data/${id}-buildings.json`, import.meta.url))));
     const loaded = landsdBuildingFiles(id).map(path => path.match(/landsd-buildings-(.+)\.glb$/)[1]);
     if (id === "csw") {
       const known = new Set(campus.features.filter(feature => feature.kind === "building").map(feature => feature.id));
@@ -135,6 +135,9 @@ test("each campus loads bundled, photo-textured building geometry within the sta
   const cuhk = landsdBuildingFiles("cuhk");
   const csw = landsdBuildingFiles("csw");
   assert.ok(hkstp.length < cuhk.length);
+  assert.ok(hkstp.includes("/data/landsd-buildings-hkstp-facades.glb"));
+  assert.ok(cuhk.includes("/data/landsd-buildings-cuhk-facades-a.glb"));
+  assert.ok(cuhk.includes("/data/landsd-buildings-cuhk-facades-b.glb"));
   assert.deepEqual(landsdBuildingFiles("combined"), cuhk);
   assert.deepEqual(csw, ["/data/landsd-buildings-csw-a.glb", "/data/landsd-buildings-csw-b.glb", "/data/landsd-buildings-csw-c.glb", "/data/landsd-buildings-csw-d.glb", "/data/landsd-buildings-csw-e.glb", "/data/landsd-buildings-csw-f.glb", "/data/landsd-buildings-csw-g.glb"]);
   for (const path of [...cuhk, ...csw]) {
@@ -144,7 +147,7 @@ test("each campus loads bundled, photo-textured building geometry within the sta
     const model = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
     assert.ok(model.extensionsRequired.includes("EXT_meshopt_compression"));
     assert.ok(model.materials.some(material => material.pbrMetallicRoughness?.baseColorTexture));
-    if (path.endsWith("csw-g.glb")) {
+    if (path.endsWith("csw-g.glb") || path.includes("-facades")) {
       assert.ok(bytes.length <= 10_000_000);
       for (const mesh of model.meshes) for (const primitive of mesh.primitives) {
         const colorTexture = model.materials[primitive.material].pbrMetallicRoughness?.baseColorTexture;
@@ -261,14 +264,51 @@ test("CSW textured roofs survive selection and clipped models leave an aerial fa
   }
 });
 
-test("audit every bundled LandsD match against current footprints, including the 12W annex", async t => {
+test("HKSTP and CUHK façade supplements replace visible fallback buildings in terrain mode", async () => {
+  const read = name => readFileSync(new URL(`../public/data/${name}`, import.meta.url));
+  const buffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(() => ({
+    name: "CampusFacadeTestTextures",
+    loadTexture: () => Promise.resolve(new Texture()),
+  }));
+  const frameTile = async (campus, path) => {
+    const { scene } = await loader.parseAsync(buffer(read(path.split("/").pop())), "");
+    const { x, z, scaleX } = landsdBuildingFrame(campus.center);
+    scene.position.set(x, 0, z);
+    scene.scale.x = scaleX;
+    return scene;
+  };
+  for (const id of ["hkstp", "cuhk"]) {
+    const campus = enrichCampusBuildings(JSON.parse(read(`${id}.json`)), JSON.parse(read(`${id}-buildings.json`)));
+    const terrain = decodeCampusTerrain(campus.width, campus.depth, buffer(read(`${id}-terrain.bin`)));
+    const features = new Map(campus.features.filter(feature => feature.kind === "building").map(feature => [feature.id, feature]));
+    const files = landsdBuildingFiles(id);
+    const baseline = new Set((await Promise.all(files.filter(path => !path.includes("-facades")).map(path => frameTile(campus, path))))
+      .flatMap(scene => scene.children.map(child => child.userData.featureId)));
+    const supplements = await Promise.all(files.filter(path => path.includes(`-${id}-facades`)).map(path => frameTile(campus, path)));
+    const matches = Map.groupBy(supplements.flatMap(scene => scene.children), child => child.userData.featureId);
+    let replacements = 0;
+    for (const [featureId, models] of matches) {
+      const feature = features.get(featureId);
+      assert.ok(feature, featureId);
+      if (baseline.has(featureId)) continue;
+      const visible = models.filter(model => landsdModelHasTextures(model) &&
+        landsdModelClearsTerrain(model, (x, z) => terrainHeight(terrain, x, z)));
+      if (landsdBuildingCoverage(feature.points, visible, feature.holes) >= minimumBuildingCoverage) replacements++;
+    }
+    assert.ok(replacements > 0, `${id} must use added photo-textured meshes on previously unmatched footprints`);
+  }
+});
+
+test("audit the original LandsD matches against base footprints, including the 12W annex", async t => {
   const source = id => JSON.parse(readFileSync(new URL(`../public/data/${id}.json`, import.meta.url), "utf8"));
   const hkstp = source("hkstp"), cuhk = source("cuhk");
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(() => ({
     name: "CoverageTestTextures",
     loadTexture: () => Promise.resolve(new Texture()),
   }));
-  const tiles = new Map(await Promise.all(landsdBuildingFiles("combined").map(async path => {
+  const originalTiles = id => landsdBuildingFiles(id).filter(path => !path.includes("-facades"));
+  const tiles = new Map(await Promise.all(originalTiles("combined").map(async path => {
     const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
     const { scene } = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
     return [path, scene.children];
@@ -280,7 +320,7 @@ test("audit every bundled LandsD match against current footprints, including the
     scene.position.set(x, 0, z);
     scene.scale.x = scaleX;
     const models = new Map();
-    for (const path of landsdBuildingFiles(campus.id)) {
+    for (const path of originalTiles(campus.id)) {
       for (const original of tiles.get(path)) {
         const model = original.clone();
         scene.add(model);
