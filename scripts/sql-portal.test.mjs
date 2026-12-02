@@ -8,6 +8,8 @@ const food = JSON.parse(readFileSync(new URL("../public/data/cuhk-food.json", im
 const stops = JSON.parse(readFileSync(new URL("../public/data/cuhk-bus.json", import.meta.url), "utf8")).stops;
 const devices = JSON.parse(readFileSync(new URL("../public/data/cuhk-accessibility.json", import.meta.url), "utf8")).devices;
 
+const companies = JSON.parse(readFileSync(new URL("../public/data/hkstp-companies.json", import.meta.url), "utf8")).companies;
+
 test("createCampusDb loads the campus snapshot into SQLite", async () => {
   const db = await createCampusDb({ campus, food, stops, devices });
   try {
@@ -25,6 +27,37 @@ test("createCampusDb loads the campus snapshot into SQLite", async () => {
     const [tallest] = runSelect(db, "SELECT name, height_m, region FROM buildings WHERE name != '' ORDER BY height_m DESC LIMIT 1").rows;
     assert.ok(tallest[0].length > 0, "named tallest building");
     assert.ok(tallest[1] > 0, `height ${tallest[1]}`);
+  } finally {
+    db.close();
+  }
+});
+
+test("hkstp_companies rows are loaded and queryable", async () => {
+  const db = await createCampusDb({ campus, companies });
+  try {
+    const [count] = runSelect(db, "SELECT COUNT(*) FROM hkstp_companies").rows;
+    assert.equal(count[0], companies.length);
+    const [cluster] = runSelect(db, "SELECT categories, COUNT(*) AS companies FROM hkstp_companies GROUP BY categories ORDER BY companies DESC LIMIT 1").rows;
+    assert.ok(cluster[0].length > 0, "cluster label");
+    assert.ok(cluster[1] > 10, `cluster count ${cluster[1]}`);
+    const [match] = runSelect(db, "SELECT name, url FROM hkstp_companies WHERE categories LIKE '%InnoHK%' ORDER BY name LIMIT 1").rows;
+    assert.ok(match[0].length > 0);
+    assert.match(String(match[1]), /hkstp\.org\/en\/directory\//);
+    assert.equal(runSelect(db, "SELECT name FROM hkstp_companies WHERE name LIKE '%01River%'").rows[0][0], "01River Limited");
+  } finally {
+    db.close();
+  }
+});
+
+test("HKSTP robotics and AI name search matches keywords rather than suffixes", async () => {
+  const db = await createCampusDb({ campus, companies });
+  try {
+    const query = exampleQueries.find(query => query.label === "HKSTP robotics and AI name search");
+    const names = runSelect(db, query.sql).rows.map(([name]) => name);
+    assert.ok(names.includes("AI Guided Limited"));
+    assert.ok(names.includes("Longevity Artificial Intelligence Technology Group Limited"));
+    assert.ok(names.some(name => name.includes("Robotics")));
+    assert.ok(!names.includes("The Hongkong and Shanghai Banking Corporation Limited"));
   } finally {
     db.close();
   }
