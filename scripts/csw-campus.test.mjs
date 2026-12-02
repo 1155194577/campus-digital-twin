@@ -100,12 +100,15 @@ test("The Sparkle and Manhattan Hill retain low podiums and separate tall towers
   const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
   const buildings = new Map(enrichCswBuildings(csw, supplement).features.map(feature => [feature.id, feature]));
   for (const [podium, height, towers] of [
-    ["way/1199222247", 21, ["way/1199222249", "way/1199222250"]],
+    ["way/1199222247", 31.4, ["way/1199222249", "way/1199222250"]],
     ["way/235951658", 10.5, ["way/235951650", "way/235951651", "way/235951652", "way/235951653", "way/235951654"]],
   ]) {
     assert.equal(buildings.get(podium).height, height, podium);
     for (const id of towers) assert.ok(buildings.get(id).height >= 150, id);
   }
+  const sparkle = buildings.get("way/1199222247");
+  assert.equal(sparkle.heightSource, "landsd");
+  assert.equal(sparkle.roofElevation, 35.3);
 });
 
 test("DSM-backed roofs around CSW stations do not exceed the highest LiDAR return in their footprints", () => {

@@ -227,6 +227,22 @@ def main():
             return None
         return sample_dsm(roof, dsm, dtm, w, d, minimums[index][1])
 
+    def corroborated_podium(index, tower, sample):
+        if tower["typeofbuildingblock"] != "T":
+            return None
+        footprint = footprints[index]
+        roof = exposed_roof(index, footprints, names, osm_tree)
+        if roof.area >= footprint.area:
+            return None
+        matches = [
+            part for part, overlap in surveyed_parts[index]
+            if part["typeofbuildingblock"] == "P" and surveyed(part, minimums[index][0])
+            and abs(part["rooflevel"] - tower["baselevel"]) <= 1
+            and abs(part["rooflevel"] - sample[1]) <= STOREY_HEIGHT
+            and overlap.intersection(roof).area >= .8 * roof.area
+        ]
+        return measured(min(matches, key=lambda part: abs(part["rooflevel"] - sample[1]))) if matches else None
+
     heights = {}
     for i, f in enumerate(osm):
         minimum, dsm_minimum = minimums[i]
@@ -254,7 +270,9 @@ def main():
                     height = min(alternatives, key=lambda candidate: abs(dsm_height - candidate["height"]))
             if tagged_height is not None and abs(tagged_height - height["height"]) > 12:
                 if dsm_height is not None and abs(tagged_height - dsm_height) + 8 < abs(height["height"] - dsm_height):
-                    continue
+                    height = corroborated_podium(i, covered[i][1], sample)
+                    if height is None:
+                        continue
             if height["height"] >= minimum:
                 heights[f["id"]] = height
                 continue
