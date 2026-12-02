@@ -3,6 +3,9 @@ export type Feature = {
   id: string; kind: "building" | "road" | "park" | "water";
   name: string; localName?: string; nameSource?: "landsd"; points: Point[]; height: number;
   heightEstimated: boolean; levels?: string; category: string; area?: number;
+  holes?: Point[][];
+  heightSource?: "landsd" | "dsm" | "default";
+  roofElevation?: number;
   lat: number; lon: number;
   syntheticFootprint?: true;
   locationNote?: string;

@@ -1,15 +1,16 @@
-import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Vector3, type MeshStandardMaterial, type Object3D } from "three";
+import { Box3, BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, Path, RepeatWrapping, Shape, SRGBColorSpace, Vector2, Vector3, MeshStandardMaterial, type Object3D } from "three";
 import type { Feature, Point } from "./types";
 
 const coverageResolution = 48;
 const plinthResolution = 96;
 export const minimumBuildingCoverage = .75;
+const minimumTerrainRetention = .9;
 
 const landsdTiling: Record<string, readonly string[]> = {
   hkstp: ["hkstp"],
   cuhk: ["hkstp", "cuhk-north", "cuhk-south"],
   combined: ["hkstp", "cuhk-north", "cuhk-south"],
-  csw: ["csw-a", "csw-b", "csw-c", "csw-d"],
+  csw: ["csw-a", "csw-b", "csw-c", "csw-d", "csw-e", "csw-f"],
 };
 
 export function landsdBuildingFiles(campusId: string) {
@@ -19,6 +20,52 @@ export function landsdBuildingFiles(campusId: string) {
 export function landsdBuildingBounds(model: Object3D) {
   model.updateWorldMatrix(true, false);
   return new Box3().setFromObject(model);
+}
+
+export function buildingShape(points: readonly Point[], holes: readonly Point[][] = []) {
+  const ring = (path: readonly Point[]) => path.map(([x, z]) => new Vector2(x, -z));
+  const shape = new Shape(ring(points));
+  shape.holes = holes.map(hole => new Path(ring(hole)));
+  return shape;
+}
+
+export function buildingRoofElevation(height: number, low: number, high: number, roofElevation?: number, source?: Feature["heightSource"]) {
+  if (roofElevation !== undefined && source === "dsm") return roofElevation;
+  return roofElevation !== undefined && roofElevation > low + .5 ? Math.max(roofElevation, high + .5) : high + height;
+}
+
+export function landsdModelHasTextures(model: Object3D) {
+  let textured = true;
+  model.traverse(part => {
+    if (!(part instanceof Mesh)) return;
+    const materials = Array.isArray(part.material) ? part.material : [part.material];
+    if (!materials.every(material => material instanceof MeshStandardMaterial && material.map)) textured = false;
+  });
+  return textured;
+}
+
+export function landsdModelAboveTerrain(bounds: Box3, heightAt: (x: number, z: number) => number) {
+  const { min, max } = bounds;
+  for (const x of [min.x, (min.x + max.x) / 2, max.x]) {
+    for (const z of [min.z, (min.z + max.z) / 2, max.z]) {
+      if (max.y > heightAt(x, z) + .15) return true;
+    }
+  }
+  return false;
+}
+
+export function landsdModelClearsTerrain(model: Object3D, heightAt: (x: number, z: number) => number) {
+  const bounds = landsdBuildingBounds(model), { min, max } = bounds;
+  if (!landsdModelAboveTerrain(bounds, heightAt)) return false;
+  if (max.y >= heightAt((min.x + max.x) / 2, (min.z + max.z) / 2) + 1) return true;
+  const extent: Point[] = [[min.x, min.z], [max.x, min.z], [max.x, max.z], [min.x, max.z]];
+  const visible = landsdBuildingCoverage(extent, [model], [], heightAt);
+  const projected = landsdBuildingCoverage(extent, [model]);
+  return projected > 0 && visible >= minimumTerrainRetention * projected;
+}
+
+export function landsdPartialAboveFallback(coverage: number, modelRoof: number, fallbackRoof: number) {
+  return coverage >= .2 && modelRoof > fallbackRoof + 4;
 }
 
 export function flattenLandsdBuilding(models: readonly Object3D[]) {
@@ -71,7 +118,12 @@ export function pickableBuildingParts(parts: Mesh[], placingRouteEndpoint: boole
   return placingRouteEndpoint ? parts.filter(part => !part.userData.landsdPlinth) : parts;
 }
 
-export function landsdBuildingCoverage(footprint: readonly Point[], models: readonly Object3D[]) {
+export function landsdBuildingCoverage(
+  footprint: readonly Point[],
+  models: readonly Object3D[],
+  holes: readonly Point[][] = [],
+  heightAt?: (x: number, z: number) => number,
+) {
   if (footprint.length < 3) return 0;
   const size = coverageResolution;
   const xs = footprint.map(([x]) => x), zs = footprint.map(([, z]) => z);
@@ -85,9 +137,11 @@ export function landsdBuildingCoverage(footprint: readonly Point[], models: read
   for (let row = 0; row < size; row++) {
     const z = minZ + (row + .5) / scaleZ;
     const crossings: number[] = [];
-    for (let i = 0, j = footprint.length - 1; i < footprint.length; j = i++) {
-      const [ax, az] = footprint[j], [bx, bz] = footprint[i];
-      if ((az > z) !== (bz > z)) crossings.push((ax + (bx - ax) * (z - az) / (bz - az) - minX) * scaleX);
+    for (const ring of [footprint, ...holes]) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, az] = ring[j], [bx, bz] = ring[i];
+        if ((az > z) !== (bz > z)) crossings.push((ax + (bx - ax) * (z - az) / (bz - az) - minX) * scaleX);
+      }
     }
     crossings.sort((a, b) => a - b);
     for (let i = 1; i < crossings.length; i += 2) {
@@ -99,18 +153,20 @@ export function landsdBuildingCoverage(footprint: readonly Point[], models: read
   }
   if (!inside) return 0;
 
+  const terrain = heightAt && Float32Array.from(samples, (inside, cell) => inside
+    ? heightAt(minX + (cell % size + .5) / scaleX, minZ + (Math.floor(cell / size) + .5) / scaleZ) + .15 : Infinity);
   for (const model of models) {
     if (covered === inside) break;
     projectModel(model, size, minX, minZ, scaleX, scaleZ, cell => {
       if (!samples[cell]) return;
       samples[cell] = 0;
       return ++covered === inside;
-    });
+    }, terrain);
   }
   return covered / inside;
 }
 
-function projectModel(model: Object3D, size: number, minX: number, minZ: number, scaleX: number, scaleZ: number, visit: (cell: number) => boolean | void) {
+function projectModel(model: Object3D, size: number, minX: number, minZ: number, scaleX: number, scaleZ: number, visit: (cell: number) => boolean | void, terrain?: Float32Array) {
   const point = new Vector3();
   let complete = false;
   model.updateWorldMatrix(true, true);
@@ -119,10 +175,12 @@ function projectModel(model: Object3D, size: number, minX: number, minZ: number,
     const position = part.geometry.getAttribute("position"), index = part.geometry.getIndex();
     if (!position) return;
     const x = new Float32Array(position.count), z = new Float32Array(position.count);
+    const y = terrain && new Float32Array(position.count);
     for (let i = 0; i < position.count; i++) {
       point.fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld);
       x[i] = (point.x - minX) * scaleX;
       z[i] = (point.z - minZ) * scaleZ;
+      if (y) y[i] = point.y;
     }
     for (let i = 0, count = index?.count ?? position.count; i + 2 < count; i += 3) {
       const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
@@ -140,7 +198,9 @@ function projectModel(model: Object3D, size: number, minX: number, minZ: number,
         for (let col = left; col <= right; col++) {
           const dx = col + .5 - ax;
           const u = (dx * acz - dz * acx) / area, v = (abx * dz - abz * dx) / area;
-          if (u >= 0 && v >= 0 && u + v <= 1 && visit(row * size + col)) {
+          const cell = row * size + col;
+          if (u >= 0 && v >= 0 && u + v <= 1 &&
+              (!terrain || !y || y[a] + u * (y[b] - y[a]) + v * (y[c] - y[a]) > terrain[cell]) && visit(cell)) {
             complete = true;
             return;
           }
@@ -158,5 +218,43 @@ export function projectRoofUVs(geometry: BufferGeometry, width: number, depth: n
     for (let i = group.start; i < group.start + group.count; i++) {
       uv.setXY(i, .5 + positions.getX(i) / width, .5 - positions.getZ(i) / depth);
     }
+  }
+}
+
+export function projectFacadeUVs(geometry: BufferGeometry) {
+  const positions = geometry.getAttribute("position"), normals = geometry.getAttribute("normal");
+  const uv = geometry.getAttribute("uv");
+  for (const group of geometry.groups) {
+    if (group.materialIndex !== 1) continue;
+    for (let i = group.start; i < group.start + group.count; i++) {
+      const alongWall = normals.getX(i) * positions.getZ(i) - normals.getZ(i) * positions.getX(i);
+      uv.setXY(i, alongWall / 3.5, positions.getY(i) / 3.5);
+    }
+  }
+}
+
+export function createRealFacadeTexture() {
+  const size = 32;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const shade = y < 3 ? 224 : (y >= 9 && y < 24 && x >= 5 && x < 27) ? 177 : 208;
+    data.set([shade, shade, shade, 255], (y * size + x) * 4);
+  }
+  const texture = new DataTexture(data, size, size);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function liftLandsdGrayAtlasShadows(pixels: Uint8ClampedArray) {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const min = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+    const max = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+    const lift = Math.max(0, 104 - max) * Math.max(0, 1 - (max - min) / 12);
+    for (let rgb = 0; rgb < 3; rgb++) pixels[i + rgb] += lift;
   }
 }

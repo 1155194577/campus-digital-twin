@@ -86,3 +86,36 @@ export function terrainSegment(grid: CampusTerrain, start: Point, end: Point): P
   return breaks.filter((t, i) => i === 0 || t - breaks[i - 1] > 1e-9)
     .map(t => [start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t]);
 }
+
+export function terrainFootprintRange(grid: CampusTerrain, footprint: Point[], holes: Point[][] = []) {
+  const rings = [footprint, ...holes];
+  let low = Infinity, high = -Infinity;
+  const include = (height: number) => {
+    low = Math.min(low, height);
+    high = Math.max(high, height);
+  };
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      for (const point of terrainSegment(grid, ring[j], ring[i])) include(terrainHeight(grid, ...point));
+    }
+  }
+  const projected = rings.map(ring => ring.map(point => gridCoordinates(grid, ...point)));
+  const rows = projected[0].map(([, row]) => row);
+  const first = Math.max(0, Math.ceil(Math.min(...rows))), last = Math.min(grid.rows - 1, Math.floor(Math.max(...rows)));
+  for (let row = first; row <= last; row++) {
+    const crossings: number[] = [];
+    for (const ring of projected) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, az] = ring[j], [bx, bz] = ring[i];
+        if ((az > row) !== (bz > row)) crossings.push(ax + (bx - ax) * (row - az) / (bz - az));
+      }
+    }
+    crossings.sort((a, b) => a - b);
+    for (let i = 1; i < crossings.length; i += 2) {
+      for (let col = Math.max(0, Math.ceil(crossings[i - 1])); col < grid.columns && col < crossings[i]; col++) {
+        include(grid.heights[row * grid.columns + col]);
+      }
+    }
+  }
+  return { low, high };
+}

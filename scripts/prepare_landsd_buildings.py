@@ -1,6 +1,6 @@
 """Pack LandsD Individualised glTF buildings for all Campus Atlas views.
 
-Usage: python scripts/prepare_landsd_buildings.py [combined|csw|all]   (default: all)
+Usage: python scripts/prepare_landsd_buildings.py [combined|csw|csw-stations]   (default: combined csw)
 
 Sheets (1:1000 map sheets of the LandsD 3D Visualisation Map, Individualised
 models, https://download.map.gov.hk/api/3d-zip/GLTF/<sheet>.zip): 7-NE-* for the
@@ -22,6 +22,7 @@ from pathlib import Path
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
+from time import sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
@@ -44,6 +45,10 @@ SHEETS = {
 CSW_TILES = ("csw-a", "csw-b", "csw-c", "csw-d")
 CSW_TILE_BUDGET = 650_000_000
 CSW_GEOMETRY_CAP = 200_000
+CSW_STATION_TILES = ("csw-e", "csw-f")
+CSW_STATION_DOWNLOAD_BUDGET = 96_000_000
+CSW_STATIONS = ((22.3355066, 114.1561596), (22.3373962, 114.1484136), (22.3379273, 114.1391803),
+                (22.3366754, 114.1402562), (22.3396752, 114.1364566), (22.3354941, 114.1493176))
 CACHE = Path(os.environ.get("LANDSD_CACHE", "")) if os.environ.get("LANDSD_CACHE") else None
 
 
@@ -83,10 +88,12 @@ def campus_buildings(ident):
     return campus["center"], [feature for feature in campus["features"] if feature["kind"] == "building"]
 
 
-def footprints():
+def footprints(supplement=False):
     seen = set()
     for ident in ("hkstp", "cuhk", "csw"):
         (lat, lon), buildings = campus_buildings(ident)
+        if ident == "csw" and supplement:
+            buildings += json.loads((DATA / "csw-buildings.json").read_text())["buildings"]
         dx, dz = (lon - LON) * X_SCALE, (LAT - lat) * METRES_PER_DEGREE
         scale = X_SCALE / (METRES_PER_DEGREE * math.cos(math.radians(lat)))
         for feature in buildings:
@@ -105,8 +112,8 @@ def contains(ring, x, z):
                for (u, v), (t, w) in zip(ring, ring[1:] + ring[:1])) % 2
 
 
-def candidates(archives):
-    records = sorted(footprints(), key=lambda item: item[1])
+def candidates(archives, supplement=False):
+    records = sorted(footprints(supplement), key=lambda item: item[1])
     seen = set()
     for group in archives:
         for url, name, entries in group:
@@ -178,11 +185,33 @@ def batches(matches):
             yield url, start, end, batch
 
 
-def extract_batch(batch):
+def extract_batch(batch, ranges=None):
     url, start, end, candidates = batch
     if CACHE and all((CACHE / candidate[1]).is_dir() for candidate in candidates):
         return [extract_building(candidate, b"", 0) for candidate in candidates]
-    data = range_bytes(url, f"{start}-{end}")
+    if ranges is None:
+        data = range_bytes(url, f"{start}-{end}")
+    else:
+        chunks = [(first, min(first + 499_999, end)) for first in range(start, end + 1, 500_000)]
+        def fetch_chunk(pair):
+            first, last = pair
+            interval = f"{first}-{last}"
+            cache = CACHE / f"{url.rsplit('/', 1)[-1]}-{interval}.range" if CACHE else None
+            if cache and cache.exists() and cache.stat().st_size == last - first + 1:
+                return cache.read_bytes()
+            for attempt in range(3):
+                try:
+                    payload = range_bytes(url, interval)
+                    if len(payload) != last - first + 1:
+                        raise EOFError(f"Incomplete range for {url}: {interval}")
+                    if cache:
+                        cache.write_bytes(payload)
+                    return payload
+                except (EOFError, HTTPError, TimeoutError) as error:
+                    if attempt == 2 or isinstance(error, HTTPError) and error.code not in (429, 502, 503, 504):
+                        raise
+                    sleep(2 ** attempt)
+        data = b"".join(ranges.map(fetch_chunk, chunks))
     return [extract_building(candidate, data, start) for candidate in candidates]
 
 
@@ -264,13 +293,29 @@ def build_view(view):
     cuhk_ids = {feature["id"] for feature in cuhk}
     selected = defaultdict(list)
     bytes_used = defaultdict(int)
+    station_supplement = view == "csw-stations"
     with ThreadPoolExecutor(8) as pool:
-        matches = list(candidates(pool.map(building_index, SHEETS[view])))
+        matches = list(candidates(pool.map(building_index, SHEETS["csw" if station_supplement else view]), station_supplement))
         print(f"{view}: found {len(matches)} candidate buildings", flush=True)
-        for candidate in sorted(matches, key=lambda match: (match[3] not in LANDMARK_IDS, -match[-1])):
+        def station_distance(match):
+            name = match[1]
+            x, z = campus_point(800000 + int(name[1:6]), 800000 + int(name[6:11]))
+            return min(math.hypot(x - (lon - LON) * X_SCALE, z - (LAT - lat) * METRES_PER_DEGREE)
+                       for lat, lon in CSW_STATIONS)
+        priority = station_distance if station_supplement else lambda match: (match[3] not in LANDMARK_IDS, -match[-1])
+        for candidate in sorted(matches, key=priority):
             url, name, entries, feature, area = candidate
             cluster = cluster_geometry(entries)
-            if view == "csw":
+            if station_supplement:
+                if station_distance(candidate) > 300:
+                    break
+                size = sum(entry.compress_size for entry in entries)
+                if ((cluster <= CSW_GEOMETRY_CAP and not feature.startswith("landsd/"))
+                        or size > 16_000_000 or sum(bytes_used.values()) + size > CSW_STATION_DOWNLOAD_BUDGET):
+                    continue
+                tile = min(CSW_STATION_TILES, key=lambda name: bytes_used[name])
+                limits = csw_texture(cluster)
+            elif view == "csw":
                 if feature in hkstp_ids or feature in cuhk_ids or cluster > CSW_GEOMETRY_CAP:
                     continue
                 tile = min(CSW_TILES, key=lambda name: bytes_used[name])
@@ -293,11 +338,15 @@ def build_view(view):
             selected[tile].append((*candidate, limits))
             bytes_used[tile] += size
         print("Selected buildings:", {tile: len(entries) for tile, entries in selected.items()}, flush=True)
-    with TemporaryDirectory() as temp:
+    if CACHE:
+        CACHE.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory() as temp, ThreadPoolExecutor(16) as ranges:
         cli = ["npx", "--yes", "@gltf-transform/cli@4.3.0"]
         for tile in sorted(selected):
             with ThreadPoolExecutor(6) as pool:
-                buildings = [model for task in pool.map(extract_batch, list(batches(selected[tile]))) for model in task]
+                buildings = [model for task in pool.map(
+                    lambda batch: extract_batch(batch, ranges if station_supplement else None), batches(selected[tile])
+                ) for model in task]
             target = DATA / f"landsd-buildings-{tile}.glb"
             raw = Path(temp) / "raw.glb"
             welded = Path(temp) / "welded.glb"
