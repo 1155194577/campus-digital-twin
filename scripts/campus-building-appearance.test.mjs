@@ -4,8 +4,8 @@ import test from "node:test";
 import { Box3, BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Plane, PlaneGeometry, Raycaster, Shape, Texture, Vector2, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { buildingRoofElevation, buildingShape, createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdPartialAboveFallback, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "../lib/campus-building-appearance.ts";
-import { pickCampusSurface } from "../lib/campus-terrain.ts";
+import { buildingRoofElevation, buildingShape, createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "../lib/campus-building-appearance.ts";
+import { decodeCampusTerrain, pickCampusSurface, terrainFootprintRange, terrainHeight } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 import { enrichCswBuildings } from "../lib/csw-buildings.ts";
 
@@ -160,6 +160,46 @@ test("a LandsD plinth selects its building normally and lets route endpoint clic
   assert.equal(notchHit, undefined);
   section.position.y = -8;
   assert.equal(createLandsdPlinth(section, 0, facade, feature), null);
+});
+
+test("CSW textured roofs survive selection and clipped models leave an aerial fallback above terrain", async () => {
+  const source = name => readFileSync(new URL(`../public/data/${name}`, import.meta.url));
+  const buffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const campus = enrichCswBuildings(JSON.parse(source("csw.json")), JSON.parse(source("csw-buildings.json")));
+  const terrain = decodeCampusTerrain(campus.width, campus.depth, buffer(source("csw-terrain.bin")));
+  const heightAt = (x, z) => terrainHeight(terrain, x, z);
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(() => ({
+    name: "CswCoverageTestTextures",
+    loadTexture: () => Promise.resolve(new Texture()),
+  }));
+  const world = new Group();
+  const { x, z, scaleX } = landsdBuildingFrame(campus.center);
+  world.position.set(x, 0, z);
+  world.scale.x = scaleX;
+  for (const path of landsdBuildingFiles("csw")) {
+    const { scene } = await loader.parseAsync(buffer(source(path.split("/").pop())), "");
+    world.add(...scene.children);
+  }
+  const roots = Map.groupBy(world.children, root => root.userData.featureId);
+  const byId = new Map(campus.features.map(feature => [feature.id, feature]));
+  for (const id of [
+    "way/813164765", "way/605240704", "way/1082128897", "way/769363046",
+    "way/1082128898", "way/456154229", "way/708016703", "landsd/1108245372/0/0",
+  ]) {
+    const feature = byId.get(id);
+    const models = roots.get(id);
+    assert.ok(landsdBuildingCoverage(feature.points, models, feature.holes) >= minimumBuildingCoverage, id);
+    assert.equal(models.filter(model => landsdModelClearsTerrain(model, heightAt)).length, 0, id);
+    const { low, high } = terrainFootprintRange(terrain, feature.points, feature.holes);
+    assert.ok(buildingRoofElevation(feature.height, low, high, feature.roofElevation) >= high + .5, id);
+  }
+  for (const [id, keep] of [["relation/2862687/215642056", true], ["way/963659433", false]]) {
+    const feature = byId.get(id);
+    const models = roots.get(id);
+    const textured = models.filter(landsdModelHasTextures);
+    assert.equal(textured.length, models.length - 1, id);
+    assert.equal(landsdBuildingCoverage(feature.points, textured, feature.holes) >= minimumBuildingCoverage, keep, id);
+  }
 });
 
 test("audit every bundled LandsD match against current footprints, including the 12W annex", async t => {

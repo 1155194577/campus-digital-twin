@@ -19,11 +19,11 @@ import { partColors } from "@/lib/types";
 import type { Campus, Feature, Layers, ModelInfo, Point, UpAxis, ViewMode, ViewerAction } from "@/lib/types";
 import { campusFramePlanes, projectCampusFramePlane } from "@/lib/campus-frame";
 import { pathOnPlatforms } from "@/lib/path-polygon";
-import { pickCampusSurface, terrainCameraHeight, terrainHeight, terrainSegment, terrainTopLevels, terrainTopStep, type CampusTerrain, type TerrainRoof } from "@/lib/campus-terrain";
+import { pickCampusSurface, terrainCameraHeight, terrainFootprintRange, terrainHeight, terrainSegment, terrainTopLevels, terrainTopStep, type CampusTerrain, type TerrainRoof } from "@/lib/campus-terrain";
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { buildingRoofElevation, buildingShape, createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdPartialAboveFallback, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "@/lib/campus-building-appearance";
+import { buildingRoofElevation, buildingShape, createLandsdPlinth, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, minimumBuildingCoverage, pickableBuildingParts, projectRoofUVs } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 import { decodeCswPointCloud } from "@/lib/csw-point-cloud";
 
@@ -437,10 +437,14 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       let base = 1, roof = base + height;
       if (terrain) {
         let low = Infinity, high = -Infinity;
-        for (let i = 1; i < points.length; i++) {
-          for (const point of terrainSegment(terrain, points[i - 1], points[i])) {
-            const y = heightAt(...point);
-            low = Math.min(low, y); high = Math.max(high, y);
+        if (campus.id === "csw") {
+          ({ low, high } = terrainFootprintRange(terrain, points, feature.holes));
+        } else {
+          for (let i = 1; i < points.length; i++) {
+            for (const point of terrainSegment(terrain, points[i - 1], points[i])) {
+              const y = heightAt(...point);
+              low = Math.min(low, y); high = Math.max(high, y);
+            }
           }
         }
         base = low - 1;
@@ -777,8 +781,10 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       }
       for (const [id, candidates] of modelsById) {
         const proxy = byId.get(id);
-        const models = campus.id === "csw" && terrain ? candidates.filter(model => {
-          model.visible = landsdModelAboveTerrain(landsdBuildingBounds(model), s.heightAt);
+        const terrainHeightAt = campus.id === "csw" && terrain ? s.heightAt : undefined;
+        const models = campus.id === "csw" ? candidates.filter(model => {
+          model.visible = landsdModelHasTextures(model) &&
+            (!terrainHeightAt || landsdModelClearsTerrain(model, terrainHeightAt));
           return model.visible;
         }) : candidates;
         const coverage = proxy ? landsdBuildingCoverage(proxy.userData.feature.points, models, proxy.userData.feature.holes) : 0;

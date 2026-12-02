@@ -1,9 +1,10 @@
-import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Path, Shape, Vector2, Vector3, type MeshStandardMaterial, type Object3D } from "three";
+import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Path, Shape, Vector2, Vector3, MeshStandardMaterial, type Object3D } from "three";
 import type { Feature, Point } from "./types";
 
 const coverageResolution = 48;
 const plinthResolution = 96;
 export const minimumBuildingCoverage = .75;
+const minimumTerrainRetention = .9;
 
 const landsdTiling: Record<string, readonly string[]> = {
   hkstp: ["hkstp"],
@@ -29,7 +30,17 @@ export function buildingShape(points: readonly Point[], holes: readonly Point[][
 }
 
 export function buildingRoofElevation(height: number, low: number, high: number, surveyedRoof?: number) {
-  return surveyedRoof !== undefined && surveyedRoof > low + .5 ? surveyedRoof : high + height;
+  return surveyedRoof !== undefined && surveyedRoof > low + .5 ? Math.max(surveyedRoof, high + .5) : high + height;
+}
+
+export function landsdModelHasTextures(model: Object3D) {
+  let textured = true;
+  model.traverse(part => {
+    if (!(part instanceof Mesh)) return;
+    const materials = Array.isArray(part.material) ? part.material : [part.material];
+    if (!materials.every(material => material instanceof MeshStandardMaterial && material.map)) textured = false;
+  });
+  return textured;
 }
 
 export function landsdModelAboveTerrain(bounds: Box3, heightAt: (x: number, z: number) => number) {
@@ -40,6 +51,16 @@ export function landsdModelAboveTerrain(bounds: Box3, heightAt: (x: number, z: n
     }
   }
   return false;
+}
+
+export function landsdModelClearsTerrain(model: Object3D, heightAt: (x: number, z: number) => number) {
+  const bounds = landsdBuildingBounds(model), { min, max } = bounds;
+  if (!landsdModelAboveTerrain(bounds, heightAt)) return false;
+  if (max.y >= heightAt((min.x + max.x) / 2, (min.z + max.z) / 2) + 1) return true;
+  const extent: Point[] = [[min.x, min.z], [max.x, min.z], [max.x, max.z], [min.x, max.z]];
+  const visible = landsdBuildingCoverage(extent, [model], [], heightAt);
+  const projected = landsdBuildingCoverage(extent, [model]);
+  return projected > 0 && visible >= minimumTerrainRetention * projected;
 }
 
 export function landsdPartialAboveFallback(coverage: number, modelRoof: number, fallbackRoof: number) {
@@ -96,7 +117,12 @@ export function pickableBuildingParts(parts: Mesh[], placingRouteEndpoint: boole
   return placingRouteEndpoint ? parts.filter(part => !part.userData.landsdPlinth) : parts;
 }
 
-export function landsdBuildingCoverage(footprint: readonly Point[], models: readonly Object3D[], holes: readonly Point[][] = []) {
+export function landsdBuildingCoverage(
+  footprint: readonly Point[],
+  models: readonly Object3D[],
+  holes: readonly Point[][] = [],
+  heightAt?: (x: number, z: number) => number,
+) {
   if (footprint.length < 3) return 0;
   const size = coverageResolution;
   const xs = footprint.map(([x]) => x), zs = footprint.map(([, z]) => z);
@@ -126,18 +152,20 @@ export function landsdBuildingCoverage(footprint: readonly Point[], models: read
   }
   if (!inside) return 0;
 
+  const terrain = heightAt && Float32Array.from(samples, (inside, cell) => inside
+    ? heightAt(minX + (cell % size + .5) / scaleX, minZ + (Math.floor(cell / size) + .5) / scaleZ) + .15 : Infinity);
   for (const model of models) {
     if (covered === inside) break;
     projectModel(model, size, minX, minZ, scaleX, scaleZ, cell => {
       if (!samples[cell]) return;
       samples[cell] = 0;
       return ++covered === inside;
-    });
+    }, terrain);
   }
   return covered / inside;
 }
 
-function projectModel(model: Object3D, size: number, minX: number, minZ: number, scaleX: number, scaleZ: number, visit: (cell: number) => boolean | void) {
+function projectModel(model: Object3D, size: number, minX: number, minZ: number, scaleX: number, scaleZ: number, visit: (cell: number) => boolean | void, terrain?: Float32Array) {
   const point = new Vector3();
   let complete = false;
   model.updateWorldMatrix(true, true);
@@ -146,10 +174,12 @@ function projectModel(model: Object3D, size: number, minX: number, minZ: number,
     const position = part.geometry.getAttribute("position"), index = part.geometry.getIndex();
     if (!position) return;
     const x = new Float32Array(position.count), z = new Float32Array(position.count);
+    const y = terrain && new Float32Array(position.count);
     for (let i = 0; i < position.count; i++) {
       point.fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld);
       x[i] = (point.x - minX) * scaleX;
       z[i] = (point.z - minZ) * scaleZ;
+      if (y) y[i] = point.y;
     }
     for (let i = 0, count = index?.count ?? position.count; i + 2 < count; i += 3) {
       const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
@@ -167,7 +197,9 @@ function projectModel(model: Object3D, size: number, minX: number, minZ: number,
         for (let col = left; col <= right; col++) {
           const dx = col + .5 - ax;
           const u = (dx * acz - dz * acx) / area, v = (abx * dz - abz * dx) / area;
-          if (u >= 0 && v >= 0 && u + v <= 1 && visit(row * size + col)) {
+          const cell = row * size + col;
+          if (u >= 0 && v >= 0 && u + v <= 1 &&
+              (!terrain || !y || y[a] + u * (y[b] - y[a]) + v * (y[c] - y[a]) > terrain[cell]) && visit(cell)) {
             complete = true;
             return;
           }
