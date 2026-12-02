@@ -18,6 +18,8 @@ import {
   type WaveField,
 } from "@/lib/acoustic-metasurface";
 import type { SolverRequest, SolverResponse } from "./solver.worker";
+import type { AcousticVolume } from "@/lib/acoustic-volume";
+import AcousticScene from "./acoustic-scene";
 
 function drawField(canvas: HTMLCanvasElement, field: WaveField) {
   const context = canvas.getContext("2d");
@@ -109,6 +111,7 @@ function drawSpectrum(canvas: HTMLCanvasElement, spectrum: SpectrumPoint[], stra
 export default function AcousticMetasurfacePage() {
   const [params, setParams] = useState(defaultMetasurfaceParams);
   const [simulation, setSimulation] = useState<MetasurfaceSimulation | null>(null);
+  const [volume, setVolume] = useState<AcousticVolume | null>(null);
   const [busy, setBusy] = useState<null | "wave" | "design" | "stl">(null);
   const [progress, setProgress] = useState("");
   const [readout, setReadout] = useState<string | null>(null);
@@ -140,6 +143,7 @@ export default function AcousticMetasurfacePage() {
       return { ...next, thickness: Math.max(next.thickness, minPanelThickness(next.channelWidth)) };
     });
     setSimulation(null);
+    setVolume(null);
     setReadout(null);
     setDownload(null);
     setProgress("");
@@ -166,8 +170,9 @@ export default function AcousticMetasurfacePage() {
       worker.onerror = fail;
       worker.onmessageerror = fail;
       worker.onmessage = ({ data }: MessageEvent<SolverResponse>) => {
-        const { result, startingLoss } = data;
+        const { result, startingLoss, volume } = data;
         setSimulation(result);
+        setVolume(volume);
         if (startingLoss !== undefined) {
           setParams(result.params);
           setReadout(
@@ -247,6 +252,7 @@ export default function AcousticMetasurfacePage() {
           </div>
         </section>
         {progress && <p className="sim-progress" role="status">{progress}</p>}
+        <AcousticScene params={params} volume={volume} />
         <div className="sim-canvases">
           <figure className="sim-figure">
             <canvas ref={fieldCanvas} width={simulation?.field.columns ?? 420} height={simulation?.field.rows ?? 210} className="sim-canvas" aria-label="Simulated pressure field through the labyrinth barrier" role="img" />

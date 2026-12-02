@@ -385,10 +385,24 @@ export function barrierTileSize(params: MetasurfaceParams) {
   return { stacks, widthRepeats, tileHeight: stacks * cellHeight, tileWidth: widthRepeats * cellHeight };
 }
 
-export async function buildBarrierSTL(params: MetasurfaceParams): Promise<{ data: Uint8Array; stats: BarrierPrintStats }> {
+export function barrierChannelBoxes(params: MetasurfaceParams) {
+  const { channelWidth: channel, thickness, bandCount } = params;
+  const cellHeight = unitCellHeight(params);
+  const runs = channelRuns(thickness, channel, bandCount);
+  return runs.map((run, index) => {
+    const overlap = run.height > channel ? channel / 2 : 0;
+    const inlet = index === 0 ? channel : 0;
+    const outlet = index === runs.length - 1 ? channel : 0;
+    return {
+      x: run.x - inlet, y: run.y - overlap, z: channel,
+      width: run.width + inlet + outlet, height: run.height + 2 * overlap, depth: cellHeight - 2 * channel,
+    };
+  });
+}
+
+export async function buildBarrierMesh(params: MetasurfaceParams) {
   const { Manifold } = await loadSolidKernel();
   const { stacks, widthRepeats, tileHeight, tileWidth } = barrierTileSize(params);
-  const channel = params.channelWidth;
   const cellHeight = unitCellHeight(params);
   const voids: Manifold[] = [];
   const addBox = (sx: number, sy: number, sz: number, ox: number, oy: number, oz: number) => {
@@ -399,18 +413,12 @@ export async function buildBarrierSTL(params: MetasurfaceParams): Promise<{ data
       box.delete();
     }
   };
-  const runs = channelRuns(params.thickness, channel, params.bandCount);
+  const boxes = barrierChannelBoxes(params);
   for (let stack = 0; stack < stacks; stack++) {
     const stackBase = stack * cellHeight;
     for (let column = 0; column < widthRepeats; column++) {
-      for (const [index, run] of runs.entries()) {
-        const overlap = run.height > channel ? channel / 2 : 0;
-        const inlet = index === 0 ? channel : 0;
-        const outlet = index === runs.length - 1 ? channel : 0;
-        addBox(
-          run.width + inlet + outlet, run.height + 2 * overlap, cellHeight - 2 * channel,
-          run.x - inlet, stackBase + run.y - overlap, column * cellHeight + channel,
-        );
+      for (const box of boxes) {
+        addBox(box.width, box.height, box.depth, box.x, stackBase + box.y, column * cellHeight + box.z);
       }
     }
   }
@@ -424,12 +432,17 @@ export async function buildBarrierSTL(params: MetasurfaceParams): Promise<{ data
     tile.delete();
     throw new Error("Barrier solid is not printable.");
   }
-  const bounds = tile.boundingBox();
   const mesh = tile.getMesh() as unknown as { vertProperties: Float32Array; triVerts: Uint32Array };
+  const bounds = tile.boundingBox();
   tile.delete();
+  return { positions: mesh.vertProperties, indices: mesh.triVerts, bounds };
+}
+
+export async function buildBarrierSTL(params: MetasurfaceParams): Promise<{ data: Uint8Array; stats: BarrierPrintStats }> {
+  const { positions, indices, bounds } = await buildBarrierMesh(params);
   const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(mesh.vertProperties, 3));
-  geometry.setIndex(Array.from(mesh.triVerts));
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setIndex(Array.from(indices));
   const parsed = new STLExporter().parse(new Mesh(geometry), { binary: true }) as DataView;
   geometry.dispose();
   const data = new Uint8Array(parsed.buffer, parsed.byteOffset, parsed.byteLength);
