@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { ExtrudeGeometry } from "three";
+import { buildingShape } from "../lib/campus-building-appearance.ts";
 import { decodeCampusTerrain, terrainHeight } from "../lib/campus-terrain.ts";
-import { decodeCswPointCloud } from "../lib/csw-point-cloud.ts";
+import { combineCampuses } from "../lib/combined-campus.ts";
+import { enrichCampusBuildings } from "../lib/csw-buildings.ts";
+import { decodeCampusPointCloud, decodeCswPointCloud } from "../lib/csw-point-cloud.ts";
 
 function readData(name) {
   const file = readFileSync(new URL(`../public/data/${name}`, import.meta.url));
@@ -41,4 +45,75 @@ test("bundled LiDAR DSM points are within the host budget and local campus frame
   }
   assert.ok(ground > 1000, "ground returns should align with the existing terrain");
   assert.ok(raised > 1000, "the DSM should include roofs well above the terrain");
+});
+
+test("CUHK, HKSTP and combined LiDAR DSM point clouds align with their terrain and host budget", () => {
+  const hkstp = JSON.parse(readFileSync(new URL("../public/data/hkstp.json", import.meta.url)));
+  const cuhk = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url)));
+  const combined = combineCampuses([hkstp, cuhk]);
+  for (const [id, campus, minCoverage, minRaised] of [
+    ["hkstp", hkstp, 0.65, 250],
+    ["cuhk", cuhk, 0.85, 1000],
+    ["combined", combined, 0.8, 1000],
+  ]) {
+    const buffer = readData(`${id}-point-cloud.bin`);
+    assert.ok(buffer.byteLength <= 20_000_000, `${id} within host asset budget`);
+    const { positions, colors } = decodeCampusPointCloud(campus.width, campus.depth, buffer);
+    assert.equal(positions.length, colors.length, id);
+    assert.ok(positions.length / 3 > campus.width * campus.depth * minCoverage, `${id} point coverage`);
+    const terrain = decodeCampusTerrain(campus.width, campus.depth, readData(`${id}-terrain.bin`));
+    let ground = 0, raised = 0;
+    for (let i = 0; i < positions.length; i += 3 * 101) {
+      const [x, y, z] = positions.subarray(i, i + 3);
+      assert.ok(Math.abs(x) < campus.width / 2 && Math.abs(z) < campus.depth / 2, id);
+      const difference = y - terrainHeight(terrain, x, z);
+      if (Math.abs(difference) < 3) ground++;
+      if (difference > 15) raised++;
+    }
+    assert.ok(ground > 500, `${id} ground returns align with terrain`);
+    assert.ok(raised > minRaised, `${id} DSM includes roofs above terrain`);
+  }
+});
+
+test("CUHK and HKSTP iB1000 + LiDAR building supplements produce valid extrusions and preserve landmarks", () => {
+  const hkstpRaw = JSON.parse(readFileSync(new URL("../public/data/hkstp.json", import.meta.url)));
+  const cuhkRaw = JSON.parse(readFileSync(new URL("../public/data/cuhk.json", import.meta.url)));
+  const hkstpSupp = JSON.parse(readFileSync(new URL("../public/data/hkstp-buildings.json", import.meta.url)));
+  const cuhkSupp = JSON.parse(readFileSync(new URL("../public/data/cuhk-buildings.json", import.meta.url)));
+  const hkstp = enrichCampusBuildings(hkstpRaw, hkstpSupp);
+  const cuhk = enrichCampusBuildings(cuhkRaw, cuhkSupp);
+
+  assert.ok(Object.keys(hkstpSupp.heights).length >= 140);
+  assert.ok(hkstpSupp.buildings.length >= 100);
+  assert.ok(Object.keys(cuhkSupp.heights).length >= 650);
+  assert.ok(cuhkSupp.buildings.length >= 1000);
+
+  for (const [id, campus, supp] of [["hkstp", hkstp, hkstpSupp], ["cuhk", cuhk, cuhkSupp]]) {
+    const buildings = campus.features.filter(feature => feature.kind === "building");
+    assert.equal(new Set(buildings.map(feature => feature.id)).size, buildings.length, `${id} unique ids`);
+    for (const feature of buildings) {
+      assert.ok(Number.isFinite(feature.height) && feature.height >= 1.5 && feature.height <= 200, `${id} ${feature.id}`);
+      const solid = new ExtrudeGeometry(buildingShape(feature.points, feature.holes), { depth: feature.height, bevelEnabled: false });
+      assert.ok(solid.groups.find(group => group.materialIndex === 0)?.count > 0, `${id} ${feature.id} roof triangles`);
+      solid.dispose();
+    }
+    for (const feature of supp.buildings) {
+      assert.match(feature.id, /^landsd\/\d+\/\d+\/\d+$/);
+      assert.ok(feature.points.every(([x, z]) => Math.abs(x) <= campus.width / 2 + .01 && Math.abs(z) <= campus.depth / 2 + .01), `${id} ${feature.id}`);
+    }
+  }
+
+  // Curated CUHK landmarks keep their original heights.
+  const cuhkById = new Map(cuhk.features.map(feature => [feature.id, feature]));
+  assert.equal(cuhkById.get("way/230182600").height, 2, "New Asia Concourse");
+  assert.equal(cuhkById.get("way/134408692").height, 37, "NA Water Tower");
+  assert.equal(cuhkById.get("way/135193162").height, 37, "UC Water Tower");
+
+  // Combined view transforms courtyard holes into the combined coordinate frame.
+  const combined = combineCampuses([hkstp, cuhk]);
+  const withHoles = combined.features.find(feature => feature.holes?.length);
+  assert.ok(withHoles, "combined view preserves courtyard holes");
+  for (const hole of withHoles.holes) {
+    assert.ok(hole.every(([x, z]) => Math.abs(x) <= combined.width / 2 + 1 && Math.abs(z) <= combined.depth / 2 + 1));
+  }
 });

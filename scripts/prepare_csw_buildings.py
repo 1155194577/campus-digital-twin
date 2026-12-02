@@ -1,5 +1,6 @@
-"""Supplement CSW with iB1000 buildings and measured roof heights.
+"""Supplement campuses with iB1000 buildings and measured roof heights.
 
+Usage: python scripts/prepare_csw_buildings.py [--campus csw|cuhk|hkstp ...] [--cache /path/to/cache]
 Requires NumPy, pyproj and Shapely. Run after prepare_csw_point_cloud.py.
 Source: Lands Department iB1000 Building layer, via CSDI (see DATA-LICENSE.md).
 """
@@ -26,6 +27,7 @@ URL = "https://pgrst.open-data.hk/building"
 FIELDS = "buildingid,typeofbuildingblock,baselevel,rooflevel,buildingstatus,certainty,shape"
 STOREY_HEIGHT = 3.5
 LOW_STRUCTURE_CATEGORIES = {"roof", "shelter", "steps"}
+PRESERVED_CATEGORIES = {"plaza", "artwork", "water_tower"}
 SHOPPING_CENTRE_CATEGORIES = {"mall", "shopping_centre", "shopping_center"}
 
 
@@ -52,9 +54,9 @@ def estimated_height(sample, minimum):
     return dict(height=max(STOREY_HEIGHT, minimum), heightEstimated=True, heightSource="default")
 
 
-def download(cache, query):
+def download(cache, query, prefix="csw"):
     def page(offset):
-        path = cache / f"csw-ib1000-{offset}.json" if cache else None
+        path = cache / f"{prefix}-ib1000-{offset}.json" if cache else None
         if path and path.exists():
             return json.loads(path.read_bytes())
         payload = subprocess.check_output(["curl", "--fail", "--silent", "--show-error", "--max-time", "40",
@@ -142,11 +144,8 @@ def exposed_roof(index, footprints, names, tree):
     return footprint.difference(union_all(inside)) if inside else footprint
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cache", type=Path)
-    args = parser.parse_args()
-    campus = json.loads((DATA / "csw.json").read_text())
+def build_campus(campus_id, cache_root=None):
+    campus = json.loads((DATA / f"{campus_id}.json").read_text())
     w, d = campus["width"], campus["depth"]
     lat, lon = campus["center"]
     scale = METRES_PER_DEGREE * math.cos(math.radians(lat))
@@ -159,7 +158,7 @@ def main():
     left, bottom = 500 * math.floor(left / 500), 1000 * math.floor(bottom / 1000)
     right, top = 100 * math.ceil(right / 100), 1000 * math.ceil(top / 1000)
     query = f"ov.SRID=2326;POLYGON(({left} {bottom},{right} {bottom},{right} {top},{left} {top},{left} {bottom}))"
-    cache = args.cache / f"{left}-{bottom}-{right}-{top}" if args.cache else None
+    cache = cache_root / f"{left}-{bottom}-{right}-{top}" if cache_root else None
     if cache:
         cache.mkdir(parents=True, exist_ok=True)
 
@@ -174,7 +173,7 @@ def main():
     minimums = [minimum_heights(f, name) for f, name in zip(osm, names)]
     osm_tree = STRtree(footprints)
     official = []
-    for record in download(cache, query):
+    for record in download(cache, query, prefix=campus_id):
         if record["buildingstatus"] != "E" or record["shape"] is None:
             continue
         geometry = make_valid(transform(local, shape(record["shape"]))).intersection(extent)
@@ -182,10 +181,10 @@ def main():
             if poly.area >= 2:
                 official.append((record, index, poly))
 
-    raw = (DATA / "csw-point-cloud.bin").read_bytes()
+    raw = (DATA / f"{campus_id}-point-cloud.bin").read_bytes()
     assert raw[:4] == b"CSP1"
     dsm = np.frombuffer(raw, dtype="<i2", offset=8)[::2].reshape(math.ceil(d), math.ceil(w))
-    dtm = np.fromfile(DATA / "csw-terrain.bin", dtype="<i2").reshape(math.ceil(d / 5) + 1, math.ceil(w / 5) + 1)
+    dtm = np.fromfile(DATA / f"{campus_id}-terrain.bin", dtype="<i2").reshape(math.ceil(d / 5) + 1, math.ceil(w / 5) + 1)
 
     def surveyed(record, minimum):
         base, roof = record["baselevel"], record["rooflevel"]
@@ -242,6 +241,8 @@ def main():
 
     heights = {}
     for i, f in enumerate(osm):
+        if f["category"] in PRESERVED_CATEGORIES:
+            continue
         minimum, dsm_minimum = minimums[i]
         tagged_height = osm_height(f)
         sample = None
@@ -302,13 +303,23 @@ def main():
             feature["holes"] = [list(line.coords) for line in poly.interiors]
         buildings.append(feature)
 
-    output = DATA / "csw-buildings.json"
+    output = DATA / f"{campus_id}-buildings.json"
     output.write_text(json.dumps(dict(heights=heights, buildings=buildings), separators=(",", ":"), sort_keys=True) + "\n")
     surveyed_count = sum(height["heightSource"] == "landsd" for height in heights.values())
     dsm_count = sum(height["heightSource"] == "dsm" for height in heights.values())
-    print(f"{len(official)} official footprints; {surveyed_count} surveyed OSM heights, {dsm_count} DSM OSM heights, "
+    print(f"{campus_id}: {len(official)} official footprints; {surveyed_count} surveyed OSM heights, {dsm_count} DSM OSM heights, "
           f"{len(heights) - surveyed_count - dsm_count} minimum OSM heights; "
           f"{len(buildings)} previously uncovered footprint parts ({output.stat().st_size:,} bytes)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--campus", nargs="+", choices=("csw", "cuhk", "hkstp"), default=["csw"],
+                        help="campus ID(s) to build (default: csw)")
+    parser.add_argument("--cache", type=Path)
+    args = parser.parse_args()
+    for campus_id in args.campus:
+        build_campus(campus_id, cache_root=args.cache)
 
 
 if __name__ == "__main__":

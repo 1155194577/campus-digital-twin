@@ -37,8 +37,10 @@ export function combineCampuses(sources: readonly Campus[]): Campus {
     const move = ([x, y]: Point): Point => [round(x * scale + dx), round(y + dy)];
     for (const feature of source.features) {
       const previous = features.get(feature.id);
-      if (previous && (hasName(previous) || !hasName(feature))) continue;
-      features.set(feature.id, { ...feature, points: feature.points.map(move) });
+      if (previous && (hasName(previous) || (!hasName(feature) && (previous.area ?? 0) >= (feature.area ?? 0)))) continue;
+      const moved: Feature = { ...feature, points: feature.points.map(move) };
+      if (feature.holes) moved.holes = feature.holes.map(hole => hole.map(move));
+      features.set(feature.id, moved);
     }
     for (const line of source.coastline ?? []) {
       const moved = line.map(move);
