@@ -7,10 +7,11 @@
   "sourceLicense": "BSD-2-Clause, (c) 2024 Cantonese Computational Linguistics Infrastructure Development Workgroup",
   "generator": "scripts/build_cantonese_braille_dict.mjs",
   "policy": "First-choice reading per character from the to-jyutping trie; readings that do not parse as LSHK Jyutping are dropped.",
-  "count": 30198,
+  "count": 30199,
   "skippedUnparseable": 7
  },
  "readings": {
+  "〇": "ling4",
   "㐀": "jau1",
   "㐁": "dou6",
   "㐂": "cat1",

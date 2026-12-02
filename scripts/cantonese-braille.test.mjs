@@ -129,6 +129,14 @@ test("mixed punctuation and line endings are preserved in the export", () => {
   assert.equal(result.segments.filter(segment => segment.kind === "newline").length, 2);
 });
 
+test("ideographic zero is read as Cantonese rather than an Arabic digit", () => {
+  const result = translateToCantoneseBraille("二〇二六", char => dictionary.readings[char] ?? null);
+  assert.equal(dictionary.readings["〇"], "ling4");
+  assert.deepEqual(result.segments.map(segment => segment.jyutping), ["ji6", "ling4", "ji6", "luk6"]);
+  assert.equal(result.segments[1].cells, "⠇⠴⠄");
+  assert.deepEqual(result.unknown, []);
+});
+
 test("the committed dictionary is complete and parseable", () => {
   assert.equal(dictionary.meta.count, Object.keys(dictionary.readings).length);
   assert.ok(dictionary.meta.count > 25000, `expected a full snapshot, got ${dictionary.meta.count}`);
@@ -139,6 +147,7 @@ test("the committed dictionary is complete and parseable", () => {
   const isCJK = char => {
     const code = char.codePointAt(0);
     return Array.from(char).length === 1 && (
+      code === 0x3007 ||
       (code >= 0x3400 && code <= 0x4dbf) ||
       (code >= 0x4e00 && code <= 0x9fff) ||
       (code >= 0xf900 && code <= 0xfaff) ||

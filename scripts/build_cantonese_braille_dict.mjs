@@ -16,6 +16,7 @@ const TO_JYUTPING_VERSION = "3.1.1";
 const TO_JYUTPING_URL = `https://registry.npmjs.org/to-jyutping/-/to-jyutping-${TO_JYUTPING_VERSION}.tgz`;
 
 const CHAR_RANGES = [
+  [0x3007, 0x3007],
   [0x3400, 0x4dbf],
   [0x4e00, 0x9fff],
   [0xf900, 0xfaff],

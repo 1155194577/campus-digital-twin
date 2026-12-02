@@ -87,7 +87,8 @@ export function jyutpingToBraille(syllable: string): string | null {
 
 const isCJK = (char: string) => {
   const code = char.codePointAt(0) ?? 0;
-  return (code >= 0x3400 && code <= 0x4dbf) ||
+  return code === 0x3007 ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
     (code >= 0x4e00 && code <= 0x9fff) ||
     (code >= 0xf900 && code <= 0xfaff) ||
     (code >= 0x20000 && code <= 0x323af);
