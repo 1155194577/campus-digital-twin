@@ -14,10 +14,6 @@ import trimesh
 ASSET = Path(__file__).resolve().parents[1] / "public/data/gate-of-wisdom.glb"
 
 
-def to_linear(srgb):
-    return np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
-
-
 def prepare(source):
     gate = trimesh.load(source, force="mesh")
     gate.update_faces(gate.unique_faces() & gate.nondegenerate_faces())
@@ -41,14 +37,15 @@ def prepare(source):
     gate.vertices -= [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2]
     gate.vertices /= high[0] - low[0]
 
-    y = gate.vertices[:, 1]
+    y, x = gate.vertices[:, 1], gate.vertices[:, 0]
     upward = np.clip(gate.vertex_normals[:, 1], 0, 1)
-    patina = np.clip(0.2 + 0.45 * upward + 0.25 * y / y.max(), 0, 1)[:, None]
-    bronze = np.array([86, 65, 48]) * (1 - patina) + np.array([126, 119, 94]) * patina
-    stone = np.array([137, 128, 114])
-    srgb = np.where((y <= 3 / (high[0] - low[0]))[:, None], stone, bronze) / 255
-    colors = np.column_stack((to_linear(srgb), np.ones(len(y))))
-    gate.visual = trimesh.visual.ColorVisuals(mesh=gate, vertex_colors=np.round(colors * 255).astype(np.uint8))
+    legs = np.clip((.37 - y) / .09, 0, 1)[:, None]
+    patina = (.8 * np.clip((-.04 - x) / .26, 0, 1))[:, None]
+    bronze = np.array([197, 62, 13]) * (1 - patina) + np.array([9, 120, 71]) * patina
+    colors = np.array([184, 90, 25]) * legs + bronze * (1 - legs)
+    colors *= (.68 + .25 * upward[:, None])
+    gate.visual = trimesh.visual.ColorVisuals(mesh=gate, vertex_colors=np.column_stack(
+        (np.round(colors).clip(0, 255).astype(np.uint8), np.full(len(y), 255, dtype=np.uint8))))
     return trimesh.exchange.gltf.export_glb(gate.scene(), include_normals=True)
 
 

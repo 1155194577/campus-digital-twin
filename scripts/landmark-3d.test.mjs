@@ -76,10 +76,17 @@ test("Johnny's coloured Gate of Wisdom replaces the solid placeholder at its map
   assert.ok(Math.abs(bounds.getCenter(new Vector3()).z - -29.16) < .03);
   assert.ok(size.x > 2.3 && size.x < 2.7 && size.z > 5 && size.z < 5.2);
   assert.ok(size.y > 2.8 && size.y < 3.1);
+  assert.ok(Math.abs(size.y - placement.height) < .001);
   assert.ok(material.vertexColors);
   const colors = mesh.geometry.getAttribute("color");
   assert.equal(colors.count, mesh.geometry.getAttribute("normal").count);
   assert.ok(new Set(colors.array).size > 10);
+  let bronze = 0, patina = 0;
+  for (let i = 0; i < colors.count; i++) {
+    if (colors.getX(i) > .45 && colors.getX(i) > 2 * colors.getY(i)) bronze++;
+    if (colors.getY(i) > .25 && colors.getY(i) > 1.5 * colors.getX(i)) patina++;
+  }
+  assert.ok(bronze > 100 && patina > 100, "both bronze and patina should be visible");
   assert.ok(mesh.geometry.index.count / 3 < 20000);
 
   const seeThrough = (x, y) => {

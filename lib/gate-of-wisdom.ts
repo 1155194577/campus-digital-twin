@@ -4,6 +4,7 @@ import type { Feature } from "./types";
 
 export const gateOfWisdomId = "way/1072300298";
 export const gateOfWisdomAsset = "/data/gate-of-wisdom.glb";
+const gateHeightPerWidth = .590013;
 
 export function gateOfWisdomPlacement(feature: Feature) {
   if (feature.id !== gateOfWisdomId || feature.points.length !== 5) return;
@@ -21,7 +22,7 @@ export function gateOfWisdomPlacement(feature: Feature) {
   if (!width) return;
   const x = corners.reduce((sum, point) => sum + point[0], 0) / corners.length;
   const z = corners.reduce((sum, point) => sum + point[1], 0) / corners.length;
-  return { x, z, width, heading };
+  return { x, z, width, heading, height: width * gateHeightPerWidth };
 }
 
 export function fitGateOfWisdom(
@@ -40,7 +41,8 @@ export function fitGateOfWisdom(
   material.vertexColors = true;
   material.map = null;
   material.roughness = .9;
-  material.metalness = .18;
+  material.metalness = .06;
+  material.emissive.set(material.emissive.getHex() ? "#391501" : 0);
   material.needsUpdate = true;
   mesh.material = material;
 }

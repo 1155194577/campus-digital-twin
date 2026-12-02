@@ -19,6 +19,7 @@ import type { BuildingModelFormat, BuildingModelRequest } from "@/lib/building-m
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
 import { featureLabel } from "@/lib/feature-label";
+import { gateOfWisdomPlacement } from "@/lib/gate-of-wisdom";
 import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/combined-campus";
 import { partColors } from "@/lib/types";
 import { buildingSupplementCampusIds, cswBuildingNameSource, cswBuildingSource, enrichCampusBuildings, type CswBuildingSupplement } from "@/lib/csw-buildings";
@@ -267,6 +268,7 @@ export default function CampusApp() {
   const hasTransit=transitPlaces.length>0;
   const showTransit=hasTransit&&!planning;
   const selected=(showTransit?transitPlaces.find(f=>f.id===selectedId):null)??activeCampus?.features.find(f=>f.id===selectedId)??null;
+  const gateHeight=selected&&!isTransitPlace(selected)?gateOfWisdomPlacement(selected)?.height:undefined;
   const selectedStation=selected&&isTransitPlace(selected)?transitPlaces.find(place=>place.kind==="station"&&(selected.kind==="station"?place.id===selected.id:selected.name.startsWith(place.name))):null;
   const selectedStationExits=selectedStation?transitPlaces.filter((place): place is Extract<TransitPlace,{kind:"exit"}>=>place.kind==="exit"&&place.name.startsWith(selectedStation.name)):[];
   const selectedStationMap=selectedStation&&selectedStation.kind==="station"?selectedStation.map:null;
@@ -592,8 +594,8 @@ export default function CampusApp() {
               </>:<>
                 {showRegions&&selected.kind==="building"&&<p className="building-region-label">{cuhkRegions[cuhkBuildingRegion(selected)].name}</p>}
                 {selected.kind==="building"&&buildingWheelchair(accessibility?.buildings,selected.id)&&<p className="height-note">{wheelchairLabels[buildingWheelchair(accessibility?.buildings,selected.id) as keyof typeof wheelchairLabels]??`Wheelchair: ${buildingWheelchair(accessibility?.buildings,selected.id)}`}</p>}
-                <div className="feature-facts"><div><span>Height {selected.heightEstimated?"(estimated)":"(mapped)"}</span><strong>{selected.height.toFixed(1)}<small> m</small></strong></div><div><span>Footprint</span><strong>{selected.area?.toLocaleString()}<small> m²</small></strong></div></div>
-                <p className="height-note">{selected.heightSource==="landsd"?"Height from the Lands Department iB1000 building map.":selected.heightSource==="dsm"?"Height estimated from the LiDAR surface and terrain. Not survey-grade.":selected.heightSource==="default"?"Approximate height; no source height was available.":selected.category==="water_tower"?"Height estimated from the Lands Department 3D mesh. Not survey-grade.":selected.category==="plaza"?"Platform height is for visualization only.":selected.category==="artwork"?"Approximate height. Not survey-grade.":selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
+                <div className="feature-facts"><div><span>Height {gateHeight!==undefined?"(rendered)":selected.heightEstimated?"(estimated)":"(mapped)"}</span><strong>{(gateHeight??selected.height).toFixed(1)}<small> m</small></strong></div><div><span>Footprint</span><strong>{selected.area?.toLocaleString()}<small> m²</small></strong></div></div>
+                <p className="height-note">{gateHeight!==undefined?"Height of the model at its mapped footprint. Not a surveyed height.":selected.heightSource==="landsd"?"Height from the Lands Department iB1000 building map.":selected.heightSource==="dsm"?"Height estimated from the LiDAR surface and terrain. Not survey-grade.":selected.heightSource==="default"?"Approximate height; no source height was available.":selected.category==="water_tower"?"Height estimated from the Lands Department 3D mesh. Not survey-grade.":selected.category==="plaza"?"Platform height is for visualization only.":selected.category==="artwork"?"Approximate height. Not survey-grade.":selected.heightEstimated?"Height inferred from levels, or a 14 m default. Not survey-grade.":"Height supplied by OpenStreetMap contributors."}</p>
                 <button className="primary-button" onClick={()=>command("focus")}><Crosshair size={15}/>Focus building</button>
                 {isCuhk&&!showTimetable&&<button className="osm-link" type="button" onClick={()=>{setTimetableOpen(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#cuhk-timetable input")?.focus());}}>View building courses<ChevronRight size={12}/></button>}
                 {selected.locationNote&&<p className="height-note">{selected.locationNote}</p>}

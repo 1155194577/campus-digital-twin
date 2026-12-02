@@ -1150,7 +1150,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       const isSelected = mesh.userData.feature.id === selected?.id;
       const material=buildingMaterial(mesh);
       if (material.vertexColors) {
-        material.emissive.set(isSelected ? "#092649" : "#000000");
+        material.emissive.set(isSelected ? "#391501" : 0);
         continue;
       }
       const region = mesh.userData.region as CuhkRegion | null;
