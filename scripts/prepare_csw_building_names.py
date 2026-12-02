@@ -10,14 +10,7 @@ import unicodedata
 from urllib.parse import urlencode
 import xml.etree.ElementTree as ET
 
-import numpy as np
-from shapely import make_valid
-from shapely.geometry import LineString, Point, Polygon, shape
-from shapely.ops import transform
-from shapely.strtree import STRtree
-
 from prepare_campuses import CAMPUSES, osm_tags
-from prepare_terrain import METRES_PER_DEGREE
 from supplement_cuhk_names import WFS
 
 PLACEHOLDER = re.compile(r"(?:mapped building|building|unnamed|unknown|none|null|n/?a|yes|no|tower|podium|block|structure|(?:way|node|relation|landsd)[ /:#-]*[\d/]+|\d+)", re.I)
@@ -86,6 +79,14 @@ def source_data(cache):
 
 
 def resolve_names(campus, buildings, official, osm):
+    import numpy as np
+    from shapely import make_valid
+    from shapely.geometry import LineString, Point, Polygon, shape
+    from shapely.ops import transform
+    from shapely.strtree import STRtree
+
+    from prepare_terrain import METRES_PER_DEGREE
+
     lat, lon = campus["center"]
     x_scale = METRES_PER_DEGREE * math.cos(math.radians(lat))
 
@@ -189,13 +190,20 @@ def street_address(tags):
     return f"{number} {street}" if number and street else ""
 
 
+def write_name_audit(file, audit):
+    writer = csv.writer(file)
+    writer.writerow(["id", "previous name", "previous local name", "new name", "new local name", "source", "reason"])
+    writer.writerows(
+        ["'" + cell if cell.startswith(("=", "+", "-", "@", "\t", "\r")) else cell for cell in row]
+        for row in audit
+    )
+
+
 def building_names(campus, buildings, cache, report):
     output, audit = resolve_names(campus, buildings, *source_data(cache))
     print(f"{len(output)} building labels; updated names: {dict(Counter(row[-1] for row in audit))}; "
           f"changed names by source: {dict(Counter(row[-2] for row in audit))}")
     if report:
         with report.open("w", encoding="utf-8", newline="") as file:
-            writer = csv.writer(file)
-            writer.writerow(["id", "previous name", "previous local name", "new name", "new local name", "source", "reason"])
-            writer.writerows(audit)
+            write_name_audit(file, audit)
     return output
