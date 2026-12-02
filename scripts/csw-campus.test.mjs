@@ -6,6 +6,7 @@ import { ExtrudeGeometry } from "three";
 import { buildingRoofElevation, buildingShape } from "../lib/campus-building-appearance.ts";
 import { cswStations, cswExits } from "../lib/campus-places.ts";
 import { enrichCswBuildings } from "../lib/csw-buildings.ts";
+import { featureLabel } from "../lib/feature-label.ts";
 import { decodeCampusTerrain, terrainFootprintRange } from "../lib/campus-terrain.ts";
 import { campusGeoJson } from "../lib/tactile-area.ts";
 
@@ -232,6 +233,27 @@ test("building names are enriched from Lands Department open data", () => {
   for (const feature of buildings) {
     assert.ok(!/^Mapped building$/i.test(feature.name ?? ""), feature.id);
   }
+});
+
+test("all CSW buildings have clean, searchable display labels", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const buildings = enrichCswBuildings(csw, supplement).features.filter(feature => feature.kind === "building");
+  assert.equal(Object.keys(supplement.names).length, buildings.length);
+  for (const feature of buildings) {
+    assert.equal(featureLabel(feature), feature.name, feature.id);
+    assert.ok(feature.name, feature.id);
+    assert.notEqual(feature.localName, feature.name, feature.id);
+    for (const name of [feature.name, feature.localName ?? ""].filter(Boolean)) {
+      assert.equal(name, name.normalize("NFKC").trim().replace(/\s+/gu, " "), feature.id);
+      assert.doesNotMatch(name, /^(?:mapped building|building|unnamed|unknown|none|null|n\/?a|yes|no|tower|podium|block|structure|(?:way|node|relation|landsd)[ /:#-]*[\d/]+|\d+)$/i, feature.id);
+      assert.doesNotMatch(name, /[\ufffdÃÂ]|â[€€™]|\p{Cf}|\(\s|\s\)|^\p{Script=Han}+[ /|·:–—-]+[A-Za-z]/u, feature.id);
+      assert.doesNotMatch(name, /^(.+?) \1$/iu, feature.id);
+    }
+  }
+  const byId = new Map(buildings.map(feature => [feature.id, feature]));
+  assert.equal(byId.get("way/1251076595").name, "Drainage Services Tower");
+  assert.equal(byId.get("way/1251076595").localName, "渠務大樓");
+  assert.equal(byId.get("way/1104774299").name, "W668");
 });
 
 test("aerial, terrain, and LandsD 3D artifacts exist within the host budget", () => {

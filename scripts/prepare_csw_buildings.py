@@ -19,6 +19,7 @@ from shapely.geometry import Polygon, box, shape
 from shapely.ops import transform
 from shapely.strtree import STRtree
 
+from prepare_csw_building_names import building_names
 from prepare_terrain import DATA, METRES_PER_DEGREE
 
 PROFILE = "csdi_landsd_rcd_1637223748322_25497"
@@ -145,6 +146,7 @@ def exposed_roof(index, footprints, names, tree):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path)
+    parser.add_argument("--name-report", type=Path)
     args = parser.parse_args()
     campus = json.loads((DATA / "csw.json").read_text())
     w, d = campus["width"], campus["depth"]
@@ -303,7 +305,9 @@ def main():
         buildings.append(feature)
 
     output = DATA / "csw-buildings.json"
-    output.write_text(json.dumps(dict(heights=heights, buildings=buildings), separators=(",", ":"), sort_keys=True) + "\n")
+    labels = building_names(campus, [*osm, *buildings], args.cache, args.name_report)
+    output.write_text(json.dumps(dict(heights=heights, buildings=buildings, names=labels),
+                                 ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n")
     surveyed_count = sum(height["heightSource"] == "landsd" for height in heights.values())
     dsm_count = sum(height["heightSource"] == "dsm" for height in heights.values())
     print(f"{len(official)} official footprints; {surveyed_count} surveyed OSM heights, {dsm_count} DSM OSM heights, "
