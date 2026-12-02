@@ -6,6 +6,8 @@ import type { FoodPlace } from "./campus-food";
 import type { Campus } from "./types";
 import type { Database, SqlValue } from "sql.js";
 
+export type HkstpCompany = { name: string; categories: string[]; url: string | null };
+
 export type SqlQueryResult = {
   columns: string[];
   rows: SqlValue[][];
@@ -25,6 +27,9 @@ export const exampleQueries: { label: string; sql: string }[] = [
   { label: "Unnamed footprints by college region", sql: "SELECT COALESCE(NULLIF(region, ''), 'outside college areas') AS region,\n       COUNT(*) AS unnamed_buildings\nFROM buildings\nWHERE name = ''\nGROUP BY 1\nORDER BY unnamed_buildings DESC" },
   { label: "Student hostels", sql: "SELECT name, local_name, area_m2, height_m\nFROM buildings\nWHERE category = 'dormitory'\nORDER BY area_m2 DESC" },
   { label: "Largest footprints", sql: "SELECT name, local_name, category, area_m2\nFROM buildings\nWHERE name != ''\nORDER BY area_m2 DESC\nLIMIT 15" },
+  { label: "HKSTP companies per cluster", sql: "SELECT categories AS category, COUNT(*) AS companies\nFROM hkstp_companies\nGROUP BY categories\nORDER BY companies DESC, categories" },
+  { label: "HKSTP biomedical companies", sql: "SELECT name, url\nFROM hkstp_companies\nWHERE categories LIKE '%Biomedical%'\nORDER BY name\nLIMIT 50" },
+  { label: "HKSTP robotics and AI companies", sql: "SELECT name, categories, url\nFROM hkstp_companies\nWHERE name LIKE '%robot%' OR name LIKE '%AI %' OR name LIKE '% artificial%'\nORDER BY name" },
 ];
 
 function regionOf(campus: Campus, feature: Campus["features"][number]): string {
@@ -48,6 +53,7 @@ export async function createCampusDb(input: {
   food?: FoodPlace[] | null;
   stops?: BusStop[] | null;
   devices?: AccessibilityDevice[] | null;
+  companies?: HkstpCompany[] | null;
 }): Promise<Database> {
   const initSqlJs = (await import("sql.js")).default;
   const SQL = await initSqlJs(typeof document === "undefined" ? {} : { locateFile: () => "/sql-wasm.wasm" });
@@ -69,6 +75,9 @@ export async function createCampusDb(input: {
     );
     CREATE TABLE accessibility_devices (
       id TEXT PRIMARY KEY, kind TEXT, name TEXT, local_name TEXT, building TEXT, lat REAL, lon REAL
+    );
+    CREATE TABLE hkstp_companies (
+      name TEXT PRIMARY KEY, categories TEXT, url TEXT
     );
   `);
   const buildings = campus.features.filter(feature => feature.kind === "building");
@@ -104,6 +113,12 @@ export async function createCampusDb(input: {
       input.devices.map(device => [
         device.id, device.kind, device.name || "", device.localName || "",
         deviceBuilding(device, campus)?.name || null, device.lat, device.lon,
+      ]));
+  }
+  if (input.companies?.length) {
+    insertRows(db, "INSERT INTO hkstp_companies VALUES (?, ?, ?)",
+      input.companies.map(company => [
+        company.name, company.categories.join(", "), company.url,
       ]));
   }
   db.run("PRAGMA query_only = ON");

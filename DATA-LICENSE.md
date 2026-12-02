@@ -28,6 +28,10 @@ The Real appearance uses building geometry and photo textures from the Lands Dep
 
 The New Asia and United College water towers (君子塔 and 淑女塔) are force-included regardless of the budget, at full 512 px texture size, so the two landmark towers always show their real photogrammetric shape. The Gate of Wisdom 仲門, the Shaw College "Woman's Leg" sign and the Sir Charles Kao statue have no individualised Lands Department mesh at sculpture scale, so they stay labelled footprint features (OpenStreetMap, ODbL) — the Sir Charles Kao statue anchor, on the podium of the Ho Sin-Hang Engineering Building, is approximate because no open dataset records the exact spot. The New Asia Concourse 圓形廣場 (OSM way/230182600) is paved ground, so it has no Lands Department mesh either; it is added from its OpenStreetMap square polygon as a low platform feature with category "plaza", and it is excluded from the New Asia tactile sheet's building list.
 
+## HKSTP company directory
+
+`public/data/hkstp-companies.json` is a snapshot of the [HKSTP company directory](https://www.hkstp.org/en/directory), retrieved by `scripts/scrape_hkstp_companies.py` from the directory's public search API. It stores each company's name, technology-cluster tags and profile page link — no contact details, logos or personal data. Source: HKSTP, © Hong Kong Science & Technology Parks Corporation; the snapshot is for reference only, park membership changes over time, and the directory remains the authoritative list; check with HKSTP before redistributing beyond this snapshot.
+
 ## CUHK directory supplements
 
 - [University Station](https://www.openstreetmap.org/node/5098496689) is an OpenStreetMap point and uses the same ODbL attribution.

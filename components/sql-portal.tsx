@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Database, Play, Square, X } from "lucide-react";
 import { exampleQueries, resultToCsv, runSelect, SQL_ROW_LIMIT } from "@/lib/campus-sql";
-import type { SqlQueryResult } from "@/lib/campus-sql";
+import type { HkstpCompany, SqlQueryResult } from "@/lib/campus-sql";
 import type { AccessibilityDevice } from "@/lib/campus-accessibility";
 import type { BusStop } from "@/lib/campus-bus";
 import type { FoodPlace } from "@/lib/campus-food";
@@ -15,6 +15,7 @@ const DEFAULT_QUERY = exampleQueries[0].sql;
 export default function SqlPortal({ campus, food, stops, devices, onClose }: {
   campus: Campus; food: FoodPlace[] | null; stops: BusStop[] | null; devices: AccessibilityDevice[] | null; onClose: () => void;
 }) {
+  const [companies, setCompanies] = useState<HkstpCompany[] | null>(null);
   const [db, setDb] = useState<SqlDatabase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SqlQueryResult | null>(null);
@@ -46,13 +47,21 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
   }, [onClose]);
   useEffect(() => {
     let active = true;
+    fetch("/data/hkstp-companies.json")
+      .then(response => { if (!response.ok) throw new Error("HKSTP company data could not be loaded."); return response.json(); })
+      .then((snapshot: { companies?: HkstpCompany[] }) => { if (active) setCompanies(snapshot.companies ?? []); })
+      .catch(() => { if (active) setCompanies([]); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    let active = true;
     setRunning(true);
-    createCampusDb(campus, food, stops, devices)
+    createCampusDb(campus, food, stops, devices, companies)
       .then(database => { if (active) setDb(database); })
       .catch(cause => { if (active) setError(String(cause instanceof Error ? cause.message : cause)); })
       .finally(() => { if (active) setRunning(false); });
     return () => { active = false; };
-  }, [campus, food, stops, devices]);
+  }, [campus, food, stops, devices, companies]);
   useEffect(() => () => { db?.close(); }, [db]);
   const run = (query: string) => {
     if (!db) return;
@@ -82,7 +91,7 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
     <div className="sql-portal">
       <header className="sql-header">
         <h2><Database size={18} aria-hidden/>SQL portal</h2>
-        <p>Query the campus snapshots in your browser with SQLite. Read-only: one SELECT or WITH statement per run. Tables: <code>campus</code>, <code>buildings</code>, <code>food_places</code>, <code>bus_stops</code>, <code>accessibility_devices</code>.</p>
+        <p>Query the campus snapshots in your browser with SQLite. Read-only: one SELECT or WITH statement per run. Tables: <code>campus</code>, <code>buildings</code>, <code>food_places</code>, <code>bus_stops</code>, <code>accessibility_devices</code>, <code>hkstp_companies</code>.</p>
       </header>
       <div className="sql-chips" role="list" aria-label="Example queries">
         {exampleQueries.map(query => <button key={query.label} role="listitem" type="button" className="sql-chip" onClick={() => run(query.sql)}>{query.label}</button>)}
@@ -115,6 +124,6 @@ export default function SqlPortal({ campus, food, stops, devices, onClose }: {
   </div>;
 }
 
-function createCampusDb(campus: Campus, food: FoodPlace[] | null, stops: BusStop[] | null, devices: AccessibilityDevice[] | null) {
-  return import("@/lib/campus-sql").then(module => module.createCampusDb({ campus, food, stops, devices }));
+function createCampusDb(campus: Campus, food: FoodPlace[] | null, stops: BusStop[] | null, devices: AccessibilityDevice[] | null, companies: HkstpCompany[] | null) {
+  return import("@/lib/campus-sql").then(module => module.createCampusDb({ campus, food, stops, devices, companies }));
 }
