@@ -282,6 +282,23 @@ test("CSW search matches queries combining a school name and a wing alias", () =
   }
 });
 
+test("CSW search matches block letters and numeric identifiers as whole tokens", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const places = enrichCswBuildings(csw, supplement).features.filter(feature => feature.kind === "building")
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const blocks = searchPlaces(places, "csw", "Industrial Centre Block B");
+  assert.deepEqual(blocks.map(place => place.name), [
+    "Hong Kong Industrial Centre Block B", "Hong Kong Industrial Centre Block B",
+  ]);
+
+  const [prototype] = blocks;
+  const floors = [
+    { ...prototype, id: "10", name: "Example Building Floor 10", nameAliases: ["Floor 10"] },
+    { ...prototype, id: "1", name: "Example Building Floor 1", nameAliases: ["Floor 1"] },
+  ];
+  assert.deepEqual(searchPlaces(floors, "csw", "Example Building Floor 1").map(place => place.id), ["1"]);
+});
+
 test("aerial, terrain, and LandsD 3D artifacts exist within the host budget", () => {
   const aerial = statSync(new URL("../public/data/csw-aerial.webp", import.meta.url));
   assert.ok(aerial.size > 500 * 1024 && aerial.size < 5 * 1024 * 1024, `${aerial.size} bytes`);

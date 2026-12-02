@@ -136,6 +136,10 @@ function normalize(value: string) {
   return value.normalize("NFKD").toLowerCase().replace(/[\p{M}'‘’ʼ.]/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+function isIdentifier(token: string) {
+  return /^(?:[a-z]|\p{N}+)$/u.test(token);
+}
+
 export function searchPlaces(places: CampusPlace[], campusId: string, query: string) {
   const term = normalize(query);
   if (!term) return places;
@@ -143,10 +147,17 @@ export function searchPlaces(places: CampusPlace[], campusId: string, query: str
   return places.flatMap(place => {
     const names = [place.name, place.localName ?? ""].map(normalize);
     const aliases = placeAliases(campusId, place).map(normalize);
-    const rank = names.includes(term) ? 2 : aliases.includes(term) ? 1 : 0;
-    const aliasMatch = campusId === "csw" && place.kind === "building" && aliases.length > 0
-      && tokens.every(token => [...names, ...aliases].some(label => label.includes(token)));
-    return rank || names.join(" ").includes(term) || aliasMatch ? [{ place, rank }] : [];
+    const cswBuilding = campusId === "csw" && place.kind === "building";
+    const labels = [...names, ...aliases];
+    const exact = names.includes(term) ? 3 : aliases.includes(term) ? 2 : 0;
+    const phrase = cswBuilding
+      ? `${isIdentifier(tokens[0]) ? " " : ""}${term}${isIdentifier(tokens[tokens.length - 1]) ? " " : ""}`
+      : term;
+    const nameMatch = ` ${names.join(" ")} `.includes(phrase);
+    const aliasMatch = cswBuilding && aliases.length > 0
+      && tokens.every(token => labels.some(label => isIdentifier(token) ? label.split(" ").includes(token) : label.includes(token)));
+    const rank = exact || (cswBuilding && nameMatch ? 1 : 0);
+    return rank || nameMatch || aliasMatch ? [{ place, rank }] : [];
   }).sort((a, b) => b.rank - a.rank).map(({ place }) => place);
 }
 
