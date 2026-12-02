@@ -120,6 +120,14 @@ test("CUHK and HKSTP iB1000 + LiDAR building supplements produce valid extrusion
   assert.equal(combinedById.get("way/135264060").heightSource, "landsd");
   assert.equal(combinedById.get("way/493826590").height, 49.8, "20E keeps HKSTP surveyed LandsD height");
   assert.equal(combinedById.get("way/493826590").heightSource, "landsd");
+  // Combined view deduplicates overlapping LandsD supplement parts across campuses
+  // without dropping distinct parts that share a campus-local part number.
+  const b9882 = combined.features.filter(feature => feature.id.startsWith("landsd/1102439882/"));
+  assert.equal(b9882.filter(feature => feature.area > 300).length, 1, "1102439882 large footprint appears once");
+  const b9919 = combined.features.filter(feature => feature.id.startsWith("landsd/1102439919/"));
+  assert.ok(b9919.some(feature => feature.area > 600), "1102439919 CUHK wing is not dropped by local ID collision");
+  assert.equal(b9919.length, 2, "1102439919 overlapping sliver is deduplicated");
+
   const withHoles = combined.features.find(feature => feature.holes?.length);
   assert.ok(withHoles, "combined view preserves courtyard holes");
   for (const hole of withHoles.holes) {
