@@ -97,6 +97,18 @@ test("unknown characters are reported, not silently dropped from the audit", () 
   assert.deepEqual(result.unknown, ["你", "好"]);
 });
 
+test("a braille blank separates a touching number and Cantonese syllable", () => {
+  const translate = text => translateToCantoneseBraille(text, char => dictionary.readings[char] ?? null);
+  const three = translate("3款甜品");
+  const thirtySix = translate("36碗甜品");
+  assert.equal(three.braille.slice(0, 5), "⠼⠉⠀⠋⠮");
+  assert.equal(thirtySix.braille.slice(0, 5), "⠼⠉⠋⠀⠮");
+  assert.notEqual(brailleToAscii(three.braille), brailleToAscii(thirtySix.braille));
+  assert.equal(translate("3.5款").braille, "⠼⠉⠲⠑⠀⠋⠮⠁");
+  assert.equal(translate("3 款").braille, "⠼⠉ ⠋⠮⠁");
+  assert.equal(translate("3a").braille, "⠼⠉⠰⠁");
+});
+
 test("mixed punctuation and line endings are preserved in the export", () => {
   const result = translateToCantoneseBraille("學 (OK!): can’t?\r\n學；\r學", char => char === "學" ? "hok6" : null);
   assert.equal(result.braille, "⠓⠻⠄ ⠐⠣⠠⠕⠠⠅⠖⠐⠜⠒ ⠉⠁⠝⠄⠞⠦\n⠓⠻⠄⠢⠀\n⠓⠻⠄");

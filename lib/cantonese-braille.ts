@@ -113,9 +113,9 @@ export function translateToCantoneseBraille(text: string, lookup: JyutpingLookup
   let latin = "";
   let braille = "";
 
-  const flushLatin = () => {
+  const flushLatin = (beforeSyllable = false) => {
     if (!latin) return;
-    const cells = toBraille(latin);
+    const cells = toBraille(latin) + (beforeSyllable && /[0-9]$/.test(latin) ? BRAILLE_BLANK : "");
     segments.push({ kind: "latin", cells, char: latin });
     braille += cells;
     latin = "";
@@ -123,9 +123,9 @@ export function translateToCantoneseBraille(text: string, lookup: JyutpingLookup
 
   for (const char of text.replace(/\r\n?/g, "\n")) {
     if (isCJK(char)) {
-      flushLatin();
       const reading = lookup(char);
       const cells = reading ? jyutpingToBraille(reading) : null;
+      flushLatin(Boolean(cells));
       if (!cells) {
         unknown.push(char);
         continue;
