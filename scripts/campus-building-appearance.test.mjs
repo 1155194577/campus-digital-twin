@@ -5,7 +5,7 @@ import { Box3, BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { buildingRoofElevation, buildingShape, createLandsdPlinth, createRealFacadeTexture, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdModelAboveTerrain, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs } from "../lib/campus-building-appearance.ts";
-import { combinedLandsdFootprintResolver, facadeDimensions, facadeStyleFor, landsdCoveredFootprints, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
+import { combinedLandsdFootprintResolver, facadeDimensions, facadeStyleFor, landsdCoveredFootprints, pickedBuildingFeature, sampleFacadeRoof } from "../lib/campus-building-appearance.ts";
 import { decodeCampusTerrain, pickCampusSurface, terrainFootprintRange, terrainHeight } from "../lib/campus-terrain.ts";
 import { combineCampuses, combinedBounds, landsdBuildingFrame } from "../lib/combined-campus.ts";
 import { enrichCampusBuildings, enrichCswBuildings } from "../lib/csw-buildings.ts";
@@ -329,7 +329,22 @@ test("HKSTP and CUHK façade supplements replace visible fallback buildings in t
       assert.ok(coverage < minimumBuildingCoverage);
       assert.ok(landsdPartialAboveFallback(coverage, Math.max(...models.map(model => landsdBuildingBounds(model).max.y)), fallbackRoof));
       assert.ok(!all.has(tower.id));
-      assert.deepEqual(landsdCoveredFootprints([college, tower, features.get(villageOffice)], models, heightAt), [tower]);
+      const coveredFootprints = landsdCoveredFootprints([college, tower, features.get(villageOffice)], models, heightAt);
+      assert.deepEqual(coveredFootprints, [tower]);
+      const parts = [];
+      for (const model of models) model.traverse(part => {
+        if (!(part instanceof Mesh)) return;
+        part.userData.feature = college;
+        part.userData.coveredFootprints = coveredFootprints;
+        parts.push(part);
+      });
+      const click = (x, z) => pickCampusSurface(new Raycaster(new Vector3(x, 180, z), new Vector3(0, -1, 0)), parts, []);
+      const towerHit = click(390, 47);
+      assert.ok(towerHit);
+      assert.equal(pickedBuildingFeature(towerHit), tower);
+      const collegeHit = click(364, 38);
+      assert.ok(collegeHit);
+      assert.equal(pickedBuildingFeature(collegeHit), college);
     }
   }
 });

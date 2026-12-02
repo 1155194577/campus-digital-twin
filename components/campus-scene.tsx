@@ -23,7 +23,7 @@ import { pickCampusSurface, terrainCameraHeight, terrainFootprintRange, terrainH
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
-import { buildingRoofElevation, buildingShape, combinedLandsdFootprintResolver, createLandsdPlinth, createRealFacadeTexture, facadeDimensions, facadeStyleFor, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdCoveredFootprints, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, projectFacadeUVs, projectRoofUVs, sampleFacadeRoof, type FacadeStyle } from "@/lib/campus-building-appearance";
+import { buildingRoofElevation, buildingShape, combinedLandsdFootprintResolver, createLandsdPlinth, createRealFacadeTexture, facadeDimensions, facadeStyleFor, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdCoveredFootprints, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, pickedBuildingFeature, projectFacadeUVs, projectRoofUVs, sampleFacadeRoof, type FacadeStyle } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 import { decodeCampusPointCloud } from "@/lib/csw-point-cloud";
 
@@ -705,7 +705,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       if (model.children.length) return;
       raycaster.setFromCamera(pointer,camera);
       const hit = pickCampusSurface(raycaster, pickableBuildings(Boolean(callbacks.current.onMapPoint)), clippingPlanes, terrain ? ground : undefined, terrainOutlineClipped);
-      if (hit && hit.object !== ground) callbacks.current.onSelect(hit.object.userData.feature);
+      if (hit && hit.object !== ground) callbacks.current.onSelect(pickedBuildingFeature(hit));
       else if (callbacks.current.onMapPoint) {
         const point = terrain ? hit?.point
           : raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
@@ -810,7 +810,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       scene.scale.x = scaleX;
       const byId = new Map(s.buildings.map(mesh => [mesh.userData.feature.id, mesh]));
       const modelsById = new Map<string, THREE.Object3D[]>();
-      const partialOverlays: THREE.Object3D[][] = [];
+      const partialOverlays: { models: THREE.Object3D[]; parts: THREE.Mesh[] }[] = [];
       const terrainHeightAt = terrain ? s.heightAt : undefined;
       const resolveFootprint = campus.id === "combined"
         ? combinedLandsdFootprintResolver(s.buildings.map(mesh => mesh.userData.feature)) : undefined;
@@ -864,13 +864,17 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         s.realisticBuildings.set(id, parts);
         tintRealisticBuilding(proxy, parts, proxy.userData.highlighted);
         proxy.visible = !replaces;
-        if (partial) partialOverlays.push(models);
+        if (partial) partialOverlays.push({ models, parts });
       }
       if (terrainHeightAt && partialOverlays.length) {
         const fallbacks: Feature[] = s.buildings.filter(mesh => mesh.visible && !s.realisticBuildings.has(mesh.userData.feature.id))
           .map(mesh => mesh.userData.feature);
-        for (const models of partialOverlays) {
-          for (const feature of landsdCoveredFootprints(fallbacks, models, terrainHeightAt)) byId.get(feature.id)!.visible = false;
+        for (const { models, parts } of partialOverlays) {
+          const coveredFootprints = landsdCoveredFootprints(fallbacks, models, terrainHeightAt);
+          for (const feature of coveredFootprints) byId.get(feature.id)!.visible = false;
+          if (coveredFootprints.length) {
+            for (const part of parts) part.userData.coveredFootprints = coveredFootprints;
+          }
         }
       }
       s.groups.building.add(scene, ...plinths);

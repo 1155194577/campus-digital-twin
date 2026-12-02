@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, Path, RepeatWrapping, Shape, SRGBColorSpace, Vector2, Vector3, MeshStandardMaterial, type Object3D } from "three";
+import { Box3, BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, Path, RepeatWrapping, Shape, SRGBColorSpace, Vector2, Vector3, MeshStandardMaterial, type Intersection, type Object3D } from "three";
 import type { Feature, Point } from "./types";
 
 const coverageResolution = 48;
@@ -167,6 +167,19 @@ export function createLandsdPlinth(model: Object3D, groundY: number, material: M
 
 export function pickableBuildingParts(parts: Mesh[], placingRouteEndpoint: boolean) {
   return placingRouteEndpoint ? parts.filter(part => !part.userData.landsdPlinth) : parts;
+}
+
+export function pickedBuildingFeature({ object, point: { x, z } }: Intersection): Feature {
+  const contains = (ring: readonly Point[]) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, az] = ring[j], [bx, bz] = ring[i];
+      if ((az > z) !== (bz > z) && x < ax + (bx - ax) * (z - az) / (bz - az)) inside = !inside;
+    }
+    return inside;
+  };
+  const covered = object.userData.coveredFootprints as readonly Feature[] | undefined;
+  return covered?.find(feature => contains(feature.points) && !feature.holes?.some(contains)) ?? object.userData.feature;
 }
 
 export function landsdBuildingCoverage(
