@@ -26,6 +26,7 @@ import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-reg
 import { buildingRoofElevation, buildingShape, combinedLandsdFootprintResolver, createLandsdPlinth, createRealFacadeTexture, facadeDimensions, facadeStyleFor, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdCoveredFootprints, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, pickedBuildingFeature, projectFacadeUVs, projectRoofUVs, sampleFacadeRoof, type FacadeStyle } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
 import { decodeCampusPointCloud } from "@/lib/csw-point-cloud";
+import type { BuildingModelRequest } from "@/lib/building-model-download";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
 type BuildingMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[]>;
@@ -54,6 +55,7 @@ type SceneState = {
   clipBuildingMaterial: (material: THREE.Material) => void;
   unclipBuildingMaterial: (material: THREE.Material) => void;
   realisticBuildings: Map<string, THREE.Mesh[]>;
+  realisticReady?: Promise<void>;
   realisticRoofs: TerrainRoof[];
 };
 
@@ -332,7 +334,7 @@ const deviceIcons: Record<AccessibilityKind, typeof MoveVertical> = {
   lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, ramp: TrendingUp, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
 };
 
-export default function CampusScene({ campus, terrain, groundImage, showPointCloud, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange }: {
+export default function CampusScene({ campus, terrain, groundImage, showPointCloud, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange, buildingDownload }: {
   campus: Campus; layers: Layers; selected: CampusPlace | null; showTransit: boolean; onSelect: (f: CampusPlace | null) => void;
   devices?: AccessibilityDevice[]; selectedDevice?: AccessibilityDevice | null; onSelectDevice?: (device: AccessibilityDevice | null) => void;
   stops?: BusStop[]; selectedStop?: BusStop | null; onSelectStop?: (stop: BusStop) => void;
@@ -345,6 +347,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
   colorRegions: boolean; highlightedRegion: CuhkRegion | null;
   onMapPoint?: (point: Point) => void; routeStart?: Point; routeDestination?: Point; routePath?: Point[];
   view: ViewMode; action: ViewerAction | null; modelFiles: File[]; upAxis: UpAxis; active: boolean;
+  buildingDownload?: { request: BuildingModelRequest; scenePending: boolean; complete: (request: BuildingModelRequest, error?: string) => void };
   onError: (error: string) => void; onModelError: () => void; onReady: () => void; onModelInfo: (info: ModelInfo | null) => void; onHeadingChange: (degrees: number) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -881,7 +884,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       scene.updateMatrixWorld(true);
       s.invalidate();
     };
-    loadBuildings().catch(() => {
+    s.realisticReady = loadBuildings().catch(() => {
       if (!controller.signal.aborted) callbacks.current.onError("The Lands Department building models could not load. Aerial rooftops are still shown.");
     });
     return () => {
@@ -894,6 +897,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
         plinth.geometry.dispose();
       }
       s.realisticBuildings.clear();
+      s.realisticReady = undefined;
       s.realisticRoofs.length = 0;
       for (const mesh of s.buildings) {
         const facade = buildingMaterial(mesh);
@@ -914,6 +918,66 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       s.invalidate();
     };
   }, [groundImage, campus, terrain]);
+  const downloadRequest = buildingDownload?.request;
+  const downloadScenePending = buildingDownload?.scenePending;
+  const downloadComplete = buildingDownload?.complete;
+  useEffect(() => {
+    const s = state.current;
+    if (!s || !campus || !downloadRequest || !downloadComplete || downloadScenePending) return;
+    let cancelled = false;
+    const { feature, format } = downloadRequest;
+    const run = async () => {
+      const [{ cropBuildingRoof, downloadBuildingModel, extractBuildingModel }] = await Promise.all([
+        import("@/lib/building-model-download"), s.realisticReady,
+      ]);
+      if (cancelled) return;
+      const mesh = s.buildings.find(building => building.userData.feature.id === feature.id);
+      if (!mesh) throw new Error("The building is not in this scene");
+      const photos = [...s.realisticBuildings.values()].flat().filter(part => !part.userData.landsdPlinth &&
+        (part.userData.feature.id === feature.id || (part.userData.coveredFootprints as Feature[] | undefined)?.some(record => record.id === feature.id)));
+      const wall = buildingMaterial(mesh).clone();
+      wall.color.set(mesh.userData.realFacadeColor ?? mesh.userData.baseColor);
+      wall.emissive.set(0);
+      wall.map = s.facadeMaps?.get(mesh.userData.facadeStyle) ?? null;
+      const fallback = new THREE.Mesh(mesh.geometry, groundImage ? [s.roofMaterial, wall] : wall);
+      mesh.updateWorldMatrix(true, false);
+      fallback.matrixAutoUpdate = false;
+      fallback.matrix.copy(mesh.matrixWorld);
+      let model: THREE.Group | undefined;
+      const materials = new Set<THREE.Material>();
+      const textures: THREE.Texture[] = [];
+      try {
+        model = extractBuildingModel(feature, campus, fallback, photos);
+        if (format === "glb") {
+          for (const child of model.children as BuildingMesh[]) {
+            if (model.userData.geometry === "LandsD photo mesh" && !Array.isArray(child.material)) {
+              const material = child.material.clone();
+              material.color.set(0xffffff);
+              material.emissive.set(0);
+              child.material = material;
+              materials.add(material);
+            } else if (groundImage && Array.isArray(child.material)) {
+              const roof = cropBuildingRoof(child.geometry, s.roofMaterial, groundImage);
+              if (roof) {
+                child.material = [roof, wall];
+                materials.add(roof);
+                if (roof.map) textures.push(roof.map);
+              }
+            }
+          }
+        }
+        await downloadBuildingModel(model, feature, format, () => !cancelled);
+      } finally {
+        for (const material of materials) material.dispose();
+        for (const texture of textures) texture.dispose();
+        wall.dispose();
+        if (model) for (const child of model.children as THREE.Mesh[]) child.geometry.dispose();
+      }
+      if (!cancelled) downloadComplete(downloadRequest);
+    };
+    void run().catch(() => { if (!cancelled) downloadComplete(downloadRequest, "The building model could not be downloaded."); });
+    return () => { cancelled = true; };
+  }, [campus, terrain, groundImage, downloadRequest, downloadScenePending, downloadComplete]);
   useEffect(() => {
     const s=state.current; if(!s)return;
     for(const key of Object.keys(layers) as (keyof Layers)[]) s.groups[key].visible=layers[key] && !modelFiles.length;
