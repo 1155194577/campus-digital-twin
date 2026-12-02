@@ -103,6 +103,7 @@ export default function CampusApp() {
   const [terrainData,setTerrainData]=useState<{campus:Campus; grid:CampusTerrain}>();
   const [aerialEnabled,setAerialEnabled]=useState(false);
   const [aerialData,setAerialData]=useState<{campus:Campus; image:HTMLImageElement}>();
+  const [pointCloudEnabled,setPointCloudEnabled]=useState(false);
   const [comparePrint,setComparePrint]=useState(false);
   useEffect(()=>{ if(!hasPrintReference(campusId)) setComparePrint(false); },[campusId]);
   const [accessibility,setAccessibility]=useState<AccessibilitySnapshot|null>(null);
@@ -191,6 +192,7 @@ export default function CampusApp() {
     }).catch(()=>{
       if(controller.signal.aborted)return;
       setTerrainEnabled(false);
+      if(activeCampus.id==="csw")setPointCloudEnabled(false);
       setError("Terrain elevation could not be loaded. The flat map is still available.");
     });
     return ()=>controller.abort();
@@ -210,13 +212,24 @@ export default function CampusApp() {
     }).catch(()=>{
       if(cancelled)return;
       setAerialEnabled(false);
+      if(activeCampus.id==="csw")setPointCloudEnabled(false);
       setError("The aerial photo could not be loaded. The grey ground is still available.");
     });
     return ()=>{cancelled=true;if(!decoded)image.src="";};
   },[activeCampus,comparePrint,groundImage,terrainAvailable,aerialEnabled]);
   const chooseGround=(aerial:boolean)=>{
     if(aerial===aerialEnabled)return;
+    if(!aerial&&campusId==="csw")setPointCloudEnabled(false);
     setAerialEnabled(aerial);
+  };
+  const toggleTerrain=()=>{
+    if(terrainEnabled&&campusId==="csw")setPointCloudEnabled(false);
+    setTerrainEnabled(!terrainEnabled);
+  };
+  const showPointCloud=campusId==="csw"&&pointCloudEnabled&&Boolean(terrain&&groundImage);
+  const togglePointCloud=()=>{
+    if(!pointCloudEnabled){setTerrainEnabled(true);chooseGround(true);}
+    setPointCloudEnabled(!pointCloudEnabled);
   };
   const isCuhk=activeCampus?.id==="cuhk";
   const transitPlaces=useMemo(()=>transitPlacesFor(campusId),[campusId]);
@@ -484,7 +497,7 @@ export default function CampusApp() {
             <button ref={directoryToggle} className="icon-button mobile-directory-toggle" aria-label="Open campus directory" aria-controls="campus-directory" aria-expanded={mobileDirectory} onClick={()=>setMobileDirectory(true)}><Layers3 size={18}/></button>
           </div>
           {terrainAvailable&&!printMode&&<div className="terrain-controls">
-            <button type="button" className="secondary-button" aria-pressed={terrainEnabled} disabled={!activeCampus||loading} onClick={()=>setTerrainEnabled(enabled=>!enabled)}>Terrain elevation</button>
+            <button type="button" className="secondary-button" aria-pressed={terrainEnabled} disabled={!activeCampus||loading} onClick={toggleTerrain}>Terrain elevation</button>
             {terrainEnabled&&!terrain&&<span role="status">Loading terrain…</span>}
             <div className="ground-switch" role="group" aria-label="Map appearance">
               <span>Appearance</span>
@@ -492,6 +505,8 @@ export default function CampusApp() {
               <button type="button" className="secondary-button" aria-pressed={aerialEnabled} disabled={!activeCampus||loading} onClick={()=>chooseGround(true)}>Real</button>
             </div>
             {aerialEnabled&&!groundImage&&<span role="status">Loading aerial photo…</span>}
+            {campusId==="csw"&&<button type="button" className="secondary-button" aria-pressed={pointCloudEnabled} disabled={!activeCampus||loading} onClick={togglePointCloud}>LiDAR surface points</button>}
+            {showPointCloud&&<a href="https://portal.csdi.gov.hk/csdi-webpage/dataset/cedd_rcd_1629267205233_87895" target="_blank" rel="noreferrer">Surface points: CEDD 2020 LiDAR-derived DSM, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {terrain&&<a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm" target="_blank" rel="noreferrer">5 m DTM: Lands Department, HKSAR Government, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a>}
             {groundImage&&<><a href="https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1701762716904_4826" target="_blank" rel="noreferrer">Aerial photo: True Digital Orthophoto 2025, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>
               <a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-visualisation-map-individualised-models" target="_blank" rel="noreferrer">3D buildings: 3D Visualisation Map, Lands Department, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a></>}
@@ -513,7 +528,7 @@ export default function CampusApp() {
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} showPointCloud={showPointCloud} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
                 <div className="map-title"><span className="map-kicker">{modelFiles.length?"LOCAL MODEL":"CAMPUS DIGITAL TWIN"}</span><h2 id="map-title">{modelName??current.name}</h2><p className="map-subtitle">{modelFiles.length?"Your geometry. A different perspective.":campus?.subtitle}</p><p className="touch-hint">{view==="top"?"Drag to pan · Pinch to zoom · Double-tap to zoom in":modelFiles.length?"Drag to orbit · Pinch to zoom · Two fingers to pan":"Drag to pan · Pinch to zoom · Two fingers to rotate"}</p></div>

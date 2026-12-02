@@ -123,6 +123,8 @@ python scripts/prepare_terrain.py /path/to/Whole_HK_DTM_5m.zip
 
 The script resamples Hong Kong 1980 Grid (EPSG:2326) data to the campus map's local coordinates at about 5 m spacing and writes signed little-endian decimetres, row-major from the north-west corner. The grids are 228 × 224 (102,144 bytes) for HKSTP, 354 × 412 (291,696 bytes) for CUHK, and 372 × 469 (348,936 bytes) for the combined view, which covers the union of both snapshot bounds (114.198, 22.410, 114.216, 22.431).
 
+In Cheung Sha Wan, **LiDAR surface points** turns on the aerial photo and terrain and adds a 1 m point grid coloured from the photo. Switch off **Buildings** to see the sampled rooftops without the Lands Department meshes. The points come from CEDD's public 2020 LiDAR-derived surface model, not raw returns, and the 2025 aerial photo can show changes since the survey. See [DATA-LICENSE.md](DATA-LICENSE.md) for attribution and regeneration.
+
 ### CUHK course timetable
 
 The timetable uses the [November 2026 CUHK course-data snapshot](https://github.com/cutopia-labs/cuhk-course-data/tree/427933d410e071917791b246fe1a17012e481e93). It is not a live feed. The generated file contains only course codes and titles, terms, sections, venues, and dated meeting times; unscheduled meetings and those without a venue are omitted. Unmatched venues remain searchable without a building highlight.
