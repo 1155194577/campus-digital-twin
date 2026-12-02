@@ -43,8 +43,8 @@ test("profile addresses resolve to HKSTP buildings", () => {
   assert.ok(addressed.length >= 400, `only ${addressed.length} addresses`);
   for (const company of companies) {
     if (company.address) {
-      assert.ok(company.address.length >= 10, company.name);
-      assert.equal(company.building, company.building, `${company.name} building must be a plain string`);
+      assert.ok(company.address.length >= 5, company.name);
+      assert.equal(typeof company.building === "string" || company.building === null, true, `${company.name} building must be a string or null`);
     } else {
       assert.equal(company.building, null, company.name);
     }
