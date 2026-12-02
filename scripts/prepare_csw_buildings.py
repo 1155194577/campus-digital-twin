@@ -14,7 +14,7 @@ import subprocess
 
 import numpy as np
 from pyproj import Transformer
-from shapely import make_valid, contains_xy, union_all
+from shapely import make_valid, contains_xy, set_precision, union_all
 from shapely.geometry import Polygon, box, shape
 from shapely.ops import transform
 from shapely.strtree import STRtree
@@ -56,6 +56,24 @@ def polygons(geometry):
     elif hasattr(geometry, "geoms"):
         for part in geometry.geoms:
             yield from polygons(part)
+
+
+def rounded_polygon(poly):
+    def ring(line):
+        return [(round(x, 2), round(z, 2)) for x, z in line.coords]
+
+    return Polygon(ring(poly.exterior), [ring(hole) for hole in poly.interiors])
+
+
+def quantized_polygons(poly):
+    rounded = rounded_polygon(poly)
+    if rounded.is_valid and rounded.area > 0:
+        return [rounded]
+    repaired = sorted(polygons(set_precision(poly, .01)), key=lambda part: (-part.area, part.bounds))
+    result = [rounded_polygon(part) for part in repaired]
+    if any(not part.is_valid or part.area <= 0 for part in result):
+        raise ValueError(f"Invalid quantized building polygon at {poly.bounds}")
+    return [part for i, part in enumerate(result) if i == 0 or part.area >= 2]
 
 
 def sample_dsm(poly, dsm, dtm, w, d):
@@ -181,21 +199,31 @@ def main():
         elif f["heightEstimated"] and not f["levels"] and (height := sample_dsm(poly, dsm, dtm, w, d)) is not None:
             heights[f["id"]] = dict(height=height, heightEstimated=True, heightSource="dsm")
 
-    def ring(line):
-        return [[round(x, 2), round(z, 2)] for x, z in line.coords]
-
     buildings = []
+    next_part = defaultdict(int)
+    for record, index, part, _ in extras:
+        key = record["buildingid"], index
+        next_part[key] = max(next_part[key], part + 1)
+    quantized = []
     for record, index, part, poly in extras:
+        key = record["buildingid"], index
+        for i, fixed in enumerate(quantized_polygons(poly)):
+            fixed_part = part if i == 0 else next_part[key]
+            if i > 0:
+                next_part[key] += 1
+            quantized.append((record, index, fixed_part, fixed))
+
+    for record, index, part, poly in quantized:
         loc = poly.representative_point()
         height = sample_dsm(poly, dsm, dtm, w, d) if not surveyed(record) else None
         elevation = measured(record) if surveyed(record) else dict(
             height=height if height is not None else 3, heightEstimated=True, heightSource="dsm" if height is not None else "default")
-        feature = dict(id=f"landsd/{record['buildingid']}/{index}/{part}", kind="building", name="", points=ring(poly.exterior),
+        feature = dict(id=f"landsd/{record['buildingid']}/{index}/{part}", kind="building", name="", points=list(poly.exterior.coords),
                        category="podium" if record["typeofbuildingblock"] == "P" else "building",
                        area=round(poly.area), lat=round(lat - loc.y / METRES_PER_DEGREE, 6),
                        lon=round(lon + loc.x / scale, 6), **elevation)
         if poly.interiors:
-            feature["holes"] = [ring(line) for line in poly.interiors]
+            feature["holes"] = [list(line.coords) for line in poly.interiors]
         buildings.append(feature)
 
     output = DATA / "csw-buildings.json"

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
+import polygonClipping from "polygon-clipping";
 import { ExtrudeGeometry } from "three";
 import { buildingShape } from "../lib/campus-building-appearance.ts";
 import { cswStations, cswExits } from "../lib/campus-places.ts";
@@ -65,6 +66,34 @@ test("CSW flat-map towers use the DSM-supported surveyed height of their stacked
     assert.equal(buildings.get(id).heightSource, "landsd", id);
   }
   assert.equal(buildings.get("way/1082128897").height, 3, "the low KMB building keeps its surveyed height");
+});
+
+test("every polygon in the CSW map export is closed and topology-preserving", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const exported = campusGeoJson(enrichCswBuildings(csw, supplement));
+  const [lat, lon] = csw.center;
+  const area = ring => Math.abs(ring.slice(1).reduce((sum, [x, y], i) => {
+    const [px, py] = ring[i];
+    return sum + px * y - py * x;
+  }, 0)) / 2;
+  for (const { id, geometry } of exported.features) {
+    if (geometry.type !== "Polygon") continue;
+    const polygon = geometry.coordinates.map(ring => ring.map(([x, y]) => [(x - lon) * 111320, (y - lat) * 111320]));
+    const areas = polygon.map(ring => {
+      assert.ok(ring.length >= 4, id);
+      assert.deepEqual(ring[0], ring.at(-1), id);
+      const ringArea = area(ring);
+      assert.ok(ringArea > 0, id);
+      return ringArea;
+    });
+    const canonical = polygonClipping.union([polygon]);
+    assert.equal(canonical.length, 1, id);
+    assert.equal(canonical[0].length, polygon.length, id);
+    const sorted = values => values.sort((a, b) => a - b);
+    sorted(canonical[0].map(area)).forEach((value, i) => {
+      assert.ok(Math.abs(value - sorted(areas)[i]) < 1e-6, id);
+    });
+  }
 });
 
 test("snapshot carries the same feature kinds as the other campuses", () => {
