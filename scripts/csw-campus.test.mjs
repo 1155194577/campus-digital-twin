@@ -79,6 +79,34 @@ test("Cheung Sha Wan Plaza's retail podium excludes separately mapped towers fro
   }
 });
 
+test("CSW building footprints are at least 3 m tall unless tagged as low structures", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const buildings = enrichCswBuildings(csw, supplement).features.filter(feature => feature.kind === "building");
+  const lowStructures = new Set(["roof", "shelter", "steps"]);
+  for (const feature of buildings) {
+    assert.ok(feature.height >= 3 || lowStructures.has(feature.category), `${feature.id}: ${feature.height} m`);
+  }
+  const byId = new Map(buildings.map(feature => [feature.id, feature]));
+  const shoppingCentre = byId.get("way/1359637281");
+  assert.equal(shoppingCentre.height, 7);
+  assert.equal(shoppingCentre.heightSource, "default");
+  for (const id of ["way/457375089", "way/457375090", "way/751625390"]) {
+    assert.equal(byId.get(id).heightSource, "landsd", id);
+  }
+});
+
+test("The Sparkle and Manhattan Hill retain low podiums and separate tall towers", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const buildings = new Map(enrichCswBuildings(csw, supplement).features.map(feature => [feature.id, feature]));
+  for (const [podium, height, towers] of [
+    ["way/1199222247", 21, ["way/1199222249", "way/1199222250"]],
+    ["way/235951658", 10.5, ["way/235951650", "way/235951651", "way/235951652", "way/235951653", "way/235951654"]],
+  ]) {
+    assert.equal(buildings.get(podium).height, height, podium);
+    for (const id of towers) assert.ok(buildings.get(id).height >= 150, id);
+  }
+});
+
 test("every polygon in the CSW map export is closed and topology-preserving", () => {
   const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
   const exported = campusGeoJson(enrichCswBuildings(csw, supplement));

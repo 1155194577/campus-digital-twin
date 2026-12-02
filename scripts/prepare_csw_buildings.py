@@ -24,6 +24,33 @@ from prepare_terrain import DATA, METRES_PER_DEGREE
 PROFILE = "csdi_landsd_rcd_1637223748322_25497"
 URL = "https://pgrst.open-data.hk/building"
 FIELDS = "buildingid,typeofbuildingblock,baselevel,rooflevel,buildingstatus,certainty,shape"
+STOREY_HEIGHT = 3.5
+LOW_STRUCTURE_CATEGORIES = {"roof", "shelter", "steps"}
+SHOPPING_CENTRE_CATEGORIES = {"mall", "shopping_centre", "shopping_center"}
+
+
+def minimum_heights(feature, name):
+    if feature["category"] in SHOPPING_CENTRE_CATEGORIES or name.endswith(("shopping centre", "shopping center", "shopping mall")):
+        return 2 * STOREY_HEIGHT, 2 * STOREY_HEIGHT
+    if feature["category"] in LOW_STRUCTURE_CATEGORIES:
+        return 1.5, 1.5
+    return 3, STOREY_HEIGHT
+
+
+def osm_height(feature, minimum):
+    if feature["height"] < minimum:
+        return None
+    if not feature["heightEstimated"]:
+        return feature["height"]
+    try:
+        return feature["height"] if 0 < float(feature["levels"]) < math.inf else None
+    except (TypeError, ValueError):
+        return None
+
+
+def estimated_height(dsm_height, minimum):
+    return dict(height=dsm_height if dsm_height is not None else max(STOREY_HEIGHT, minimum),
+                heightEstimated=True, heightSource="dsm" if dsm_height is not None else "default")
 
 
 def download(cache, query):
@@ -76,7 +103,7 @@ def quantized_polygons(poly):
     return [part for i, part in enumerate(result) if i == 0 or part.area >= 2]
 
 
-def sample_dsm(poly, dsm, dtm, w, d):
+def sample_dsm(poly, dsm, dtm, w, d, minimum):
     if poly.is_empty:
         return None
     rows, cols = dsm.shape
@@ -97,7 +124,7 @@ def sample_dsm(poly, dsm, dtm, w, d):
     ground = np.where(u + v <= 1, nw + u * (ne - nw) + v * (sw - nw),
                       se + (1 - u) * (sw - se) + (1 - v) * (ne - se))
     value = float(np.quantile((heights - ground)[inside], .65)) / 10
-    return round(value, 1) if 1.5 <= value <= 200 else None
+    return round(value, 1) if minimum <= value <= 200 else None
 
 
 def exposed_roof(index, footprints, names, tree):
@@ -144,6 +171,7 @@ def main():
     osm = [f for f in campus["features"] if f["kind"] == "building"]
     footprints = [make_valid(Polygon(f["points"], f.get("holes"))) for f in osm]
     names = [" ".join(f["name"].casefold().split()) for f in osm]
+    minimums = [minimum_heights(f, name) for f, name in zip(osm, names)]
     osm_tree = STRtree(footprints)
     official = []
     for record in download(cache, query):
@@ -159,9 +187,9 @@ def main():
     dsm = np.frombuffer(raw, dtype="<i2", offset=8)[::2].reshape(math.ceil(d), math.ceil(w))
     dtm = np.fromfile(DATA / "csw-terrain.bin", dtype="<i2").reshape(math.ceil(d / 5) + 1, math.ceil(w / 5) + 1)
 
-    def surveyed(record):
+    def surveyed(record, minimum):
         base, roof = record["baselevel"], record["rooflevel"]
-        return base is not None and roof is not None and 1.5 <= roof - base <= 200
+        return base is not None and roof is not None and minimum <= round(roof - base, 1) <= 200
 
     covered, surveyed_parts, extras = {}, defaultdict(list), []
     for record, index, poly in official:
@@ -169,9 +197,10 @@ def main():
         overlaps = [(i, overlap) for i, overlap in overlaps if overlap.area > 0]
         for i, overlap in overlaps:
             score = overlap.area / (poly.area + footprints[i].area - overlap.area)
-            if surveyed(record):
-                if score >= .52 and score > covered.get(i, (0, None))[0]:
-                    covered[i] = score, record
+            if surveyed(record, 1.5):
+                priority = surveyed(record, minimums[i][0]), score
+                if score >= .52 and (i not in covered or priority > covered[i][0]):
+                    covered[i] = priority, record
                 if overlap.area >= .25 * footprints[i].area:
                     surveyed_parts[i].append((record, overlap))
         # Do not duplicate an existing building. Keep sizable uncovered portions of
@@ -189,18 +218,23 @@ def main():
                     heightSource="landsd", roofElevation=round(record["rooflevel"], 1))
 
     def osm_dsm_height(index):
-        return sample_dsm(exposed_roof(index, footprints, names, osm_tree), dsm, dtm, w, d)
+        footprint = footprints[index]
+        roof = exposed_roof(index, footprints, names, osm_tree)
+        if roof.area < .1 * footprint.area:
+            return None
+        return sample_dsm(roof, dsm, dtm, w, d, minimums[index][1])
 
     heights = {}
     for i, f in enumerate(osm):
+        minimum, dsm_minimum = minimums[i]
+        tagged_height = osm_height(f, minimum)
+        dsm_height = None
         if i in covered:
             height = measured(covered[i][1])
             parts = surveyed_parts[i]
-            has_osm_height = not f["heightEstimated"] or f["levels"]
-            if len(parts) > 1 or has_osm_height and abs(f["height"] - height["height"]) > 12:
+            if (height["height"] < minimum or len(parts) > 1
+                    or tagged_height is not None and abs(tagged_height - height["height"]) > 12):
                 dsm_height = osm_dsm_height(i)
-            else:
-                dsm_height = None
             if dsm_height is not None and dsm_height > height["height"] + 12:
                 alternatives = []
                 for part, overlap in parts:
@@ -209,16 +243,19 @@ def main():
                                 and lower_overlap.intersection(overlap).area >= .8 * overlap.area),
                                default=part["baselevel"])
                     candidate = measured(part, base)
-                    if height["height"] + 12 < candidate["height"] <= 200 and abs(dsm_height - candidate["height"]) <= max(12, .2 * dsm_height):
+                    if (minimum <= candidate["height"] <= 200 and height["height"] + 12 < candidate["height"]
+                            and abs(dsm_height - candidate["height"]) <= max(12, .2 * dsm_height)):
                         alternatives.append(candidate)
                 if alternatives:
                     height = min(alternatives, key=lambda candidate: abs(dsm_height - candidate["height"]))
-            if has_osm_height and abs(f["height"] - height["height"]) > 12:
-                if dsm_height is not None and abs(f["height"] - dsm_height) + 8 < abs(height["height"] - dsm_height):
+            if tagged_height is not None and abs(tagged_height - height["height"]) > 12:
+                if dsm_height is not None and abs(tagged_height - dsm_height) + 8 < abs(height["height"] - dsm_height):
                     continue
-            heights[f["id"]] = height
-        elif f["heightEstimated"] and not f["levels"] and (height := osm_dsm_height(i)) is not None:
-            heights[f["id"]] = dict(height=height, heightEstimated=True, heightSource="dsm")
+            if height["height"] >= minimum:
+                heights[f["id"]] = height
+                continue
+        if tagged_height is None:
+            heights[f["id"]] = estimated_height(dsm_height if i in covered else osm_dsm_height(i), dsm_minimum)
 
     buildings = []
     next_part = defaultdict(int)
@@ -236,9 +273,8 @@ def main():
 
     for record, index, part, poly in quantized:
         loc = poly.representative_point()
-        height = sample_dsm(poly, dsm, dtm, w, d) if not surveyed(record) else None
-        elevation = measured(record) if surveyed(record) else dict(
-            height=height if height is not None else 3, heightEstimated=True, heightSource="dsm" if height is not None else "default")
+        elevation = measured(record) if surveyed(record, 3) else estimated_height(
+            sample_dsm(poly, dsm, dtm, w, d, STOREY_HEIGHT), STOREY_HEIGHT)
         feature = dict(id=f"landsd/{record['buildingid']}/{index}/{part}", kind="building", name="", points=list(poly.exterior.coords),
                        category="podium" if record["typeofbuildingblock"] == "P" else "building",
                        area=round(poly.area), lat=round(lat - loc.y / METRES_PER_DEGREE, 6),
@@ -250,7 +286,9 @@ def main():
     output = DATA / "csw-buildings.json"
     output.write_text(json.dumps(dict(heights=heights, buildings=buildings), separators=(",", ":"), sort_keys=True) + "\n")
     surveyed_count = sum(height["heightSource"] == "landsd" for height in heights.values())
-    print(f"{len(official)} official footprints; {surveyed_count} surveyed OSM heights, {len(heights) - surveyed_count} DSM OSM heights; "
+    dsm_count = sum(height["heightSource"] == "dsm" for height in heights.values())
+    print(f"{len(official)} official footprints; {surveyed_count} surveyed OSM heights, {dsm_count} DSM OSM heights, "
+          f"{len(heights) - surveyed_count - dsm_count} minimum OSM heights; "
           f"{len(buildings)} previously uncovered footprint parts ({output.stat().st_size:,} bytes)")
 
 
