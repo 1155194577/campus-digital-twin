@@ -40,7 +40,7 @@ The New Asia and United College water towers (君子塔 and 淑女塔) are force
 
 ## HKSTP company directory
 
-`public/data/hkstp-companies.json` is a snapshot of the [HKSTP company directory](https://www.hkstp.org/en/directory), retrieved by `scripts/scrape_hkstp_companies.py` from the directory's public search API. It stores each company's name, technology-cluster tags and profile page link — no contact details, logos or personal data. Source: HKSTP, © Hong Kong Science & Technology Parks Corporation; the snapshot is for reference only, park membership changes over time, and the directory remains the authoritative list; check with HKSTP before redistributing beyond this snapshot.
+`public/data/hkstp-companies.json` is a snapshot of the [HKSTP company directory](https://www.hkstp.org/en/directory), retrieved by `scripts/scrape_hkstp_companies.py` from the directory's public search API and company profile pages. It stores each company's name, technology-cluster tags, profile page link and, where the profile publishes one, the company's self-reported contact address with the HKSTP building parsed from it — no logos, emails or phone numbers. Source: HKSTP, © Hong Kong Science & Technology Parks Corporation; the snapshot is for reference only, park membership changes over time, and the directory remains the authoritative list; check with HKSTP before redistributing beyond this snapshot.
 
 ## CUHK directory supplements
 

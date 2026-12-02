@@ -145,7 +145,7 @@ The [VI heat map](/vi-heat) page draws an SVG choropleth of the 18 District Coun
 
 The SQL portal (Explore campus → "SQL portal" button) runs single read-only `SELECT` or `WITH` statements against an in-memory SQLite database built in your browser from the same static snapshots the map renders: `buildings`, `food_places`, `bus_stops`, `accessibility_devices`, an `hkstp_companies` table and a `campus` metadata table.
 
-The `hkstp_companies` table holds the HKSTP company directory (company name, technology clusters and profile link), scraped by `scripts/scrape_hkstp_companies.py` from the [HKSTP directory](https://www.hkstp.org/en/directory) search API into `public/data/hkstp-companies.json`. It is a static snapshot, not live data: park membership changes over time; re-run the scraper to refresh it. See [DATA-LICENSE.md](DATA-LICENSE.md).
+The `hkstp_companies` table holds the HKSTP company directory (company name, technology clusters, profile link, and where published, the self-reported address and the HKSTP building parsed from it — e.g. Building 19W, InnoCentre), scraped by `scripts/scrape_hkstp_companies.py` from the [HKSTP directory](https://www.hkstp.org/en/directory) search API and profile pages into `public/data/hkstp-companies.json`. It is a static snapshot, not live data: park membership changes over time; re-run the scraper to refresh it. See [DATA-LICENSE.md](DATA-LICENSE.md).
 
 The SQL portal is powered by [sql.js](https://sql.js.org/) (SQLite compiled to WebAssembly, MIT/public-domain lineage), self-hosted at `public/sql-wasm.wasm` — no server, no upload, and queries stay on the device. Results are capped at 500 rows and can be downloaded as CSV.
 

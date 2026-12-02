@@ -43,7 +43,10 @@ test("hkstp_companies rows are loaded and queryable", async () => {
     const [match] = runSelect(db, "SELECT name, url FROM hkstp_companies WHERE categories LIKE '%InnoHK%' ORDER BY name LIMIT 1").rows;
     assert.ok(match[0].length > 0);
     assert.match(String(match[1]), /hkstp\.org\/en\/directory\//);
-    assert.equal(runSelect(db, "SELECT name FROM hkstp_companies WHERE name LIKE '%01River%'").rows[0][0], "01River Limited");
+    const [river] = runSelect(db, "SELECT name, building, address FROM hkstp_companies WHERE name LIKE '%01River%'").rows;
+    assert.equal(river[0], "01River Limited");
+    assert.equal(river[1], "Building 19W");
+    assert.match(String(river[2]), /Building 19W/);
   } finally {
     db.close();
   }

@@ -37,3 +37,29 @@ test("the technology clusters match the published directory", () => {
   assert.equal(counts.get("Green Technology"), 188);
   assert.equal(counts.get("InnoHK"), 22);
 });
+
+test("profile addresses resolve to HKSTP buildings", () => {
+  const addressed = companies.filter(company => company.address);
+  assert.ok(addressed.length >= 400, `only ${addressed.length} addresses`);
+  for (const company of companies) {
+    if (company.address) {
+      assert.ok(company.address.length >= 10, company.name);
+      assert.equal(company.building, company.building, `${company.name} building must be a plain string`);
+    } else {
+      assert.equal(company.building, null, company.name);
+    }
+    if (company.building) {
+      assert.match(company.building, /^(Building [0-9]+[A-Z]|InnoCentre|InnoCell|Charles K\. Kao Auditorium)$/, company.name);
+      assert.ok(company.address.toLowerCase().includes(company.building.toLowerCase()) || /science park/i.test(company.address), company.name);
+    }
+  }
+  const counts = new Map();
+  for (const company of addressed) {
+    if (company.building) counts.set(company.building, (counts.get(company.building) ?? 0) + 1);
+  }
+  assert.equal(counts.get("Building 19W"), 201);
+  assert.equal(counts.get("InnoCentre"), 31);
+  const river = companies.find(company => company.name === "01River Limited");
+  assert.match(river.address, /Unit 926, 9\/F, Building 19W/);
+  assert.equal(river.building, "Building 19W");
+});

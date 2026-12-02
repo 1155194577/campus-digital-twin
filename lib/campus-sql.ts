@@ -6,7 +6,13 @@ import type { FoodPlace } from "./campus-food";
 import type { Campus } from "./types";
 import type { Database, SqlValue } from "sql.js";
 
-export type HkstpCompany = { name: string; categories: string[]; url: string | null };
+export type HkstpCompany = {
+  name: string;
+  categories: string[];
+  url: string | null;
+  address: string | null;
+  building: string | null;
+};
 
 export type SqlQueryResult = {
   columns: string[];
@@ -28,7 +34,8 @@ export const exampleQueries: { label: string; sql: string }[] = [
   { label: "Student hostels", sql: "SELECT name, local_name, area_m2, height_m\nFROM buildings\nWHERE category = 'dormitory'\nORDER BY area_m2 DESC" },
   { label: "Largest footprints", sql: "SELECT name, local_name, category, area_m2\nFROM buildings\nWHERE name != ''\nORDER BY area_m2 DESC\nLIMIT 15" },
   { label: "HKSTP companies per cluster", sql: "SELECT categories AS category, COUNT(*) AS companies\nFROM hkstp_companies\nGROUP BY categories\nORDER BY companies DESC, categories" },
-  { label: "HKSTP biomedical companies", sql: "SELECT name, url\nFROM hkstp_companies\nWHERE categories LIKE '%Biomedical%'\nORDER BY name\nLIMIT 50" },
+  { label: "HKSTP companies per building", sql: "SELECT building, COUNT(*) AS companies\nFROM hkstp_companies\nWHERE building IS NOT NULL\nGROUP BY building\nORDER BY companies DESC, building" },
+  { label: "HKSTP biomedical companies", sql: "SELECT name, building, url\nFROM hkstp_companies\nWHERE categories LIKE '%Biomedical%'\nORDER BY building, name\nLIMIT 50" },
   { label: "HKSTP robotics and AI name search", sql: "SELECT name, categories, url\nFROM hkstp_companies\nWHERE name LIKE '%robot%' OR name LIKE '%artificial intelligence%'\n   OR (' ' || lower(name) || ' ') GLOB '*[^a-z0-9]ai[^a-z0-9]*'\nORDER BY name" },
 ];
 
@@ -77,7 +84,7 @@ export async function createCampusDb(input: {
       id TEXT PRIMARY KEY, kind TEXT, name TEXT, local_name TEXT, building TEXT, lat REAL, lon REAL
     );
     CREATE TABLE hkstp_companies (
-      name TEXT PRIMARY KEY, categories TEXT, url TEXT
+      name TEXT PRIMARY KEY, categories TEXT, url TEXT, building TEXT, address TEXT
     );
   `);
   const buildings = campus.features.filter(feature => feature.kind === "building");
@@ -116,9 +123,9 @@ export async function createCampusDb(input: {
       ]));
   }
   if (input.companies?.length) {
-    insertRows(db, "INSERT INTO hkstp_companies VALUES (?, ?, ?)",
+    insertRows(db, "INSERT INTO hkstp_companies VALUES (?, ?, ?, ?, ?)",
       input.companies.map(company => [
-        company.name, company.categories.join(", "), company.url,
+        company.name, company.categories.join(", "), company.url, company.building, company.address,
       ]));
   }
   db.run("PRAGMA query_only = ON");
