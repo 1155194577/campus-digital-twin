@@ -1168,7 +1168,7 @@ async function callTool(
             const floorCode = fInfo?.code || (fKind === "floor" ? String(p.name ?? "") : "");
             const floorOrd = p.ordinal !== undefined && p.ordinal !== null ? String(p.ordinal) : fInfo?.ordinal ?? "";
             const floorLabel = floorCode || floorOrd;
-            if (floorQ && !matchesText(floorQ, [floorCode, floorOrd, levelId])) continue;
+            if (floorQ && ![floorCode, floorOrd, levelId].some(v => v && norm(v) === floorQ)) continue;
             const category = String(p.place ?? p.unit ?? p.category ?? "");
             if (
               query &&
