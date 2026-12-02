@@ -4,7 +4,7 @@ export const cswBuildingSource = "https://portal.csdi.gov.hk/geoportal/?datasetI
 export const cswBuildingNameSource = "https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637211194312_35158";
 
 type Height = Pick<Feature, "height" | "heightEstimated" | "heightSource" | "roofElevation">;
-type Name = Pick<Feature, "name" | "localName" | "nameSource">;
+type Name = Pick<Feature, "name" | "localName" | "nameSource" | "nameAliases">;
 export type CswBuildingSupplement = { heights: Record<string, Height>; buildings: Feature[]; names?: Record<string, Name> };
 
 export function enrichCswBuildings(campus: Campus, supplement: CswBuildingSupplement): Campus {

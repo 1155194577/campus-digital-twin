@@ -127,6 +127,7 @@ export function placeAliases(campusId: string, place: CampusPlace) {
     `${place.exit} 出口`,
     place.localName.replaceAll(" ", ""),
   ];
+  if (campusId === "csw" && place.kind === "building") return place.nameAliases ?? [];
   if (campusId !== "cuhk") return [];
   return cuhkAliases[place.id] ?? [];
 }
@@ -142,7 +143,8 @@ export function searchPlaces(places: CampusPlace[], campusId: string, query: str
     const names = [place.name, place.localName ?? ""].map(normalize);
     const aliases = placeAliases(campusId, place).map(normalize);
     const exact = [...names, ...aliases].includes(term);
-    return exact || names.join(" ").includes(term) ? [{ place, exact }] : [];
+    const partialAlias = campusId === "csw" && place.kind === "building" && aliases.some(alias => alias.includes(term));
+    return exact || names.join(" ").includes(term) || partialAlias ? [{ place, exact }] : [];
   }).sort((a, b) => Number(b.exact) - Number(a.exact)).map(({ place }) => place);
 }
 

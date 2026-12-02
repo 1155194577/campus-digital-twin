@@ -4,7 +4,7 @@ import test from "node:test";
 import polygonClipping from "polygon-clipping";
 import { ExtrudeGeometry } from "three";
 import { buildingRoofElevation, buildingShape } from "../lib/campus-building-appearance.ts";
-import { cswStations, cswExits } from "../lib/campus-places.ts";
+import { cswStations, cswExits, searchPlaces } from "../lib/campus-places.ts";
 import { enrichCswBuildings } from "../lib/csw-buildings.ts";
 import { featureLabel } from "../lib/feature-label.ts";
 import { decodeCampusTerrain, terrainFootprintRange } from "../lib/campus-terrain.ts";
@@ -254,6 +254,16 @@ test("all CSW buildings have clean, searchable display labels", () => {
   assert.equal(byId.get("way/1251076595").name, "Drainage Services Tower");
   assert.equal(byId.get("way/1251076595").localName, "渠務大樓");
   assert.equal(byId.get("way/1104774299").name, "W668");
+});
+
+test("search finds each Nam Wah school wing by its distinct mapped name", () => {
+  const supplement = JSON.parse(readFileSync(new URL("../public/data/csw-buildings.json", import.meta.url)));
+  const buildings = enrichCswBuildings(csw, supplement).features.filter(feature => feature.kind === "building");
+  for (const [alias, id] of [["新翼", "way/386755865"], ["舊翼", "way/386755866"]]) {
+    const results = searchPlaces(buildings, "csw", alias).filter(feature => feature.name === "Nam Wah Catholic Secondary School");
+    assert.deepEqual(results.map(feature => feature.id), [id]);
+    assert.ok(results[0].nameAliases.includes(alias));
+  }
 });
 
 test("aerial, terrain, and LandsD 3D artifacts exist within the host budget", () => {

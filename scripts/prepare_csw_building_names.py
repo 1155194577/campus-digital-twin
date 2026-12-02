@@ -176,6 +176,16 @@ def resolve_names(campus, buildings, official, osm):
             named, source = (f"{label} near {nearby}", ""), "nearby street"
         name, local = named
         output[id] = dict(name=name, localName=local, **({"nameSource": "landsd"} if source == "landsd" else {}))
+        if source == "landsd":
+            seen = {name.casefold(), local.casefold(), ""}
+            aliases = []
+            for candidate in (*previous, *osm_name):
+                key = candidate.casefold()
+                if key not in seen:
+                    aliases.append(candidate)
+                    seen.add(key)
+            if aliases:
+                output[id]["nameAliases"] = aliases
         previous_name, previous_local = building["name"], building.get("localName") or ""
         if (name, local) != (previous_name, previous_local):
             issue = "unnamed" if not previous_name and not previous_local else (
