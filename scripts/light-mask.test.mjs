@@ -628,6 +628,7 @@ test("short moire shades capture sideways beams on the wall", () => {
 });
 
 test("the moire mode is wired into the studio page, worker and styles", () => {
+  assert.match(page, /setWave\(current => \(\{ \.\.\.current, \.\.\.changes \}\)\);/, "wave edits preserve other shared inputs");
   assert.match(page, /buildMoireShadeSTL/);
   assert.match(page, /simulateMoireProjection/);
   assert.match(page, /bulbRadius: visualBulbRadius/);

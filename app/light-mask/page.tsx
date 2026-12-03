@@ -173,10 +173,7 @@ export default function LightMaskPage() {
   };
 
   const changeWave = (changes: Partial<WaveShadeParams>) => {
-    setWave(current => {
-      const next = { ...current, ...changes };
-      return isMoire ? next : clampWaveShadeParams(next);
-    });
+    setWave(current => ({ ...current, ...changes }));
     setMap(null);
     setReadout(null);
     setDownload(null);
