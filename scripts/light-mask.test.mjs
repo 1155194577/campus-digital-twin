@@ -439,6 +439,11 @@ test("the studio runs live previews and interactive actions off the main thread"
   assert.deepEqual(Object.keys(zh.lightMask.style), shadeStyles);
 });
 
+test("the studio displays the last completed mesh while the next one is pending or fails", () => {
+  assert.match(page, /solid: solid \?\? previous\?\.solid \?\? null/);
+  assert.match(page, /<MaskScene solid=\{preview\?\.solid \?\? null\}/);
+});
+
 test("wave shade casts a pattern from its open bottom that responds to shape changes", () => {
   const options = { distance: 420, bulbRadius: 10, resolution: 64, rays: 8192 };
   const map = simulateWaveProjection(defaultWaveShadeParams, options);

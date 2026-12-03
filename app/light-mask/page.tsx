@@ -70,7 +70,9 @@ export default function LightMaskPage() {
   const [moire, setMoire] = useState<Pick<MoireShadeParams, "gap" | "beat">>({
     gap: defaultMoireShadeParams.gap, beat: defaultMoireShadeParams.beat,
   });
-  const [preview, setPreview] = useState<{ key: string; kind: MaskSolidRequest["kind"]; solid: MaskSolid | null; failed: boolean } | null>(null);
+  const [preview, setPreview] = useState<{
+    key: string; solid: MaskSolid | null; bulbY: number | undefined; failed: boolean;
+  } | null>(null);
   const [projection, setProjection] = useState<{ key: string; map: IlluminationMap | null; failed: boolean } | null>(null);
   const [bulbOn, setBulbOn] = useState(true);
   const [view, setView] = useState<"model" | "wall">("model");
@@ -116,7 +118,6 @@ export default function LightMaskPage() {
   const wallKey = JSON.stringify(wallRequest);
   const previewPending = preview?.key !== previewKey;
   const wallPending = projection?.key !== wallKey;
-  const displayedSolid = preview?.kind === request.kind ? preview.solid : null;
   const displayedWall = projection?.map;
 
   useEffect(() => {
@@ -125,8 +126,10 @@ export default function LightMaskPage() {
     const finish = (solid: MaskSolidResponse) => {
       if (cancelled) return;
       setPreview(previous => ({
-        key: previewKey, kind: request.kind, failed: !solid,
-        solid: solid ?? (previous?.kind === request.kind ? previous.solid : null),
+        key: previewKey,
+        failed: !solid,
+        solid: solid ?? previous?.solid ?? null,
+        bulbY: solid ? (request.kind === "mask" ? undefined : request.params.height * 0.45) : previous?.bulbY,
       }));
       worker?.terminate();
     };
@@ -306,8 +309,8 @@ export default function LightMaskPage() {
           <figure className="sim-scene-figure">
             <h2>{copy.model}</h2>
             <div className="sim-media">
-              <MaskScene solid={displayedSolid} bulbOn={bulbOn} bulbRadius={visualBulbRadius}
-                bulbY={isShade ? shade.height * 0.45 : undefined} label={copy.modelLabel} unavailable={copy.noWebGL} />
+              <MaskScene solid={preview?.solid ?? null} bulbOn={bulbOn} bulbRadius={visualBulbRadius}
+                bulbY={preview?.bulbY} label={copy.modelLabel} unavailable={copy.noWebGL} />
               {(previewPending || preview?.failed) && <p className="sim-badge" role="status">{previewPending ? copy.updating : copy.shapeError}</p>}
             </div>
             <figcaption>{copy.orbit}</figcaption>
