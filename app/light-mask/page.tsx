@@ -4,21 +4,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowLeft, Download, Lightbulb, LightbulbOff, LoaderCircle, Sparkles } from "lucide-react";
-import type { MaskSolidResponse } from "./buildMaskSolid.worker";
+import type { MaskSolidRequest, MaskSolidResponse } from "./buildMaskSolid.worker";
 import {
   buildMaskSTL,
+  buildWaveShadeSTL,
+  clampWaveShadeParams,
   defaultMaskParams,
   defaultTraceRays,
+  defaultWaveShadeParams,
   designMask,
   eleganceScore,
   maskHoles,
   maskRadius,
   simulateIlluminance,
+  waveShadeOverhang,
+  waveShadeSupportFree,
+  shadeStyles,
   type IlluminationMap,
   type MaskParams,
   type MaskPrintStats,
   type MaskSolid,
   type MaskStyle,
+  type WaveShadeParams,
 } from "@/lib/light-mask";
 
 const MaskScene = dynamic(() => import("@/components/mask-scene"), { ssr: false });
@@ -71,19 +78,26 @@ export default function LightMaskPage() {
   const [progress, setProgress] = useState("");
   const [readout, setReadout] = useState<string | null>(null);
   const [download, setDownload] = useState<{ url: string; stats: MaskPrintStats } | null>(null);
-  const [preview, setPreview] = useState<{ shape: Pick<MaskParams, "style" | "holes" | "holeRadius" | "patternRadius">; solid: MaskSolid | null } | null>(null);
+  const [wave, setWave] = useState<WaveShadeParams>(defaultWaveShadeParams);
+  const [preview, setPreview] = useState<{ key: string; solid: MaskSolid | null } | null>(null);
   const [bulbOn, setBulbOn] = useState(true);
   const wallCanvas = useRef<HTMLCanvasElement>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { style, holes, holeRadius, patternRadius } = params;
+  const isWave = style === "wave";
   const shape = useMemo(() => ({ style, holes, holeRadius, patternRadius }), [style, holes, holeRadius, patternRadius]);
-  const currentPreview = preview?.shape === shape ? preview : null;
+  const request = useMemo<MaskSolidRequest>(
+    () => (isWave ? { kind: "wave", params: clampWaveShadeParams(wave) } : { kind: "mask", params: shape }),
+    [isWave, shape, wave],
+  );
+  const previewKey = useMemo(() => `${request.kind}:${JSON.stringify(request.params)}`, [request]);
+  const currentPreview = preview?.key === previewKey ? preview.solid : null;
 
   useEffect(() => {
     let cancelled = false;
     let worker: Worker | null = null;
     const finish = (solid: MaskSolid | null) => {
-      if (!cancelled) setPreview({ shape, solid });
+      if (!cancelled) setPreview({ key: previewKey, solid });
       worker?.terminate();
       worker = null;
     };
@@ -92,7 +106,7 @@ export default function LightMaskPage() {
         worker = new Worker(new URL("./buildMaskSolid.worker.ts", import.meta.url));
         worker.onmessage = ({ data }: MessageEvent<MaskSolidResponse>) => finish(data);
         worker.onerror = () => finish(null);
-        worker.postMessage(shape);
+        worker.postMessage(request);
       } catch {
         finish(null);
       }
@@ -102,7 +116,7 @@ export default function LightMaskPage() {
       clearTimeout(timer);
       worker?.terminate();
     };
-  }, [shape]);
+  }, [request, previewKey]);
 
   useEffect(() => {
     const canvas = wallCanvas.current;
@@ -119,6 +133,13 @@ export default function LightMaskPage() {
 
   const changeParams = (changes: Partial<MaskParams>) => {
     setParams(current => ({ ...current, ...changes }));
+    setMap(null);
+    setReadout(null);
+    setDownload(null);
+  };
+
+  const changeWave = (changes: Partial<WaveShadeParams>) => {
+    setWave(current => clampWaveShadeParams({ ...current, ...changes }));
     setMap(null);
     setReadout(null);
     setDownload(null);
@@ -170,11 +191,13 @@ export default function LightMaskPage() {
     setBusy("stl");
     setProgress("Building the printable solid…");
     try {
-      const { data, stats } = await buildMaskSTL(params);
+      const { data, stats } = isWave ? await buildWaveShadeSTL(wave) : await buildMaskSTL(params);
       const blob = new Blob([data.slice()], { type: "model/stl" });
       setDownload({ url: URL.createObjectURL(blob), stats });
     } catch {
-      setReadout("The current mask could not be turned into a printable solid. Try different hole sizes.");
+      setReadout(isWave
+        ? "The current wave shade could not be turned into a printable solid. Try gentler parameters."
+        : "The current mask could not be turned into a printable solid. Try different hole sizes.");
     } finally {
       setBusy(null);
       setProgress("");
@@ -184,7 +207,7 @@ export default function LightMaskPage() {
   const setStyle = (style: MaskStyle) => {
     const next = { ...params, style };
     changeParams({ style });
-    trace(next);
+    if (style !== "wave") trace(next);
   };
 
   return (
@@ -199,34 +222,52 @@ export default function LightMaskPage() {
       <div className="pa-panel sim-panel">
         <section className="sim-controls" aria-label="Mask parameters">
           <div className="sim-styles" role="group" aria-label="Mask style">
-            {(["petals", "rings", "spiral"] as MaskStyle[]).map(style => (
+            {shadeStyles.map(style => (
               <button key={style} type="button" className={style === params.style ? "selected" : ""} aria-pressed={style === params.style} disabled={busy !== null} onClick={() => setStyle(style)}>{style}</button>
             ))}
           </div>
           {params.style === "petals" && <label>Outer hole count <output>{params.holes}</output>
             <input type="range" min={4} max={12} step={1} disabled={busy !== null} value={params.holes} onChange={event => changeParams({ holes: Number(event.target.value) })} />
           </label>}
-          <label>Target hole radius <output>{params.holeRadius.toFixed(1)} mm</output>
+          {!isWave && <label>Target hole radius <output>{params.holeRadius.toFixed(1)} mm</output>
             <input type="range" min={3} max={14} step={0.5} disabled={busy !== null} value={params.holeRadius} onChange={event => changeParams({ holeRadius: Number(event.target.value) })} />
-          </label>
-          <label>Pattern radius <output>{params.patternRadius.toFixed(0)} mm</output>
+          </label>}
+          {!isWave && <label>Pattern radius <output>{params.patternRadius.toFixed(0)} mm</output>
             <input type="range" min={30} max={80} step={5} disabled={busy !== null} value={params.patternRadius} onChange={event => changeParams({ patternRadius: Number(event.target.value) })} />
-          </label>
+          </label>}
           <label>Emitting bulb radius <output>{params.bulbRadius.toFixed(0)} mm</output>
             <input type="range" min={2} max={35} step={1} disabled={busy !== null} value={params.bulbRadius} onChange={event => changeParams({ bulbRadius: Number(event.target.value) })} />
           </label>
-          <label>Mask-to-wall distance <output>{params.wallDistance.toFixed(0)} mm</output>
+          {!isWave && <label>Mask-to-wall distance <output>{params.wallDistance.toFixed(0)} mm</output>
             <input type="range" min={200} max={900} step={20} disabled={busy !== null} value={params.wallDistance} onChange={event => changeParams({ wallDistance: Number(event.target.value) })} />
-          </label>
+          </label>}
+          {isWave && <label>Base radius <output>{wave.baseRadius.toFixed(0)} mm</output>
+            <input type="range" min={30} max={80} step={1} disabled={busy !== null} value={wave.baseRadius} onChange={event => changeWave({ baseRadius: Number(event.target.value) })} />
+          </label>}
+          {isWave && <label>Waist curvature B <output>{wave.waist > 0 ? `+${wave.waist.toFixed(0)}` : wave.waist.toFixed(0)} mm</output>
+            <input type="range" min={-20} max={20} step={1} disabled={busy !== null} value={wave.waist} onChange={event => changeWave({ waist: Number(event.target.value) })} />
+          </label>}
+          {isWave && <label>Wave count n <output>{wave.waves}</output>
+            <input type="range" min={3} max={16} step={1} disabled={busy !== null} value={wave.waves} onChange={event => changeWave({ waves: Number(event.target.value) })} />
+          </label>}
+          {isWave && <label>Wave amplitude A <output>{wave.amplitude.toFixed(1)} mm</output>
+            <input type="range" min={0} max={15} step={0.5} disabled={busy !== null} value={wave.amplitude} onChange={event => changeWave({ amplitude: Number(event.target.value) })} />
+          </label>}
+          {isWave && <label>Helical twist k <output>{wave.twist.toFixed(1)} turns</output>
+            <input type="range" min={0} max={3} step={0.1} disabled={busy !== null} value={wave.twist} onChange={event => changeWave({ twist: Number(event.target.value) })} />
+          </label>}
+          {isWave && <label>Height H <output>{wave.height.toFixed(0)} mm</output>
+            <input type="range" min={60} max={200} step={5} disabled={busy !== null} value={wave.height} onChange={event => changeWave({ height: Number(event.target.value) })} />
+          </label>}
           <div className="sim-actions">
-            <button type="button" className="sim-button" onClick={runTrace} disabled={busy !== null}>
+            {!isWave && <button type="button" className="sim-button" onClick={runTrace} disabled={busy !== null}>
               {busy === "trace" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Lightbulb size={15} aria-hidden="true" />}
               Trace illumination
-            </button>
-            <button type="button" className="sim-button" onClick={runDesign} disabled={busy !== null}>
+            </button>}
+            {!isWave && <button type="button" className="sim-button" onClick={runDesign} disabled={busy !== null}>
               {busy === "design" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
               Design an elegant mask
-            </button>
+            </button>}
             <button type="button" className="sim-button" onClick={runExport} disabled={busy !== null}>
               {busy === "stl" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
               Download mask STL
@@ -239,16 +280,23 @@ export default function LightMaskPage() {
         </section>
         {progress && <p className="sim-progress" role="status">{progress}</p>}
         <figure className="sim-scene-figure">
-          <MaskScene solid={currentPreview?.solid ?? null} bulbOn={bulbOn} bulbRadius={params.bulbRadius} />
-          {(!currentPreview || !currentPreview.solid) && <p className="sim-progress" role="status">
-            {currentPreview ? "The 3D shade could not be built. Try different aperture settings." : "Building the 3D shade…"}
+          <MaskScene solid={currentPreview} bulbOn={bulbOn} bulbRadius={params.bulbRadius} bulbY={isWave ? wave.height * 0.45 : undefined} />
+          {!currentPreview && <p className="sim-progress" role="status">
+            {preview ? "The 3D shade could not be built. Try different settings." : "Building the 3D shade…"}
           </p>}
           <figcaption>3D shade preview · drag to orbit, scroll to zoom · a point light shows the shade’s shadows on the backdrop</figcaption>
         </figure>
-        <figure className="sim-figure sim-wall-figure">
+        {!isWave && <figure className="sim-figure sim-wall-figure">
           <canvas ref={wallCanvas} width={120} height={120} className="sim-canvas sim-wall" aria-label="Simulated wall illumination behind the light mask" role="img" />
           <figcaption>Wall illuminance · soft shadows from the extended bulb source</figcaption>
-        </figure>
+        </figure>}
+        {isWave && <p className="sim-readout" role="status">
+          {`r(θ, z) = R₀(z) + A·sin(nθ + kz) with R₀(z) = Rbase + B·sin(πz/H) · ` +
+          `n = ${wave.waves} waves close seamlessly around the rim · ` +
+          (waveShadeSupportFree(wave)
+            ? `steepest wall lean ${waveShadeOverhang(wave).toFixed(0)}° from vertical — support-free vase-mode print (under 45°)`
+            : `steepest wall lean ${waveShadeOverhang(wave).toFixed(0)}° from vertical — overhang exceeds 45°, so supports would be needed`)}
+        </p>}
         {readout && <p className="sim-readout" role="status">{readout}</p>}
         {download && (
           <a className="pa-download" href={download.url} download={`light-mask-${params.style}.stl`}>
@@ -257,13 +305,21 @@ export default function LightMaskPage() {
             {download.stats.fitsBed ? "" : " · exceeds the 220 × 220 × 250 mm bed"}
           </a>
         )}
-        <p className="sim-note">
+        {isWave ? <p className="sim-note">
+          The wave lampshade is a cylindrical-coordinate parametric surface: the radius r(θ, z) = R₀(z) + A·sin(nθ + kz) rides on a
+          sinusoidal waist profile R₀(z) = Rbase + B·sin(πz/H), so B shapes the vase from pinched to bulbous, the integer wave count n
+          makes the surface close seamlessly at θ = 0 and 2π, A sets the flute depth, and the twist k helically rotates the pattern as it
+          rises (k = 0 gives vertical flutes). The studio reports the steepest wall lean against the ~45° support-free limit for vase-mode
+          printing, where the whole shade is one continuous spiral extrusion path. The exported STL is the wavy 3 mm-wall tube shown above,
+          welded to a circular flange and the same fixed-size socket collar and cable bore as the dished masks.
+          Check the fit and use only with a suitable low-temperature light source.
+        </p> : <p className="sim-note">
           Rays sample the apparent disk of the spherical Lambertian bulb from the wall. The bulb’s solid angle and each ray’s
           incidence angle determine the relative illuminance, including penumbrae and spill around the thin-mask approximation.
           The exported STL is the same dished solid shown above: a shade of radius {maskRadius(params).toFixed(0)} mm with the aperture
           pattern cut through its curved wall, a fixed-size socket collar and cable hole on top, 3 mm walls.
           Check the fit and use only with a suitable low-temperature light source.
-        </p>
+        </p>}
       </div>
     </div>
   );

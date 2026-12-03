@@ -12,7 +12,7 @@ type MaskSceneState = {
   bulbLight: THREE.PointLight;
 };
 
-export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSolid | null; bulbOn: boolean; bulbRadius: number }) {
+export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid: MaskSolid | null; bulbOn: boolean; bulbRadius: number; bulbY?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const state = useRef<MaskSceneState | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
@@ -172,10 +172,10 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
     const st = state.current;
     if (!st) return;
     st.bulb.scale.setScalar(bulbRadius);
-    st.bulb.position.y = -bulbRadius * 0.7;
+    st.bulb.position.y = bulbY ?? -bulbRadius * 0.7;
     st.bulbLight.position.copy(st.bulb.position);
     st.invalidate();
-  }, [bulbRadius]);
+  }, [bulbRadius, bulbY]);
 
   useEffect(() => {
     const st = state.current;

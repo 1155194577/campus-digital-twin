@@ -5,12 +5,21 @@ import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, R
 import {
   buildMaskSolid,
   buildMaskSTL,
+  buildWaveShadeSolid,
+  buildWaveShadeSTL,
+  clampWaveShadeParams,
   defaultMaskParams,
+  defaultWaveShadeParams,
   designMask,
   eleganceScore,
   maskHoles,
   maskRadius,
+  shadeStyles,
   simulateIlluminance,
+  waveShadeOverhang,
+  waveShadeRadius,
+  waveShadeSlope,
+  waveShadeSupportFree,
 } from "../lib/light-mask.ts";
 
 const root = new URL("..", import.meta.url);
@@ -251,6 +260,93 @@ test("the exported mask is a printable binary STL within the bed", async () => {
     volume += (a * (e * k - f * h) + b * (f * g - d * k) + c * (d * h - e * g)) / 6;
   }
   assert.ok(volume > 0, "STL triangles must face outward");
+});
+
+test("the wave lampshade surface closes seamlessly and honours its parametric profile", () => {
+  const params = defaultWaveShadeParams;
+  for (let i = 0; i <= 20; i++) {
+    const z = (params.height * i) / 20;
+    const seam = Math.abs(waveShadeRadius(0, z, params) - waveShadeRadius(2 * Math.PI, z, params));
+    assert.ok(seam < 1e-9, `integer wave count must close the rim at z = ${z}, gap ${seam}`);
+  }
+  // R0(z) = base + waist * sin(pi z / H): waist full at mid-height, zero at base and rim.
+  assert.ok(Math.abs(waveShadeRadius(0, 0, params) - params.baseRadius) < 1e-9);
+  assert.ok(Math.abs(waveShadeRadius(0, params.height, params) - params.baseRadius) < 1e-9);
+  const mid = params.baseRadius + params.waist + params.amplitude * Math.sin(Math.PI * params.twist);
+  assert.ok(Math.abs(waveShadeRadius(0, params.height / 2, params) - mid) < 1e-9);
+  // Turning off amplitude and waist collapses the surface to a cylinder.
+  const plain = { ...params, waist: 0, amplitude: 0, twist: 0 };
+  for (const theta of [0, 1, 2.5, 5]) {
+    assert.ok(Math.abs(waveShadeRadius(theta, 40, plain) - plain.baseRadius) < 1e-9);
+  }
+  assert.deepEqual(clampWaveShadeParams({ baseRadius: 500, waist: -99, waves: 7.6, amplitude: 40, twist: -3, height: 5 }), {
+    baseRadius: 80, waist: -20, waves: 8, amplitude: 15, twist: 0, height: 60,
+  });
+});
+
+test("the support-free check bounds the steepest wall lean against 45 degrees", () => {
+  const params = defaultWaveShadeParams;
+  const expectedSlope = (params.waist * Math.PI + params.amplitude * 2 * Math.PI * params.twist) / params.height;
+  assert.ok(Math.abs(waveShadeSlope(params) - expectedSlope) < 1e-9);
+  assert.ok(waveShadeOverhang(params) > 0 && waveShadeOverhang(params) < 45);
+  assert.ok(waveShadeSupportFree(params));
+  const steep = { ...params, amplitude: 15, twist: 3, height: 60 };
+  assert.ok(waveShadeOverhang(steep) > 45);
+  assert.ok(!waveShadeSupportFree(steep));
+  // A straight untwisted cylinder never overhangs regardless of size.
+  assert.ok(waveShadeSupportFree({ baseRadius: 80, waist: 0, waves: 12, amplitude: 15, twist: 0, height: 60 }));
+});
+
+test("the wave shade builds a watertight solid with collar, flange and bed fit", async () => {
+  for (const params of [
+    defaultWaveShadeParams,
+    { baseRadius: 30, waist: -20, waves: 16, amplitude: 15, twist: 3, height: 200 },
+    { baseRadius: 60, waist: 0, waves: 3, amplitude: 0, twist: 0, height: 80 },
+  ]) {
+    const solid = await buildWaveShadeSolid(params);
+    assert.equal(solid.indices.length % 3, 0);
+    assert.ok(solid.triangles > 1000, `wave solid too coarse: ${solid.triangles} triangles`);
+    for (const value of solid.positions) assert.ok(Number.isFinite(value));
+    const [x0, y0, z0] = solid.bounds.min, [x1, y1, z1] = solid.bounds.max;
+    const clamped = clampWaveShadeParams(params);
+    assert.ok(Math.abs(x1 - x0 - (y1 - y0)) < 1, "wave shade must be round in plan");
+    assert.ok(Math.abs((z1 - z0) - (clamped.height + 20)) < 1.5, "height must include the 20 mm collar");
+    const widest = Math.max(...solid.bounds.max.slice(0, 2), ...solid.bounds.min.slice(0, 2).map(v => -v));
+    assert.ok(widest <= 110, `wave shade must fit the 220 mm bed width, got radius ${widest}`);
+  }
+});
+
+test("the exported wave shade is a printable binary STL with outward-facing triangles", async () => {
+  const { data, stats } = await buildWaveShadeSTL(defaultWaveShadeParams);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const triangles = view.getUint32(80, true);
+  assert.equal(data.byteLength, 84 + 50 * triangles, "binary STL must be 84 + 50 * triangles bytes");
+  assert.equal(stats.triangles, triangles);
+  assert.equal(stats.heightMm, 160);
+  assert.ok(stats.fitsBed);
+  let volume = 0;
+  for (let i = 0; i < triangles; i++) {
+    const [a, b, c, d, e, f, g, h, k] = Array.from({ length: 9 }, (_, j) => view.getFloat32(96 + i * 50 + j * 4, true));
+    volume += (a * (e * k - f * h) + b * (f * g - d * k) + c * (d * h - e * g)) / 6;
+  }
+  assert.ok(volume > 0, "STL triangles must face outward");
+  assert.ok(volume < 2e6, "the shade is a hollow 3 mm wall, not a solid block");
+});
+
+test("the wave mode is wired into the studio page and landing copy", () => {
+  assert.match(page, /buildWaveShadeSTL/);
+  assert.match(page, /buildWaveShadeSolid|buildMaskSolid/);
+  assert.match(page, /waveShadeSupportFree/);
+  assert.match(page, /clampWaveShadeParams/);
+  assert.match(page, /Helical twist k/);
+  assert.match(page, /45/);
+  assert.match(page, /kind: "wave"/);
+  assert.match(page, /shadeStyles/);
+  assert.ok(shadeStyles.includes("wave"));
+  assert.ok(landing.includes("/light-mask"));
+  assert.match(en.work.items[4].description[0].text, /wave mode/i);
+  assert.match(zh.work.items[4].description[0].text, /波浪/);
+  assert.deepEqual(Object.keys(en.work.items[4]), Object.keys(zh.work.items[4]));
 });
 
 test("the light mask page renders the tracer controls and physics notes", () => {

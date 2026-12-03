@@ -165,7 +165,7 @@
         "title": "Physically traced light masks",
         "description": [
           {
-            "text": "Rays from a Lambertian bulb are traced through pierced masks onto the wall, so penumbrae and ambient spill emerge from real optics, and the most elegant mask exports as a printable STL."
+            "text": "Rays from a Lambertian bulb are traced through pierced masks onto the wall, so penumbrae and ambient spill emerge from real optics, and the most elegant mask exports as a printable STL. A wave mode defines the whole lampshade as a parametric surface r(θ, z) = R0(z) + A·sin(nθ + kz) with a tunable sinusoidal waist, flute count and helical twist, kept support-free under 45° for vase-mode printing."
           }
         ],
         "action": "Open the light mask studio",
