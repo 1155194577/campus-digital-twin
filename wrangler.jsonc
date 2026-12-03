@@ -3,6 +3,11 @@
   "name": "campus-digital-twin",
   "compatibility_date": "2025-09-01",
   "main": "worker/agent.ts",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "johnny-co.tech/*", "zone_name": "johnny-co.tech" },
+    { "pattern": "www.johnny-co.tech/*", "zone_name": "johnny-co.tech" }
+  ],
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",
