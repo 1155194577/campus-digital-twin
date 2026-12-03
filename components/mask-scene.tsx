@@ -7,15 +7,17 @@ import type { MaskSolid } from "@/lib/light-mask";
 
 type MaskSceneState = {
   invalidate: () => void;
+  setWaveView: (isWave: boolean) => void;
   shade: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   bulb: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
   bulbLight: THREE.PointLight;
 };
 
-export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSolid | null; bulbOn: boolean; bulbRadius: number }) {
+export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid: MaskSolid | null; bulbOn: boolean; bulbRadius: number; bulbY?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const state = useRef<MaskSceneState | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const isWave = bulbY !== undefined;
 
   useEffect(() => {
     const container = host.current;
@@ -114,12 +116,17 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
       });
     };
     controls.addEventListener("change", invalidate);
+    let waveView = false;
+    const updateProjection = () => {
+      camera.zoom = waveView ? Math.min(1, camera.aspect) : 1;
+      camera.updateProjectionMatrix();
+    };
     const resize = () => {
       const width = container.clientWidth, height = container.clientHeight;
       if (!width || !height) return;
       renderer.setSize(width, height);
       camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+      updateProjection();
       invalidate();
     };
     resize();
@@ -128,6 +135,20 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
 
     state.current = {
       shade, bulb, bulbLight,
+      setWaveView: enabled => {
+        if (waveView === enabled) return;
+        waveView = enabled;
+        if (enabled) {
+          camera.position.set(215, 240, 425);
+          controls.target.set(0, 105, 0);
+        } else {
+          camera.position.set(145, 110, 250);
+          controls.target.set(0, 11, 0);
+        }
+        wall.position.z = enabled ? -130 : -105;
+        controls.update();
+        updateProjection();
+      },
       invalidate: () => {
         renderer.shadowMap.needsUpdate = true;
         invalidate();
@@ -157,6 +178,13 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
   useEffect(() => {
     const st = state.current;
     if (!st) return;
+    st.setWaveView(isWave);
+    st.invalidate();
+  }, [isWave]);
+
+  useEffect(() => {
+    const st = state.current;
+    if (!st) return;
     const geometry = new THREE.BufferGeometry();
     if (solid) {
       geometry.setAttribute("position", new THREE.BufferAttribute(solid.positions, 3));
@@ -172,10 +200,10 @@ export default function MaskScene({ solid, bulbOn, bulbRadius }: { solid: MaskSo
     const st = state.current;
     if (!st) return;
     st.bulb.scale.setScalar(bulbRadius);
-    st.bulb.position.y = -bulbRadius * 0.7;
+    st.bulb.position.y = bulbY ?? -bulbRadius * 0.7;
     st.bulbLight.position.copy(st.bulb.position);
     st.invalidate();
-  }, [bulbRadius]);
+  }, [bulbRadius, bulbY]);
 
   useEffect(() => {
     const st = state.current;

@@ -3,7 +3,7 @@ import { BufferGeometry, Float32BufferAttribute, Mesh } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { printerBed } from "./campus-stl.ts";
 
-export type MaskStyle = "petals" | "rings" | "spiral";
+export type MaskStyle = "petals" | "rings" | "spiral" | "wave";
 
 export type MaskParams = {
   style: MaskStyle;
@@ -39,6 +39,69 @@ export type MaskDesign = {
 type TraceOptions = { rays?: number; resolution?: number; seed?: number };
 
 export const maskStyles: MaskStyle[] = ["petals", "rings", "spiral"];
+export const shadeStyles: MaskStyle[] = ["petals", "rings", "spiral", "wave"];
+
+// Wave lampshade: a cylindrical-coordinate parametric surface. The radius is a
+// sinusoid of the azimuth theta and the height z, riding on a sinusoidal waist
+// profile:
+//   R0(z) = R_base + B * sin(pi * z / H)
+//   r(theta, z) = R0(z) + A * sin(n * theta + k * z),  k = 2 * pi * twist / H
+// n must be an integer so the surface closes seamlessly at theta = 0 and 2 pi;
+// twist rotates the wave pattern helically as z rises (0 = vertical flutes).
+export type WaveShadeParams = {
+  baseRadius: number;
+  waist: number;
+  waves: number;
+  amplitude: number;
+  twist: number;
+  height: number;
+};
+
+export const defaultWaveShadeParams: WaveShadeParams = {
+  baseRadius: 45,
+  waist: 10,
+  waves: 8,
+  amplitude: 6,
+  twist: 0.5,
+  height: 140,
+};
+
+export function clampWaveShadeParams(params: WaveShadeParams): WaveShadeParams {
+  const baseRadius = Math.min(80, Math.max(30, params.baseRadius));
+  const amplitude = Math.min(15, Math.max(0, params.amplitude));
+  const maxWaist = Math.min(20, Math.floor(Math.min(printerBed.width, printerBed.depth) / 2 - baseRadius - amplitude));
+  return {
+    baseRadius,
+    waist: Math.min(maxWaist, Math.max(-20, params.waist)),
+    waves: Math.min(16, Math.max(3, Math.round(params.waves))),
+    amplitude,
+    twist: Math.min(3, Math.max(0, params.twist)),
+    height: Math.min(200, Math.max(60, params.height)),
+  };
+}
+
+export function waveShadeRadius(theta: number, z: number, params: WaveShadeParams): number {
+  const { baseRadius, waist, height, waves, amplitude, twist } = params;
+  const profile = baseRadius + waist * Math.sin((Math.PI * z) / height);
+  const phase = waves * theta + ((2 * Math.PI * twist) / height) * z;
+  return Math.max(profile + amplitude * Math.sin(phase), 6);
+}
+
+// Max |dr/dz| of the outer surface: the waist term and the helical wave term
+// are bounded by their amplitudes times their per-height angular rates.
+export function waveShadeSlope(params: WaveShadeParams): number {
+  const { waist, amplitude, twist, height } = params;
+  return (Math.abs(waist) * Math.PI + amplitude * 2 * Math.PI * twist) / height;
+}
+
+export function waveShadeOverhang(params: WaveShadeParams): number {
+  return (Math.atan(waveShadeSlope(params)) * 180) / Math.PI;
+}
+
+// The wall passes the 45-degree support-free check while |dr/dz| <= 1.
+export function waveShadeSupportFree(params: WaveShadeParams): boolean {
+  return waveShadeSlope(params) <= 1 + 1e-9;
+}
 
 export const defaultMaskParams: MaskParams = {
   style: "petals",
@@ -76,6 +139,7 @@ export function maskRadius(params: Pick<MaskParams, "patternRadius">) {
 }
 
 export function maskHoles(style: MaskStyle, holes: number, holeRadius: number, patternRadius: number): Hole[] {
+  if (style === "wave") return [];
   const result: Hole[] = [];
   const count = Math.max(3, Math.round(holes));
   const plateRadius = maskRadius({ patternRadius });
@@ -342,7 +406,10 @@ export async function buildMaskSolid(params: Pick<MaskParams, "style" | "holes" 
 }
 
 export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
-  const solid = await buildMaskSolid(params);
+  return solidToSTL(await buildMaskSolid(params));
+}
+
+async function solidToSTL(solid: MaskSolid): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(solid.positions, 3));
   geometry.setIndex(Array.from(solid.indices));
@@ -350,18 +417,122 @@ export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Arr
   geometry.dispose();
   const data = new Uint8Array(parsed.buffer, parsed.byteOffset, parsed.byteLength);
   const triangles = (data.byteLength - 84) / 50;
-  const widthMm = Math.round(solid.bounds.max[0] - solid.bounds.min[0]);
-  const depthMm = Math.round(solid.bounds.max[1] - solid.bounds.min[1]);
-  const heightMm = Math.round(solid.bounds.max[2] - solid.bounds.min[2]);
+  const [width, depth, height] = solid.bounds.max.map((max, i) => max - solid.bounds.min[i]);
   return {
     data,
     stats: {
-      widthMm,
-      depthMm,
-      heightMm,
+      widthMm: Math.round(width),
+      depthMm: Math.round(depth),
+      heightMm: Math.round(height),
       triangles,
-      fitsBed: widthMm <= printerBed.width && depthMm <= printerBed.depth && heightMm <= printerBed.height,
+      fitsBed: width <= printerBed.width && depth <= printerBed.depth && height <= printerBed.height,
       bytes: data.byteLength,
     },
   };
+}
+
+// Builds the wavy lampshade as a watertight solid: a swept tube whose outer
+// surface is the parametric wave r(theta, z), thickened inward by the wall
+// thickness, closed by annular rims top and bottom, and unioned with an
+// axisymmetric mounting flange + socket collar on top (mirroring the dished
+// shade's collar). The tube mesh is generated by hand because the radius
+// depends on theta, which Manifold's revolve cannot express.
+export async function buildWaveShadeSolid(params: WaveShadeParams): Promise<MaskSolid> {
+  const { Manifold, CrossSection, Mesh: ManifoldMesh } = await loadSolidKernel();
+  const clamped = clampWaveShadeParams(params);
+  const { height, waves } = clamped;
+  const collarNeck = collarInner + wallThickness;
+  const segments = Math.min(320, Math.max(180, waves * 22));
+  const levels = Math.min(100, Math.max(60, Math.round(height / 2)));
+  const flangeBase = height - wallThickness;
+  const tubeTop = height - wallThickness / 2;
+  const levelHeight = tubeTop / levels;
+
+  const positions: number[] = [];
+  let maxBandRadius = 0;
+  let minBandInnerRadius = Infinity;
+  const firstBandLevel = Math.floor(flangeBase / levelHeight);
+  for (let j = 0; j <= levels; j++) {
+    const z = j * levelHeight;
+    for (let i = 0; i < segments; i++) {
+      const theta = (2 * Math.PI * i) / segments;
+      const radius = waveShadeRadius(theta, z, clamped);
+      const cosine = Math.cos(theta), sine = Math.sin(theta);
+      positions.push(radius * cosine, radius * sine, z);
+      const bore = Math.max(radius - wallThickness, 3);
+      positions.push(bore * cosine, bore * sine, z);
+      if (z >= flangeBase) maxBandRadius = Math.max(maxBandRadius, radius);
+      if (j >= firstBandLevel) minBandInnerRadius = Math.min(minBandInnerRadius, bore);
+    }
+  }
+  const outerAt = (j: number, i: number) => 2 * (j * segments + (i % segments));
+  const innerAt = (j: number, i: number) => outerAt(j, i) + 1;
+
+  const triangles: number[] = [];
+  for (let j = 0; j < levels; j++) {
+    for (let i = 0; i < segments; i++) {
+      const o00 = outerAt(j, i), o01 = outerAt(j, i + 1), o11 = outerAt(j + 1, i + 1), o10 = outerAt(j + 1, i);
+      const i00 = innerAt(j, i), i01 = innerAt(j, i + 1), i11 = innerAt(j + 1, i + 1), i10 = innerAt(j + 1, i);
+      // Outer wall, normals pointing away from the axis.
+      triangles.push(o00, o01, o11, o00, o11, o10);
+      // Inner wall, normals pointing back toward the axis.
+      triangles.push(i00, i11, i01, i00, i10, i11);
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    // Bottom rim, normal -z.
+    triangles.push(outerAt(0, i), innerAt(0, i + 1), outerAt(0, i + 1));
+    triangles.push(outerAt(0, i), innerAt(0, i), innerAt(0, i + 1));
+    // Top rim, normal +z.
+    triangles.push(outerAt(levels, i), outerAt(levels, i + 1), innerAt(levels, i + 1));
+    triangles.push(outerAt(levels, i), innerAt(levels, i + 1), innerAt(levels, i));
+  }
+
+  const allocated: Array<{ delete(): void }> = [];
+  const own = <T extends { delete(): void }>(object: T) => {
+    allocated.push(object);
+    return object;
+  };
+  try {
+    // The Mesh wrapper itself needs no explicit disposal.
+    const tube = own(Manifold.ofMesh(new ManifoldMesh({
+      numProp: 3,
+      vertProperties: new Float32Array(positions),
+      triVerts: new Uint32Array(triangles),
+    })));
+    const widest = maxBandRadius + 0.5;
+    // Keep the flange bore inside even the narrowest flute, including clearance for the faceted wall.
+    const boreRadius = Math.min(cableRadius, minBandInnerRadius - 0.5);
+    const flangeProfile: Array<[number, number]> = [
+      [boreRadius, flangeBase], [widest, flangeBase], [widest, height], [boreRadius, height],
+    ];
+    const flange = own(Manifold.revolve(own(new CrossSection(flangeProfile, "Positive")), 96));
+    const collarProfile: Array<[number, number]> = [
+      [collarInner, tubeTop],
+      [collarNeck, tubeTop],
+      [collarNeck, height],
+      [collarOuter, height + collarOuter - collarNeck],
+      [collarOuter, height + collarHeight],
+      [collarInner, height + collarHeight],
+    ];
+    const collar = own(Manifold.revolve(own(new CrossSection(collarProfile, "Positive")), 80));
+    const model = own(Manifold.union([tube, flange, collar]));
+    if (model.status() !== "NoError" || model.isEmpty()) {
+      throw new Error("Wave shade solid is not printable.");
+    }
+    const bounds = model.boundingBox();
+    const mesh = model.getMesh();
+    return {
+      positions: mesh.vertProperties.slice(),
+      indices: mesh.triVerts.slice(),
+      bounds,
+      triangles: mesh.triVerts.length / 3,
+    };
+  } finally {
+    for (const object of allocated.reverse()) object.delete();
+  }
+}
+
+export async function buildWaveShadeSTL(params: WaveShadeParams): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
+  return solidToSTL(await buildWaveShadeSolid(params));
 }

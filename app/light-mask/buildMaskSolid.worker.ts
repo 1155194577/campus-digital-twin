@@ -1,11 +1,14 @@
-import { buildMaskSolid, type MaskSolid } from "@/lib/light-mask";
+import { buildMaskSolid, buildWaveShadeSolid, type MaskSolid, type WaveShadeParams } from "@/lib/light-mask";
 
-export type MaskSolidRequest = Parameters<typeof buildMaskSolid>[0];
+export type MaskSolidRequest =
+  | { kind: "mask"; params: Parameters<typeof buildMaskSolid>[0] }
+  | { kind: "wave"; params: WaveShadeParams };
+
 export type MaskSolidResponse = MaskSolid | null;
 
 self.onmessage = async ({ data }: MessageEvent<MaskSolidRequest>) => {
   try {
-    const solid = await buildMaskSolid(data);
+    const solid = data.kind === "wave" ? await buildWaveShadeSolid(data.params) : await buildMaskSolid(data.params);
     self.postMessage(solid satisfies MaskSolidResponse, { transfer: [solid.positions.buffer, solid.indices.buffer] });
   } catch {
     self.postMessage(null satisfies MaskSolidResponse);
