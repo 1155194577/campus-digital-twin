@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { scheduleSimulation } from "../app/wind-turbine/schedule-simulation.ts";
+import { selectAirflowFrame } from "../app/wind-turbine/airflow-preview.ts";
 import {
   airDensity,
   annualEnergy,
@@ -161,4 +162,26 @@ test("failed workers report an error without publishing a late result", async ()
   assert.equal(worker.terminated, true);
   assert.equal(failures, 1);
   assert.deepEqual(messages, []);
+});
+
+test("active airflow frames replace a settled preview until the solve completes", () => {
+  const previous = {};
+  const current = {};
+  const done = {};
+  const request = { type: "field", params };
+  const frame = { request, attempt: 0, field: current };
+  assert.equal(selectAirflowFrame(previous, null, request, 0), previous);
+  assert.equal(selectAirflowFrame(previous, frame, request, 0), current);
+  assert.equal(selectAirflowFrame(done, frame, null, 0), done);
+});
+
+test("cancelled and failed airflow frames do not leak into the current preview", () => {
+  const previous = {};
+  const request = { type: "field", params };
+  const nextRequest = { type: "field", params: { ...params, windSpeed: 12 } };
+  const frame = { request, attempt: 0, field: {} };
+  assert.equal(selectAirflowFrame(undefined, frame, nextRequest, 0), undefined);
+  assert.equal(selectAirflowFrame(previous, frame, nextRequest, 0), previous);
+  assert.equal(selectAirflowFrame(previous, frame, request, 1), previous);
+  assert.equal(selectAirflowFrame(previous, frame, null, 0), previous);
 });

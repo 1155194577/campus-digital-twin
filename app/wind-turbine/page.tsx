@@ -19,6 +19,7 @@ import {
   type TurbineSimulation,
 } from "@/lib/wind-turbine";
 import { scheduleSimulation } from "./schedule-simulation";
+import { selectAirflowFrame, type AirflowFrame } from "./airflow-preview";
 import type { TurbineRequest } from "./simulateSavonius.worker";
 
 const TurbineScene = dynamic(() => import("@/components/turbine-scene"), { ssr: false });
@@ -163,7 +164,7 @@ export default function WindTurbinePage() {
   const [spinning, setSpinning] = useState(true);
   const [fieldAttempt, retryField] = useState(0);
   const [curveAttempt, retryCurve] = useState(0);
-  const [frame, setFrame] = useState<FlowField | null>(null);
+  const [frame, setFrame] = useState<AirflowFrame | null>(null);
   const [field, setField] = useState<WorkerResult<{ params: SavoniusParams; simulation: TurbineSimulation }> | null>(null);
   const [curve, setCurve] = useState<WorkerResult<PowerCurvePoint[]> | null>(null);
   const [progress, setProgress] = useState<{ request: TurbineRequest; attempt: number; count: number } | null>(null);
@@ -176,7 +177,7 @@ export default function WindTurbinePage() {
   }), [windSpeed, bucketRadius, overlapRatio, aspectRatio]);
   const fieldPending = field?.request !== fieldRequest || field.attempt !== fieldAttempt;
   const curvePending = curve?.request !== curveRequest || curve.attempt !== curveAttempt;
-  const displayedField = field?.value?.simulation.field ?? frame;
+  const displayedField = selectAirflowFrame(field?.value?.simulation.field, frame, fieldPending ? fieldRequest : null, fieldAttempt);
   const points = curve?.value;
   const best = points?.length ? bestOperatingPoint(points) : null;
   const curveProgress = progress?.request === curveRequest && progress.attempt === curveAttempt ? progress.count : 0;
@@ -187,7 +188,7 @@ export default function WindTurbinePage() {
   }, [language]);
 
   useEffect(() => scheduleSimulation(fieldRequest, response => {
-    if (response.type === "frame") setFrame(response.field);
+    if (response.type === "frame") setFrame({ request: fieldRequest, attempt: fieldAttempt, field: response.field });
     else if (response.type === "field") {
       setField({ request: fieldRequest, attempt: fieldAttempt, failed: false, value: { params, simulation: response.simulation } });
     }
@@ -206,7 +207,10 @@ export default function WindTurbinePage() {
   }), [curveRequest, curveAttempt]);
 
   useEffect(() => {
-    if (fieldCanvas.current && displayedField) drawField(fieldCanvas.current, displayedField);
+    const canvas = fieldCanvas.current;
+    if (!canvas) return;
+    if (displayedField) drawField(canvas, displayedField);
+    else canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
   }, [displayedField]);
   useEffect(() => {
     const canvas = curveCanvas.current;
