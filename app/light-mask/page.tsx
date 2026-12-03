@@ -91,7 +91,7 @@ export default function LightMaskPage() {
     [isWave, shape, wave],
   );
   const previewKey = useMemo(() => `${request.kind}:${JSON.stringify(request.params)}`, [request]);
-  const currentPreview = preview?.key === previewKey ? preview.solid : null;
+  const currentPreview = preview?.key === previewKey ? preview : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -245,7 +245,7 @@ export default function LightMaskPage() {
             <input type="range" min={30} max={80} step={1} disabled={busy !== null} value={wave.baseRadius} onChange={event => changeWave({ baseRadius: Number(event.target.value) })} />
           </label>}
           {isWave && <label>Waist curvature B <output>{wave.waist > 0 ? `+${wave.waist.toFixed(0)}` : wave.waist.toFixed(0)} mm</output>
-            <input type="range" min={-20} max={20} step={1} disabled={busy !== null} value={wave.waist} onChange={event => changeWave({ waist: Number(event.target.value) })} />
+            <input type="range" min={-20} max={clampWaveShadeParams({ ...wave, waist: 20 }).waist} step={1} disabled={busy !== null} value={wave.waist} onChange={event => changeWave({ waist: Number(event.target.value) })} />
           </label>}
           {isWave && <label>Wave count n <output>{wave.waves}</output>
             <input type="range" min={3} max={16} step={1} disabled={busy !== null} value={wave.waves} onChange={event => changeWave({ waves: Number(event.target.value) })} />
@@ -280,9 +280,9 @@ export default function LightMaskPage() {
         </section>
         {progress && <p className="sim-progress" role="status">{progress}</p>}
         <figure className="sim-scene-figure">
-          <MaskScene solid={currentPreview} bulbOn={bulbOn} bulbRadius={params.bulbRadius} bulbY={isWave ? wave.height * 0.45 : undefined} />
-          {!currentPreview && <p className="sim-progress" role="status">
-            {preview ? "The 3D shade could not be built. Try different settings." : "Building the 3D shade…"}
+          <MaskScene solid={currentPreview?.solid ?? null} bulbOn={bulbOn} bulbRadius={params.bulbRadius} bulbY={isWave ? wave.height * 0.45 : undefined} />
+          {!currentPreview?.solid && <p className="sim-progress" role="status">
+            {currentPreview ? "The 3D shade could not be built. Try different settings." : "Building the 3D shade…"}
           </p>}
           <figcaption>3D shade preview · drag to orbit, scroll to zoom · a point light shows the shade’s shadows on the backdrop</figcaption>
         </figure>
@@ -294,8 +294,8 @@ export default function LightMaskPage() {
           {`r(θ, z) = R₀(z) + A·sin(nθ + kz) with R₀(z) = Rbase + B·sin(πz/H) · ` +
           `n = ${wave.waves} waves close seamlessly around the rim · ` +
           (waveShadeSupportFree(wave)
-            ? `steepest wall lean ${waveShadeOverhang(wave).toFixed(0)}° from vertical — support-free vase-mode print (under 45°)`
-            : `steepest wall lean ${waveShadeOverhang(wave).toFixed(0)}° from vertical — overhang exceeds 45°, so supports would be needed`)}
+            ? `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° from vertical — passes the 45° support-free wall check`
+            : `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° from vertical — exceeds the 45° support-free wall check`)}
         </p>}
         {readout && <p className="sim-readout" role="status">{readout}</p>}
         {download && (
@@ -309,9 +309,9 @@ export default function LightMaskPage() {
           The wave lampshade is a cylindrical-coordinate parametric surface: the radius r(θ, z) = R₀(z) + A·sin(nθ + kz) rides on a
           sinusoidal waist profile R₀(z) = Rbase + B·sin(πz/H), so B shapes the vase from pinched to bulbous, the integer wave count n
           makes the surface close seamlessly at θ = 0 and 2π, A sets the flute depth, and the twist k helically rotates the pattern as it
-          rises (k = 0 gives vertical flutes). The studio reports the steepest wall lean against the ~45° support-free limit for vase-mode
-          printing, where the whole shade is one continuous spiral extrusion path. The exported STL is the wavy 3 mm-wall tube shown above,
-          welded to a circular flange and the same fixed-size socket collar and cable bore as the dished masks.
+          rises (k = 0 gives vertical flutes). The studio bounds the wall lean against the 45° support-free limit. This check is for the wall only;
+          the circular mounting flange can still need support, so check the complete model in your slicer rather than using spiral vase mode.
+          The STL is the wavy 3 mm-wall tube shown above, joined to the flange and the same fixed-size socket collar and cable bore as the dished masks.
           Check the fit and use only with a suitable low-temperature light source.
         </p> : <p className="sim-note">
           Rays sample the apparent disk of the spherical Lambertian bulb from the wall. The bulb’s solid angle and each ray’s

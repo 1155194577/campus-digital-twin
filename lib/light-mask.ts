@@ -67,11 +67,14 @@ export const defaultWaveShadeParams: WaveShadeParams = {
 };
 
 export function clampWaveShadeParams(params: WaveShadeParams): WaveShadeParams {
+  const baseRadius = Math.min(80, Math.max(30, params.baseRadius));
+  const amplitude = Math.min(15, Math.max(0, params.amplitude));
+  const maxWaist = Math.min(20, Math.floor(Math.min(printerBed.width, printerBed.depth) / 2 - baseRadius - amplitude));
   return {
-    baseRadius: Math.min(80, Math.max(30, params.baseRadius)),
-    waist: Math.min(20, Math.max(-20, params.waist)),
+    baseRadius,
+    waist: Math.min(maxWaist, Math.max(-20, params.waist)),
     waves: Math.min(16, Math.max(3, Math.round(params.waves))),
-    amplitude: Math.min(15, Math.max(0, params.amplitude)),
+    amplitude,
     twist: Math.min(3, Math.max(0, params.twist)),
     height: Math.min(200, Math.max(60, params.height)),
   };
@@ -95,8 +98,7 @@ export function waveShadeOverhang(params: WaveShadeParams): number {
   return (Math.atan(waveShadeSlope(params)) * 180) / Math.PI;
 }
 
-// Vase-mode printing is support-free while the wall leans no more than 45
-// degrees from vertical, i.e. while |dr/dz| <= 1.
+// The wall passes the 45-degree support-free check while |dr/dz| <= 1.
 export function waveShadeSupportFree(params: WaveShadeParams): boolean {
   return waveShadeSlope(params) <= 1 + 1e-9;
 }
@@ -415,17 +417,15 @@ async function solidToSTL(solid: MaskSolid): Promise<{ data: Uint8Array; stats: 
   geometry.dispose();
   const data = new Uint8Array(parsed.buffer, parsed.byteOffset, parsed.byteLength);
   const triangles = (data.byteLength - 84) / 50;
-  const widthMm = Math.round(solid.bounds.max[0] - solid.bounds.min[0]);
-  const depthMm = Math.round(solid.bounds.max[1] - solid.bounds.min[1]);
-  const heightMm = Math.round(solid.bounds.max[2] - solid.bounds.min[2]);
+  const [width, depth, height] = solid.bounds.max.map((max, i) => max - solid.bounds.min[i]);
   return {
     data,
     stats: {
-      widthMm,
-      depthMm,
-      heightMm,
+      widthMm: Math.round(width),
+      depthMm: Math.round(depth),
+      heightMm: Math.round(height),
       triangles,
-      fitsBed: widthMm <= printerBed.width && depthMm <= printerBed.depth && heightMm <= printerBed.height,
+      fitsBed: width <= printerBed.width && depth <= printerBed.depth && height <= printerBed.height,
       bytes: data.byteLength,
     },
   };
@@ -444,11 +444,13 @@ export async function buildWaveShadeSolid(params: WaveShadeParams): Promise<Mask
   const collarNeck = collarInner + wallThickness;
   const segments = Math.min(320, Math.max(180, waves * 22));
   const levels = Math.min(100, Math.max(60, Math.round(height / 2)));
+  const flangeBase = height - wallThickness;
+  const tubeTop = height - wallThickness / 2;
 
   const positions: number[] = [];
   let maxBandRadius = 0;
   for (let j = 0; j <= levels; j++) {
-    const z = (height * j) / levels;
+    const z = (tubeTop * j) / levels;
     for (let i = 0; i < segments; i++) {
       const theta = (2 * Math.PI * i) / segments;
       const radius = waveShadeRadius(theta, z, clamped);
@@ -456,12 +458,11 @@ export async function buildWaveShadeSolid(params: WaveShadeParams): Promise<Mask
       positions.push(radius * cosine, radius * sine, z);
       const bore = Math.max(radius - wallThickness, 3);
       positions.push(bore * cosine, bore * sine, z);
-      if (z >= height - wallThickness) maxBandRadius = Math.max(maxBandRadius, radius);
+      if (z >= flangeBase) maxBandRadius = Math.max(maxBandRadius, radius);
     }
   }
-  const rings = (levels + 1) * segments;
-  const outerAt = (j: number, i: number) => j * segments + (i % segments);
-  const innerAt = (j: number, i: number) => rings + j * segments + (i % segments);
+  const outerAt = (j: number, i: number) => 2 * (j * segments + (i % segments));
+  const innerAt = (j: number, i: number) => outerAt(j, i) + 1;
 
   const triangles: number[] = [];
   for (let j = 0; j < levels; j++) {
@@ -495,28 +496,25 @@ export async function buildWaveShadeSolid(params: WaveShadeParams): Promise<Mask
       vertProperties: new Float32Array(positions),
       triVerts: new Uint32Array(triangles),
     })));
-    // Mounting flange: a 3 mm plate spanning from the cable bore out past the
-    // widest wall point in the top band, so it always welds the wave crests
-    // and troughs together and carries the collar.
-    const flangeBase = height - wallThickness;
+    // Overlap the tube and collar with the flange before cutting the cable bore.
     const widest = maxBandRadius + 0.5;
-    // R0(H) = baseRadius exactly (sin(pi) = 0), so the smallest top inner
-    // radius over all theta is baseRadius - amplitude - wall thickness.
-    const minTopInner = clamped.baseRadius - clamped.amplitude - wallThickness;
-    const boreRadius = minTopInner > 8 ? Math.min(cableRadius, minTopInner - 1.5) : 0;
-    const flangeProfile: Array<[number, number]> = boreRadius > 0
-      ? [[boreRadius, flangeBase], [widest, flangeBase], [widest, height], [boreRadius, height]]
-      : [[0, flangeBase], [widest, flangeBase], [widest, height]];
+    const flangeProfile: Array<[number, number]> = [[0, flangeBase], [widest, flangeBase], [widest, height], [0, height]];
     const flange = own(Manifold.revolve(own(new CrossSection(flangeProfile, "Positive")), 96));
     const collarProfile: Array<[number, number]> = [
-      [collarInner, height],
+      [collarInner, tubeTop],
+      [collarNeck, tubeTop],
       [collarNeck, height],
       [collarOuter, height + collarOuter - collarNeck],
       [collarOuter, height + collarHeight],
       [collarInner, height + collarHeight],
     ];
     const collar = own(Manifold.revolve(own(new CrossSection(collarProfile, "Positive")), 80));
-    const model = own(Manifold.union([tube, flange, collar]));
+    const joined = own(Manifold.union([tube, flange, collar]));
+    const cableCylinder = own(Manifold.cylinder(wallThickness + 2, cableRadius, cableRadius, 64));
+    // Stagger the cutter's facets so their vertices don't coincide with the wave mesh.
+    const offsetCable = own(cableCylinder.rotate([0, 0, 2]));
+    const cable = own(offsetCable.translate([0, 0, flangeBase - 1]));
+    const model = own(joined.subtract(cable));
     if (model.status() !== "NoError" || model.isEmpty()) {
       throw new Error("Wave shade solid is not printable.");
     }

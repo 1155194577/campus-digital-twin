@@ -7,6 +7,7 @@ import type { MaskSolid } from "@/lib/light-mask";
 
 type MaskSceneState = {
   invalidate: () => void;
+  setWaveView: (isWave: boolean) => void;
   shade: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   bulb: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
   bulbLight: THREE.PointLight;
@@ -16,6 +17,7 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
   const host = useRef<HTMLDivElement>(null);
   const state = useRef<MaskSceneState | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const isWave = bulbY !== undefined;
 
   useEffect(() => {
     const container = host.current;
@@ -114,12 +116,17 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
       });
     };
     controls.addEventListener("change", invalidate);
+    let waveView = false;
+    const updateProjection = () => {
+      camera.zoom = waveView ? Math.min(1, camera.aspect) : 1;
+      camera.updateProjectionMatrix();
+    };
     const resize = () => {
       const width = container.clientWidth, height = container.clientHeight;
       if (!width || !height) return;
       renderer.setSize(width, height);
       camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+      updateProjection();
       invalidate();
     };
     resize();
@@ -128,6 +135,20 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
 
     state.current = {
       shade, bulb, bulbLight,
+      setWaveView: enabled => {
+        if (waveView === enabled) return;
+        waveView = enabled;
+        if (enabled) {
+          camera.position.set(215, 240, 425);
+          controls.target.set(0, 105, 0);
+        } else {
+          camera.position.set(145, 110, 250);
+          controls.target.set(0, 11, 0);
+        }
+        wall.position.z = enabled ? -130 : -105;
+        controls.update();
+        updateProjection();
+      },
       invalidate: () => {
         renderer.shadowMap.needsUpdate = true;
         invalidate();
@@ -153,6 +174,13 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
       state.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const st = state.current;
+    if (!st) return;
+    st.setWaveView(isWave);
+    st.invalidate();
+  }, [isWave]);
 
   useEffect(() => {
     const st = state.current;

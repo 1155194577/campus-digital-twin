@@ -333,6 +333,43 @@ test("the exported wave shade is a printable binary STL with outward-facing tria
   assert.ok(volume < 2e6, "the shade is a hollow 3 mm wall, not a solid block");
 });
 
+test("wave STL facets form a closed surface at defaults and slider extremes within the bed", async () => {
+  for (const params of [
+    defaultWaveShadeParams,
+    { baseRadius: 30, waist: -20, waves: 16, amplitude: 15, twist: 3, height: 60 },
+    { baseRadius: 80, waist: 20, waves: 16, amplitude: 15, twist: 3, height: 200 },
+  ]) {
+    const { data, stats } = await buildWaveShadeSTL(params);
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    assert.ok(stats.fitsBed, "slider combinations must stay inside the print bed");
+    const vertices = new Map();
+    const edges = new Map();
+    let volume = 0;
+    for (let i = 0; i < stats.triangles; i++) {
+      const coords = Array.from({ length: 9 }, (_, j) => view.getFloat32(96 + i * 50 + j * 4, true));
+      const [a, b, c, d, e, f, g, h, k] = coords;
+      volume += (a * (e * k - f * h) + b * (f * g - d * k) + c * (d * h - e * g)) / 6;
+      const ids = [0, 3, 6].map(offset => {
+        const key = coords.slice(offset, offset + 3).join(",");
+        if (!vertices.has(key)) vertices.set(key, vertices.size);
+        return vertices.get(key);
+      });
+      assert.equal(new Set(ids).size, 3, "STL must not contain collapsed facets");
+      for (let j = 0; j < 3; j++) {
+        const from = ids[j], to = ids[(j + 1) % 3];
+        const key = from < to ? `${from}:${to}` : `${to}:${from}`;
+        const edge = edges.get(key) ?? { count: 0, orientation: 0 };
+        edge.count++;
+        edge.orientation += from < to ? 1 : -1;
+        edges.set(key, edge);
+      }
+    }
+    assert.ok(volume > 0, "closed facets must point outwards");
+    assert.ok([...edges.values()].every(edge => edge.count === 2 && edge.orientation === 0),
+      "every STL edge must belong to two oppositely oriented facets");
+  }
+});
+
 test("the wave mode is wired into the studio page and landing copy", () => {
   assert.match(page, /buildWaveShadeSTL/);
   assert.match(page, /buildWaveShadeSolid|buildMaskSolid/);
