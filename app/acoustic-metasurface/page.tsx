@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, AudioLines, Download, LoaderCircle, Sparkles } from "lucide-react";
+import { ArrowLeft, Download, LoaderCircle, Sparkles } from "lucide-react";
 import {
   barrierTileSize,
   buildBarrierSTL,
@@ -13,13 +13,21 @@ import {
   minBandCount,
   minPanelThickness,
   unitCellHeight,
-  type MetasurfaceSimulation,
+  type MetasurfaceParams,
   type SpectrumPoint,
   type WaveField,
 } from "@/lib/acoustic-metasurface";
 import type { SolverRequest, SolverResponse } from "./solver.worker";
 import type { AcousticVolume } from "@/lib/acoustic-volume";
 import AcousticScene from "./acoustic-scene";
+import styles from "./acoustic-studio.module.css";
+
+type View = "model" | "map" | "chart";
+type WavePreview = SolverResponse & { requestedParams: MetasurfaceParams };
+const previewDelay = 180;
+const compression = [188, 38, 42];
+const rarefaction = [32, 87, 168];
+const views = { model: "3D model", map: "Sound map", chart: "Sound blocked" } as const;
 
 function drawField(canvas: HTMLCanvasElement, field: WaveField) {
   const context = canvas.getContext("2d");
@@ -38,15 +46,10 @@ function drawField(canvas: HTMLCanvasElement, field: WaveField) {
       continue;
     }
     const t = Math.max(-1, Math.min(1, pressure[i] / (peak * 0.7)));
-    if (t >= 0) {
-      image.data[offset] = Math.round(246 - 118 * (1 - t));
-      image.data[offset + 1] = Math.round(70 + 130 * (1 - t));
-      image.data[offset + 2] = Math.round(60 + 130 * (1 - t));
-    } else {
-      const u = -t;
-      image.data[offset] = Math.round(60 + 130 * (1 - u));
-      image.data[offset + 1] = Math.round(120 + 60 * (1 - u));
-      image.data[offset + 2] = Math.round(246 - 30 * (1 - u));
+    const color = t >= 0 ? compression : rarefaction;
+    const strength = Math.abs(t);
+    for (let channel = 0; channel < 3; channel++) {
+      image.data[offset + channel] = Math.round(241 + (color[channel] - 241) * strength);
     }
     image.data[offset + 3] = 255;
   }
@@ -58,7 +61,7 @@ function drawSpectrum(canvas: HTMLCanvasElement, spectrum: SpectrumPoint[], stra
   if (!context) return;
   const width = canvas.width, height = canvas.height;
   context.clearRect(0, 0, width, height);
-  context.fillStyle = "#141a24";
+  context.fillStyle = "#f8fafd";
   context.fillRect(0, 0, width, height);
   if (!spectrum.length) return;
   const minFrequency = spectrum[0].frequency;
@@ -68,10 +71,10 @@ function drawSpectrum(canvas: HTMLCanvasElement, spectrum: SpectrumPoint[], stra
   const maxLoss = 10 * Math.ceil(Math.max(20, ...losses) / 10);
   const px = (frequency: number) => 46 + ((frequency - minFrequency) / (maxFrequency - minFrequency)) * (width - 70);
   const py = (loss: number) => height - 30 - ((loss - minLoss) / (maxLoss - minLoss)) * (height - 70);
-  context.fillStyle = "#9aa4b5";
+  context.fillStyle = "#506078";
   context.font = "13px system-ui";
   for (let loss = minLoss; loss <= maxLoss; loss += 10) {
-    context.strokeStyle = "#2a3140";
+    context.strokeStyle = "#d9e0e9";
     context.beginPath();
     context.moveTo(46, py(loss));
     context.lineTo(width - 24, py(loss));
@@ -91,35 +94,87 @@ function drawSpectrum(canvas: HTMLCanvasElement, spectrum: SpectrumPoint[], stra
     });
     context.stroke();
   };
-  if (straight) drawCurve(straight, "#6b7687");
-  drawCurve(spectrum, "#e8a13a");
-  context.lineWidth = 1;
-  context.fillStyle = "#e8a13a";
-  context.fillText("labyrinth", 46, 20);
   if (straight) {
-    context.fillStyle = "#6b7687";
-    context.fillText("straight holes", 125, 20);
+    context.setLineDash([5, 4]);
+    drawCurve(straight, "#506078");
+    context.setLineDash([]);
   }
-  context.fillStyle = "#9aa4b5";
+  drawCurve(spectrum, "#a14c12");
+  context.lineWidth = 1;
+  context.fillStyle = "#506078";
   context.save();
-  context.translate(12, height / 2 + 20);
+  context.translate(12, height / 2 + 45);
   context.rotate(-Math.PI / 2);
-  context.fillText("TL dB", 0, 0);
+  context.fillText("Sound blocked (dB)", 0, 0);
   context.restore();
+}
+
+function requestSolver(request: SolverRequest, finish: (data: SolverResponse | null) => void) {
+  let worker: Worker | undefined;
+  const stop = () => {
+    if (!worker) return;
+    worker.onmessage = worker.onerror = worker.onmessageerror = null;
+    worker.terminate();
+    worker = undefined;
+  };
+  const complete = (data: SolverResponse | null) => {
+    stop();
+    finish(data);
+  };
+  try {
+    worker = new Worker(new URL("./solver.worker.ts", import.meta.url));
+    worker.onmessage = ({ data }: MessageEvent<SolverResponse>) => complete(data);
+    worker.onerror = worker.onmessageerror = () => complete(null);
+    worker.postMessage(request);
+  } catch {
+    complete(null);
+  }
+  return stop;
+}
+
+function Slider({ label, display, value, min, max, step, disabled, onChange }: {
+  label: string; display: string | number; value: number; min: number; max: number;
+  step: number; disabled: boolean; onChange: (value: number) => void;
+}) {
+  return <label className="sim-slider">
+    <span>{label}</span><output>{display}</output>
+    <input type="range" {...{ value, min, max, step, disabled }} onChange={event => onChange(Number(event.target.value))} />
+  </label>;
 }
 
 export default function AcousticMetasurfacePage() {
   const [params, setParams] = useState(defaultMetasurfaceParams);
-  const [simulation, setSimulation] = useState<MetasurfaceSimulation | null>(null);
-  const [volume, setVolume] = useState<AcousticVolume | null>(null);
-  const [busy, setBusy] = useState<null | "wave" | "design" | "stl">(null);
-  const [progress, setProgress] = useState("");
+  const [view, setView] = useState<View>("model");
+  const [preview, setPreview] = useState<WavePreview | null>(null);
+  const [failedParams, setFailedParams] = useState<MetasurfaceParams | null>(null);
+  const [busy, setBusy] = useState<null | "design" | "stl">(null);
   const [readout, setReadout] = useState<string | null>(null);
   const [download, setDownload] = useState<{ url: string; widthMm: number; depthMm: number; heightMm: number; fitsBed: boolean } | null>(null);
   const fieldCanvas = useRef<HTMLCanvasElement>(null);
   const spectrumCanvas = useRef<HTMLCanvasElement>(null);
-  const solverWorker = useRef<Worker | null>(null);
-  const { stacks, widthRepeats } = barrierTileSize(params);
+  const stopDesign = useRef<(() => void) | undefined>(undefined);
+  const { stacks, widthRepeats, tileHeight, tileWidth } = barrierTileSize(params);
+  const simulation = preview?.result;
+  const current = preview?.requestedParams === params;
+  const volume: AcousticVolume | null = current ? preview.volume : null;
+  const designing = busy === "design";
+  const failed = failedParams === params;
+  const previewStatus = designing || current ? null : failed ? "Sound preview unavailable. Try different settings." : "Updating sound preview…";
+
+  useEffect(() => {
+    if (designing || current || failed) return;
+    let stop: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      stop = requestSolver({ kind: "wave", params }, data => {
+        if (data) setPreview({ ...data, requestedParams: params });
+        else setFailedParams(params);
+      });
+    }, previewDelay);
+    return () => {
+      window.clearTimeout(timer);
+      stop?.();
+    };
+  }, [params, designing, current, failed]);
 
   useEffect(() => {
     const canvas = fieldCanvas.current;
@@ -130,161 +185,128 @@ export default function AcousticMetasurfacePage() {
   useEffect(() => {
     if (spectrumCanvas.current) drawSpectrum(spectrumCanvas.current, simulation?.spectrum ?? [], simulation?.straightSpectrum ?? null);
   }, [simulation]);
-  useEffect(() => () => {
-    solverWorker.current?.terminate();
-  }, []);
+  useEffect(() => () => stopDesign.current?.(), []);
   useEffect(() => () => {
     if (download) URL.revokeObjectURL(download.url);
   }, [download]);
 
-  const changeParams = (changes: Partial<typeof defaultMetasurfaceParams>) => {
+  const changeParams = (changes: Partial<MetasurfaceParams>) => {
     setParams(current => {
       const next = { ...current, ...changes };
       return { ...next, thickness: Math.max(next.thickness, minPanelThickness(next.channelWidth)) };
     });
-    setSimulation(null);
-    setVolume(null);
     setReadout(null);
     setDownload(null);
-    setProgress("");
+    setFailedParams(null);
   };
 
-  const runSolver = (kind: SolverRequest["kind"]) => {
-    if (busy || solverWorker.current) return;
-    setBusy(kind);
-    if (kind === "design") setDownload(null);
-    setProgress(kind === "design" ? "Screening coil and thickness candidates…" : "Propagating the acoustic pulse…");
-    const finish = () => {
-      solverWorker.current?.terminate();
-      solverWorker.current = null;
+  const runDesign = () => {
+    if (busy) return;
+    setBusy("design");
+    setReadout(null);
+    setDownload(null);
+    stopDesign.current = requestSolver({ kind: "design", params }, data => {
       setBusy(null);
-      setProgress("");
-    };
-    const fail = () => {
-      setReadout("The acoustic calculation could not be completed.");
-      finish();
-    };
-    try {
-      const worker = new Worker(new URL("./solver.worker.ts", import.meta.url));
-      solverWorker.current = worker;
-      worker.onerror = fail;
-      worker.onmessageerror = fail;
-      worker.onmessage = ({ data }: MessageEvent<SolverResponse>) => {
-        const { result, startingLoss, volume } = data;
-        setSimulation(result);
-        setVolume(volume);
-        if (startingLoss !== undefined) {
-          setParams(result.params);
-          setReadout(
-            `Screened coil and thickness candidates and chose ${result.params.bandCount} coils at ${result.params.thickness.toFixed(1)} mm: ` +
-            `average blockage 0.5–2 kHz ${result.bandAverageTransmissionLoss.toFixed(1)} dB versus ${startingLoss.toFixed(1)} dB for the starting design, ` +
-            `weighing ${result.metrics.arealMass.toFixed(1)} kg/m². Select Download tile STL to export it.`,
-          );
-        } else {
-          const straightPoint = result.straightSpectrum?.find(point => point.frequency === 1000);
-          const labyrinthPoint = result.spectrum.find(point => point.frequency === 1000);
-          const path = foldedPathMm(params);
-          setReadout(
-            `${params.thickness.toFixed(1)} mm panel with ${params.channelWidth.toFixed(1)} mm channels and ${params.bandCount} coils: ` +
-            `the labyrinth folds a ${path.toFixed(0)} mm acoustic path into the panel (${(path / params.thickness).toFixed(1)}× its thickness) ` +
-            `and keeps ${(result.metrics.openFraction * 100).toFixed(0)} % open to air. ` +
-            `Average blockage 0.5–2 kHz: ${result.bandAverageTransmissionLoss.toFixed(1)} dB (peak ${result.peak.transmissionLoss.toFixed(1)} dB at ${result.peak.frequency} Hz). ` +
-            `Straight holes with the same open area: ${straightPoint ? straightPoint.transmissionLoss.toFixed(1) : "?"} dB at 1 kHz versus ${labyrinthPoint ? labyrinthPoint.transmissionLoss.toFixed(1) : "?"} dB for the labyrinth.`,
-          );
-        }
-        finish();
-      };
-      worker.postMessage({ kind, params } satisfies SolverRequest);
-    } catch {
-      fail();
-    }
+      if (!data || data.startingLoss === undefined) {
+        setReadout("Could not find a design. Try different settings.");
+        return;
+      }
+      const { result, startingLoss } = data;
+      setParams(result.params);
+      setPreview({ ...data, requestedParams: result.params });
+      setReadout(`Suggested design applied. Average sound blocked (500–2,000 Hz): ${result.bandAverageTransmissionLoss.toFixed(1)} dB, compared with ${startingLoss.toFixed(1)} dB before.`);
+    });
   };
 
   const runExport = async () => {
     if (busy) return;
     setBusy("stl");
-    setProgress("Building the printable solid\u2026");
+    setReadout(null);
+    setDownload(null);
     try {
       const { data, stats } = await buildBarrierSTL(params);
       const blob = new Blob([data.slice()], { type: "model/stl" });
-      setDownload({ url: URL.createObjectURL(blob), widthMm: stats.widthMm, depthMm: stats.depthMm, heightMm: stats.heightMm, fitsBed: stats.fitsBed });
+      const url = URL.createObjectURL(blob);
+      setDownload({ url, widthMm: stats.widthMm, depthMm: stats.depthMm, heightMm: stats.heightMm, fitsBed: stats.fitsBed });
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "acoustic-metasurface-tile.stl";
+      link.click();
     } catch {
       setReadout("The current barrier could not be turned into a printable solid. Try wider channels.");
     } finally {
       setBusy(null);
-      setProgress("");
     }
   };
 
-  return (
-    <div className="pa-page sim-page">
-      <header className="pa-header">
-        <Link className="pa-home" href="/"><ArrowLeft size={14} aria-hidden="true" /> meshPotato</Link>
-        <div className="pa-title">
-          <h1><AudioLines size={18} aria-hidden="true" /> Acoustic metasurface studio</h1>
-          <p>Simulate, compare and print a thin, ventilated labyrinth sound barrier.</p>
-        </div>
-      </header>
-      <div className="pa-panel sim-panel">
-        <section className="sim-controls" aria-label="Barrier parameters">
-          <label>Panel thickness <output>{params.thickness.toFixed(1)} mm</output>
-            <input type="range" min={minPanelThickness(params.channelWidth)} max={maxPanelThickness} step={0.5} disabled={busy !== null} value={params.thickness} onChange={event => changeParams({ thickness: Number(event.target.value) })} />
-          </label>
-          <label>Channel width <output>{params.channelWidth.toFixed(1)} mm</output>
-            <input type="range" min={0.8} max={2.5} step={0.1} disabled={busy !== null} value={params.channelWidth} onChange={event => changeParams({ channelWidth: Number(event.target.value) })} />
-          </label>
-          <label>Serpentine coils <output>{params.bandCount}</output>
-            <input type="range" min={minBandCount} max={maxBandCount} step={2} disabled={busy !== null} value={params.bandCount} onChange={event => changeParams({ bandCount: Number(event.target.value) })} />
-          </label>
-          <div className="sim-actions">
-            <button type="button" className="sim-button" onClick={() => runSolver("wave")} disabled={busy !== null}>
-              {busy === "wave" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <AudioLines size={15} aria-hidden="true" />}
-              Run wave simulation
-            </button>
-            <button type="button" className="sim-button" onClick={() => runSolver("design")} disabled={busy !== null}>
-              {busy === "design" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
-              Design barrier
-            </button>
-            <button type="button" className="sim-button" onClick={runExport} disabled={busy !== null}>
-              {busy === "stl" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
-              Download tile STL
-            </button>
-          </div>
-        </section>
-        {progress && <p className="sim-progress" role="status">{progress}</p>}
-        <AcousticScene params={params} volume={volume} />
-        <div className="sim-canvases">
-          <figure className="sim-figure">
-            <canvas ref={fieldCanvas} width={simulation?.field.columns ?? 420} height={simulation?.field.rows ?? 210} className="sim-canvas" aria-label="Simulated pressure field through the labyrinth barrier" role="img" />
-            <figcaption>Pressure field · red = compression, blue = rarefaction, orange = printed walls</figcaption>
-          </figure>
-          <figure className="sim-figure">
-            <canvas ref={spectrumCanvas} width={420} height={210} className="sim-canvas" aria-label="Transmission loss spectrum of the barrier" role="img" />
-            <figcaption>Transmission loss · labyrinth vs straight holes of the same open area</figcaption>
-          </figure>
-        </div>
-        <p className="sim-scene-hint">Each unit cell is {unitCellHeight(params).toFixed(1)} mm tall; the exported tile stacks {stacks} cells × {widthRepeats} columns.</p>
-        {readout && <p className="sim-readout" role="status">{readout}</p>}
-        {simulation && <p className="sim-scene-hint">
-          Printed PETG: {simulation.metrics.arealMass.toFixed(1)} kg/m². Mass-law reference at 1 kHz for the same average loss:
-          {" "}{simulation.metrics.massLawArealMass.toFixed(1)} kg/m² ({simulation.metrics.steelMm.toFixed(2)} mm of steel
-          or {simulation.metrics.concreteMm.toFixed(2)} mm of concrete).
-        </p>}
-        {download && (
-          <a className="pa-download" href={download.url} download="acoustic-metasurface-tile.stl">
-            <Download size={15} aria-hidden="true" />
-            acoustic-metasurface-tile.stl · {download.widthMm.toFixed(1)} × {download.depthMm.toFixed(1)} × {download.heightMm.toFixed(1)} mm
-            {download.fitsBed ? "" : " · exceeds the 220 × 220 × 250 mm bed"}
-          </a>
-        )}
-        <p className="sim-note">
-          The finite-difference solver uses a staggered grid with rigid walls and absorbing edges. It renders a pressure
-          snapshot from a short pulse and calculates the transmission spectrum directly at each frequency, so trailing waves
-          do not get cut off. The folded channel lets air through; at a resonant frequency it can also transmit more sound
-          than the straight channel. This lossless 2D model does not predict real-world
-          performance: channel losses, finite panel edges, print tolerances and mounting also matter.
-        </p>
+  const locked = busy !== null;
+  const slider = (label: string, value: number, display: string | number, min: number, max: number, step: number, onChange: (value: number) => void) =>
+    <Slider {...{ label, value, display, min, max, step, onChange }} disabled={locked} />;
+  const status = designing ? "Trying different thicknesses and turns…" : previewStatus;
+
+  return <main className={`acoustic-studio ${styles.studio}`}>
+    <header className="sim-header">
+      <Link className="sim-home" href="/"><ArrowLeft size={16} aria-hidden="true" /> meshPotato</Link>
+      <div className="sim-title">
+        <h1>Acoustic metasurface studio</h1>
+        <p>Design a 3D-printable sound barrier that lets air through. Change the settings to see how much sound it blocks.</p>
       </div>
+      <div className="sim-tools">
+        <button type="button" className="sim-button" onClick={runExport} disabled={locked}>
+          {busy === "stl" ? <LoaderCircle className="pa-spinner" size={17} aria-hidden="true" /> : <Download size={17} aria-hidden="true" />}
+          {busy === "stl" ? "Preparing download…" : "Download tile STL"}
+        </button>
+      </div>
+    </header>
+    <div className={`sim-panel sim-split ${styles.layout}`}>
+      <section className={`sim-results ${styles.results}`} data-view={view} aria-label="Live preview">
+        <div className="sim-view-switch" role="group" aria-label="Preview views">
+          {(Object.keys(views) as View[]).map(choice => <button key={choice} type="button" aria-pressed={view === choice} onClick={() => setView(choice)}>
+            {views[choice]}
+          </button>)}
+        </div>
+        <div className={styles.status} role="status">{status}</div>
+        <div className={styles.model}><AcousticScene params={params} volume={volume} /></div>
+        <figure className={styles.map}>
+          <h2>{views.map}</h2>
+          <div className="sim-media">
+            <canvas ref={fieldCanvas} width={simulation?.field.columns ?? 420} height={simulation?.field.rows ?? 210} aria-label="Sound pressure through the repeating channel" role="img" />
+          </div>
+          <figcaption>Red and blue show changes in air pressure. Orange shows the printed walls.</figcaption>
+        </figure>
+        <figure className={styles.chart}>
+          <h2>{views.chart}</h2>
+          <div className="sim-media">
+            <canvas ref={spectrumCanvas} width={420} height={210} aria-label="Sound blocked in decibels at different frequencies, compared with straight holes" role="img" />
+          </div>
+          <figcaption>Solid: winding channels. Dashed: straight holes with the same open area. Frequency is shown in Hz.</figcaption>
+        </figure>
+      </section>
+      <section className={`sim-controls ${styles.settings}`} aria-labelledby="acoustic-settings">
+        <h2 id="acoustic-settings">Barrier settings</h2>
+        {slider("Panel thickness", params.thickness, `${params.thickness.toFixed(1)} mm`, minPanelThickness(params.channelWidth), maxPanelThickness, 0.5, thickness => changeParams({ thickness }))}
+        {slider("Channel width", params.channelWidth, `${params.channelWidth.toFixed(1)} mm`, 0.8, 2.5, 0.1, channelWidth => changeParams({ channelWidth }))}
+        {slider("Channel turns", params.bandCount, params.bandCount, minBandCount, maxBandCount, 2, bandCount => changeParams({ bandCount }))}
+        <button type="button" className="sim-button sim-secondary" onClick={runDesign} disabled={locked}>
+          {designing ? <LoaderCircle className="pa-spinner" size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
+          {designing ? "Finding a design…" : "Suggest a design"}
+        </button>
+        {readout && <p className="sim-readout" role="status">{readout}</p>}
+        {download && <div className="sim-readout" role="status">
+          <a href={download.url} download="acoustic-metasurface-tile.stl">Download again · {download.widthMm.toFixed(1)} × {download.depthMm.toFixed(1)} × {download.heightMm.toFixed(1)} mm</a>
+          {!download.fitsBed && <p>This tile exceeds the 220 × 220 × 250 mm print bed.</p>}
+        </div>}
+        <p className="sim-note">
+          A {params.thickness.toFixed(1)} mm panel fits a {foldedPathMm(params).toFixed(0)} mm winding path. The tile repeats a {unitCellHeight(params).toFixed(1)} mm cell {stacks} rows × {widthRepeats} columns ({tileHeight.toFixed(1)} × {tileWidth.toFixed(1)} mm).
+        </p>
+        {current && simulation && <div className="sim-readout">
+          <p><strong>{simulation.bandAverageTransmissionLoss.toFixed(1)} dB</strong> average sound blocked (500–2,000 Hz).</p>
+          <p>Peak: {simulation.peak.transmissionLoss.toFixed(1)} dB at {simulation.peak.frequency} Hz.</p>
+          <p>{(simulation.metrics.openFraction * 100).toFixed(0)}% open to air · {simulation.metrics.arealMass.toFixed(1)} kg/m² in PETG.</p>
+          <p>For comparison, the same average sound reduction at 1 kHz would take {simulation.metrics.steelMm.toFixed(2)} mm of solid steel or {simulation.metrics.concreteMm.toFixed(2)} mm of concrete ({simulation.metrics.massLawArealMass.toFixed(1)} kg/m²).</p>
+        </div>}
+        <p className="sim-note">Real-world results can differ: the simulation does not account for sound lost inside the channels, tile edges, print tolerances or mounting.</p>
+      </section>
     </div>
-  );
+  </main>;
 }
