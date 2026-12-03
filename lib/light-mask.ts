@@ -667,11 +667,12 @@ export function clampMoireShadeParams(params: MoireShadeParams): MoireShadeParam
   const gap = Math.min(30, wave.baseRadius - minInnerTrough, Math.max(10, params.gap));
   const radialBudget = wave.baseRadius - gap - minInnerTrough;
   const amplitude = Math.min(wave.amplitude, Math.floor(radialBudget * 2 / 3) / 2);
+  const { waist } = clampWaveShadeParams({ ...wave, amplitude, waist: params.waist });
   return {
     ...wave,
     gap,
     amplitude,
-    waist: Math.max(wave.waist, Math.ceil(3 * amplitude - radialBudget)),
+    waist: Math.max(waist, Math.ceil(3 * amplitude - radialBudget)),
     beat: Math.min(3, Math.max(1, Math.round(params.beat))),
   };
 }

@@ -481,6 +481,16 @@ test("the moire shade builds a watertight two-shell solid with bed fit", async (
   }
 });
 
+test("moire waist uses the effective amplitude for the print bed limit", () => {
+  const requested = { ...defaultMoireShadeParams, baseRadius: 80, amplitude: 15, gap: 30 };
+  const effective = clampMoireShadeParams(requested);
+  const sliderMax = clampWaveShadeParams({ ...effective, waist: 20 }).waist;
+  assert.equal(sliderMax, 17);
+  assert.equal(clampMoireShadeParams({ ...requested, waist: sliderMax }).waist, sliderMax);
+  assert.equal(clampMoireShadeParams({ ...requested, waist: 20 }).waist, sliderMax);
+  assert.equal(clampWaveShadeParams({ ...requested, waist: sliderMax }).waist, 15);
+});
+
 test("the moire shade STL is a printable binary STL with positive volume", async () => {
   const { data, stats } = await buildMoireShadeSTL(defaultMoireShadeParams);
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);

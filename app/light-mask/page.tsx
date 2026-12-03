@@ -90,7 +90,7 @@ export default function LightMaskPage() {
   const [progress, setProgress] = useState("");
   const [readout, setReadout] = useState<string | null>(null);
   const [download, setDownload] = useState<{ url: string; stats: MaskPrintStats } | null>(null);
-  const [wave, setWave] = useState<WaveShadeParams>(defaultWaveShadeParams);
+  const [waveInput, setWave] = useState<WaveShadeParams>(defaultWaveShadeParams);
   const [moire, setMoire] = useState<Pick<MoireShadeParams, "gap" | "beat">>({
     gap: defaultMoireShadeParams.gap,
     beat: defaultMoireShadeParams.beat,
@@ -103,15 +103,16 @@ export default function LightMaskPage() {
   const isWave = style === "wave";
   const isMoire = style === "moire";
   const isWaveOrMoire = isWave || isMoire;
+  const wave = useMemo(() => clampWaveShadeParams(waveInput), [waveInput]);
   const moireParams = useMemo<MoireShadeParams>(
-    () => clampMoireShadeParams({ ...wave, ...moire }),
-    [wave, moire],
+    () => clampMoireShadeParams({ ...waveInput, ...moire }),
+    [waveInput, moire],
   );
   const shade = isMoire ? moireParams : wave;
   const shape = useMemo(() => ({ style, holes, holeRadius, patternRadius }), [style, holes, holeRadius, patternRadius]);
   const request = useMemo<MaskSolidRequest>(
     () => (isWave
-      ? { kind: "wave", params: clampWaveShadeParams(wave) }
+      ? { kind: "wave", params: wave }
       : isMoire
         ? { kind: "moire", params: moireParams }
         : { kind: "mask", params: shape }),
@@ -172,7 +173,10 @@ export default function LightMaskPage() {
   };
 
   const changeWave = (changes: Partial<WaveShadeParams>) => {
-    setWave(current => clampWaveShadeParams({ ...current, ...changes }));
+    setWave(current => {
+      const next = { ...current, ...changes };
+      return isMoire ? next : clampWaveShadeParams(next);
+    });
     setMap(null);
     setReadout(null);
     setDownload(null);
