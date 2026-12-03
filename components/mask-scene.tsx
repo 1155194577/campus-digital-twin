@@ -13,7 +13,9 @@ type MaskSceneState = {
   bulbLight: THREE.PointLight;
 };
 
-export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid: MaskSolid | null; bulbOn: boolean; bulbRadius: number; bulbY?: number }) {
+export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY, label, unavailable }: {
+  solid: MaskSolid | null; bulbOn: boolean; bulbRadius: number; bulbY?: number; label: string; unavailable: string;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const state = useRef<MaskSceneState | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
@@ -41,10 +43,9 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
     container.appendChild(renderer.domElement);
     renderer.domElement.tabIndex = 0;
     renderer.domElement.setAttribute("role", "group");
-    renderer.domElement.setAttribute("aria-label", "Orbitable 3D preview of the light mask shade with the bulb inside");
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0b0d12");
+    scene.background = new THREE.Color("#e8edf2");
     const camera = new THREE.PerspectiveCamera(40, 1, 1, 4000);
     camera.position.set(145, 110, 250);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -56,14 +57,14 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
     controls.listenToKeyEvents(renderer.domElement);
     controls.update();
 
-    const ambient = new THREE.HemisphereLight("#8fa3c0", "#1a140e", 0.4);
-    const key = new THREE.DirectionalLight("#cfd8ea", 0.7);
+    const ambient = new THREE.HemisphereLight("#f6faff", "#b1a79a", 1.85);
+    const key = new THREE.DirectionalLight("#fff3dd", 2.15);
     key.position.set(180, 260, 140);
     scene.add(ambient, key);
 
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(450, 64),
-      new THREE.MeshStandardMaterial({ color: "#3c3630", roughness: 0.92 }),
+      new THREE.MeshStandardMaterial({ color: "#e0e5e9", roughness: 0.92 }),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -135;
@@ -72,7 +73,7 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
 
     const wall = new THREE.Mesh(
       new THREE.PlaneGeometry(410, 330),
-      new THREE.MeshStandardMaterial({ color: "#383431", roughness: 1 }),
+      new THREE.MeshStandardMaterial({ color: "#d4dce4", roughness: 1 }),
     );
     wall.position.set(0, 30, -105);
     wall.receiveShadow = true;
@@ -101,9 +102,9 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
     scene.add(bulbLight);
 
     const shadeMaterial = new THREE.MeshStandardMaterial({
-      color: "#d8b56a",
-      metalness: 0.55,
-      roughness: 0.38,
+      color: "#b97a3e",
+      metalness: 0.18,
+      roughness: 0.52,
       side: THREE.DoubleSide,
     });
     const shade = new THREE.Mesh(new THREE.BufferGeometry(), shadeMaterial);
@@ -180,6 +181,10 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
   }, []);
 
   useEffect(() => {
+    host.current?.querySelector("canvas")?.setAttribute("aria-label", label);
+  }, [label]);
+
+  useEffect(() => {
     const st = state.current;
     if (!st) return;
     st.setWaveView(isWave);
@@ -219,6 +224,6 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
   }, [bulbOn]);
 
   return <div className="sim-scene" ref={host}>
-    {webglUnavailable && <p className="sim-scene-hint" role="status">WebGL is unavailable. You can still trace illumination or download the STL.</p>}
+    {webglUnavailable && <p className="sim-scene-hint" role="status">{unavailable}</p>}
   </div>;
 }

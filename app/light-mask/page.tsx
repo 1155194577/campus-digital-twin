@@ -4,415 +4,326 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowLeft, Download, Lightbulb, LightbulbOff, LoaderCircle, Sparkles } from "lucide-react";
-import type { MaskSolidRequest, MaskSolidResponse } from "./buildMaskSolid.worker";
+import en from "../i18n/en.json";
+import zh from "../i18n/zh.json";
+import type { MaskExportRequest, MaskExportResponse, MaskSolidRequest, MaskSolidResponse } from "./buildMaskSolid.worker";
+import type { WallProjectionRequest, WallWorkerRequest, WallWorkerResponse } from "./wallProjection.worker";
+import { applyLandingLanguage, getLandingLanguage, type LandingLanguage } from "@/lib/landing-language";
 import {
-  buildMaskSTL,
-  buildMoireShadeSTL,
-  buildWaveShadeSTL,
   clampMoireShadeParams,
   clampWaveShadeParams,
   defaultMaskParams,
   defaultMoireShadeParams,
-  defaultTraceRays,
   defaultWaveShadeParams,
-  designMask,
-  eleganceScore,
-  maskHoles,
-  maskRadius,
   moireCavityRadius,
-  moireOpenFraction,
-  moireSlitRows,
   moireShellClearance,
-  simulateIlluminance,
-  simulateMoireProjection,
-  waveCavityRadius,
-  waveShadeOverhang,
-  waveShadeSupportFree,
   shadeStyles,
+  waveCavityRadius,
+  waveShadeSupportFree,
   type IlluminationMap,
   type MaskParams,
   type MaskPrintStats,
   type MaskSolid,
-  type MaskStyle,
   type MoireShadeParams,
   type WaveShadeParams,
 } from "@/lib/light-mask";
 
 const MaskScene = dynamic(() => import("@/components/mask-scene"), { ssr: false });
+const studioCopy = { en: en.lightMask, zh: zh.lightMask };
+const WARM_STOPS = [[229, 232, 235], [240, 182, 118], [215, 125, 48], [158, 65, 14]];
 
-const WARM_STOPS: Array<[number, number, number]> = [
-  [12, 10, 24],
-  [96, 40, 80],
-  [222, 120, 60],
-  [255, 214, 140],
-];
-
-function warmColor(t: number) {
-  const clamped = Math.max(0, Math.min(1, t));
-  const scaled = clamped * (WARM_STOPS.length - 1);
-  const index = Math.min(WARM_STOPS.length - 2, Math.floor(scaled));
-  const frac = scaled - index;
-  const from = WARM_STOPS[index];
-  const to = WARM_STOPS[index + 1];
-  return [0, 1, 2].map(channel => Math.round(from[channel] + (to[channel] - from[channel]) * frac));
-}
-
-function drawWall(canvas: HTMLCanvasElement, map: IlluminationMap, params: MaskParams) {
+function drawWall(canvas: HTMLCanvasElement, map: IlluminationMap) {
   const context = canvas.getContext("2d");
   if (!context) return;
   const { columns, rows, energy, peak } = map;
   canvas.width = columns;
   canvas.height = rows;
   const image = context.createImageData(columns, rows);
-  for (let i = 0; i < columns * rows; i++) {
-    const [r, g, b] = warmColor(Math.pow(energy[i] / (peak || 1), 0.7));
-    image.data[i * 4] = r;
-    image.data[i * 4 + 1] = g;
-    image.data[i * 4 + 2] = b;
+  for (let i = 0; i < energy.length; i++) {
+    const intensity = Math.pow(energy[i] / (peak || 1), 0.55) * (WARM_STOPS.length - 1);
+    const stop = Math.min(WARM_STOPS.length - 2, Math.floor(intensity));
+    for (let c = 0; c < 3; c++) {
+      const from = WARM_STOPS[stop][c];
+      image.data[i * 4 + c] = from + (WARM_STOPS[stop + 1][c] - from) * (intensity - stop);
+    }
     image.data[i * 4 + 3] = 255;
   }
   context.putImageData(image, 0, 0);
-  const scale = canvas.width / map.extent;
-  const magnification = (params.maskDistance + params.wallDistance) / params.maskDistance;
-  context.strokeStyle = "rgba(255,255,255,0.28)";
-  for (const hole of maskHoles(params.style, params.holes, params.holeRadius, params.patternRadius)) {
-    const projected = Math.max(2, hole.radius * magnification * scale);
-    context.beginPath();
-    context.arc(canvas.width / 2 + hole.x * magnification * scale, canvas.height / 2 + hole.y * magnification * scale, projected, 0, Math.PI * 2);
-    context.stroke();
-  }
+}
+
+function Slider({ label, display, value, min, max, step, disabled, onChange }: {
+  label: string; display: string | number; value: number; min: number; max: number; step: number;
+  disabled: boolean; onChange: (value: number) => void;
+}) {
+  return <label className="sim-slider">
+    <span>{label}</span><output>{display}</output>
+    <input type="range" aria-label={label} min={min} max={max} step={step} disabled={disabled} value={value}
+      onChange={event => onChange(Number(event.target.value))} />
+  </label>;
 }
 
 export default function LightMaskPage() {
+  const [language, setLanguage] = useState<LandingLanguage | null>(null);
+  const copy = studioCopy[language ?? "en"];
   const [params, setParams] = useState(defaultMaskParams);
-  const [map, setMap] = useState<IlluminationMap | null>(null);
-  const [busy, setBusy] = useState<null | "trace" | "design" | "project" | "stl">(null);
-  const [progress, setProgress] = useState("");
-  const [readout, setReadout] = useState<string | null>(null);
-  const [download, setDownload] = useState<{ url: string; stats: MaskPrintStats } | null>(null);
   const [waveInput, setWave] = useState<WaveShadeParams>(defaultWaveShadeParams);
   const [moire, setMoire] = useState<Pick<MoireShadeParams, "gap" | "beat">>({
-    gap: defaultMoireShadeParams.gap,
-    beat: defaultMoireShadeParams.beat,
+    gap: defaultMoireShadeParams.gap, beat: defaultMoireShadeParams.beat,
   });
-  const [preview, setPreview] = useState<{ key: string; solid: MaskSolid | null } | null>(null);
+  const [preview, setPreview] = useState<{ key: string; kind: MaskSolidRequest["kind"]; solid: MaskSolid | null; failed: boolean } | null>(null);
+  const [projection, setProjection] = useState<{ key: string; map: IlluminationMap | null; failed: boolean } | null>(null);
   const [bulbOn, setBulbOn] = useState(true);
+  const [view, setView] = useState<"model" | "wall">("model");
+  const [busy, setBusy] = useState<"suggest" | "export" | null>(null);
+  const [message, setMessage] = useState<"suggested" | "suggestError" | "exportError" | null>(null);
+  const [download, setDownload] = useState<{ url: string; stats: MaskPrintStats } | null>(null);
+  const actionWorker = useRef<Worker | null>(null);
   const wallCanvas = useRef<HTMLCanvasElement>(null);
-  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { style, holes, holeRadius, patternRadius } = params;
+
+  useEffect(() => setLanguage(getLandingLanguage(window)), []);
+  useEffect(() => {
+    if (language) return applyLandingLanguage(document.documentElement, window, language);
+  }, [language]);
+  useEffect(() => () => actionWorker.current?.terminate(), []);
+  useEffect(() => () => {
+    if (download) URL.revokeObjectURL(download.url);
+  }, [download]);
+
+  const { style, holes, holeRadius, patternRadius, wallDistance, bulbRadius } = params;
   const isWave = style === "wave";
   const isMoire = style === "moire";
-  const isWaveOrMoire = isWave || isMoire;
+  const isShade = isWave || isMoire;
   const wave = useMemo(() => clampWaveShadeParams(waveInput), [waveInput]);
-  const moireParams = useMemo<MoireShadeParams>(
-    () => clampMoireShadeParams({ ...waveInput, ...moire }),
-    [waveInput, moire],
-  );
+  const moireParams = useMemo(() => clampMoireShadeParams({ ...waveInput, ...moire }), [waveInput, moire]);
   const shade = isMoire ? moireParams : wave;
   const shape = useMemo(() => ({ style, holes, holeRadius, patternRadius }), [style, holes, holeRadius, patternRadius]);
-  const request = useMemo<MaskSolidRequest>(
-    () => (isWave
-      ? { kind: "wave", params: wave }
-      : isMoire
-        ? { kind: "moire", params: moireParams }
-        : { kind: "mask", params: shape }),
-    [isWave, isMoire, shape, wave, moireParams],
-  );
-  // The bulb must fit inside the shade's cavity; keep the visual size honest.
-  const visualBulbRadius = Math.max(1, isWave
-    ? Math.min(params.bulbRadius, waveCavityRadius(wave) - 2)
+  const request = useMemo<MaskSolidRequest>(() => isWave
+    ? { kind: "wave", params: wave }
     : isMoire
-      ? Math.min(params.bulbRadius, moireCavityRadius(moireParams) - 2)
-      : params.bulbRadius);
-  const previewKey = useMemo(() => `${request.kind}:${JSON.stringify(request.params)}`, [request]);
-  const currentPreview = preview?.key === previewKey ? preview : null;
+      ? { kind: "moire", params: moireParams }
+      : { kind: "mask", params: shape }, [isWave, isMoire, shape, wave, moireParams]);
+  const maxBulbRadius = Math.max(1, Math.min(35, Math.floor(isWave
+    ? waveCavityRadius(wave) - 2
+    : isMoire ? moireCavityRadius(moireParams) - 2 : 35)));
+  const visualBulbRadius = Math.min(bulbRadius, maxBulbRadius);
+  const wallRequest = useMemo<WallProjectionRequest>(() => {
+    const options = { distance: wallDistance, bulbRadius: visualBulbRadius };
+    return isWave ? { kind: "wave", params: wave, options }
+      : isMoire ? { kind: "moire", params: moireParams, options }
+        : { kind: "mask", params };
+  }, [isWave, isMoire, params, wave, moireParams, wallDistance, visualBulbRadius]);
+  const previewKey = JSON.stringify(request);
+  const wallKey = JSON.stringify(wallRequest);
+  const previewPending = preview?.key !== previewKey;
+  const wallPending = projection?.key !== wallKey;
+  const displayedSolid = preview?.kind === request.kind ? preview.solid : null;
+  const displayedWall = projection?.map;
 
   useEffect(() => {
     let cancelled = false;
-    let worker: Worker | null = null;
-    const finish = (solid: MaskSolid | null) => {
-      if (!cancelled) setPreview({ key: previewKey, solid });
+    let worker: Worker | undefined;
+    const finish = (solid: MaskSolidResponse) => {
+      if (cancelled) return;
+      setPreview(previous => ({
+        key: previewKey, kind: request.kind, failed: !solid,
+        solid: solid ?? (previous?.kind === request.kind ? previous.solid : null),
+      }));
       worker?.terminate();
-      worker = null;
     };
-    const timer = setTimeout(() => {
+    const timeout = setTimeout(() => {
       try {
         worker = new Worker(new URL("./buildMaskSolid.worker.ts", import.meta.url));
         worker.onmessage = ({ data }: MessageEvent<MaskSolidResponse>) => finish(data);
         worker.onerror = () => finish(null);
         worker.postMessage(request);
-      } catch {
-        finish(null);
-      }
-    }, 250);
+      } catch { finish(null); }
+    }, 110);
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      clearTimeout(timeout);
       worker?.terminate();
     };
   }, [request, previewKey]);
 
   useEffect(() => {
-    const canvas = wallCanvas.current;
-    if (!canvas) return;
-    if (map) drawWall(canvas, map, params);
-    else canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-  }, [map, params]);
-  useEffect(() => () => {
-    if (download) URL.revokeObjectURL(download.url);
-  }, [download]);
-  useEffect(() => () => {
-    if (pending.current !== null) clearTimeout(pending.current);
-  }, []);
+    let cancelled = false;
+    let worker: Worker | undefined;
+    const finish = (map: IlluminationMap | null) => {
+      if (cancelled) return;
+      setProjection(previous => ({ key: wallKey, map: map ?? previous?.map ?? null, failed: !map }));
+      worker?.terminate();
+    };
+    const timeout = setTimeout(() => {
+      try {
+        worker = new Worker(new URL("./wallProjection.worker.ts", import.meta.url));
+        worker.onmessage = ({ data }: MessageEvent<WallWorkerResponse>) => finish(data && "map" in data ? data.map : null);
+        worker.onerror = () => finish(null);
+        worker.postMessage(wallRequest);
+      } catch { finish(null); }
+    }, 85);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      worker?.terminate();
+    };
+  }, [wallRequest, wallKey]);
 
+  useEffect(() => {
+    if (wallCanvas.current && displayedWall) drawWall(wallCanvas.current, displayedWall);
+  }, [displayedWall]);
+
+  const clearActionResult = () => {
+    setMessage(null);
+    setDownload(null);
+  };
   const changeParams = (changes: Partial<MaskParams>) => {
     setParams(current => ({ ...current, ...changes }));
-    setMap(null);
-    setReadout(null);
-    setDownload(null);
+    clearActionResult();
   };
-
   const changeWave = (changes: Partial<WaveShadeParams>) => {
     setWave(current => ({ ...current, ...changes }));
-    setMap(null);
-    setReadout(null);
-    setDownload(null);
+    clearActionResult();
   };
-
   const changeMoire = (changes: Partial<Pick<MoireShadeParams, "gap" | "beat">>) => {
     setMoire(current => ({ ...current, ...changes }));
-    setMap(null);
-    setReadout(null);
-    setDownload(null);
-  };
-
-  const trace = (nextParams: MaskParams = params) => {
-    const result = simulateIlluminance(nextParams);
-    setMap(result);
-    setReadout(
-      `${nextParams.style} mask, ${maskHoles(nextParams.style, nextParams.holes, nextParams.holeRadius, nextParams.patternRadius).length} apertures: ` +
-      `pattern contrast ${result.contrast.toFixed(2)}, symmetry ${(result.symmetry * 100).toFixed(0)} %, ` +
-      `lit coverage ${(result.coverage * 100).toFixed(0)} % of the wall, elegance ${(eleganceScore(result) * 100).toFixed(0)} / 100.`,
-    );
-  };
-
-  const runTrace = () => {
-    if (busy) return;
-    setBusy("trace");
-    setProgress(`Tracing ${defaultTraceRays.toLocaleString("en")} rays…`);
-    pending.current = setTimeout(() => {
-      trace();
-      setBusy(null);
-      setProgress("");
-    }, 30);
-  };
-
-  const runProject = () => {
-    if (busy) return;
-    setBusy("project");
-    setProgress("Projecting the moiré lattices onto the wall…");
-    pending.current = setTimeout(() => {
-      const projection = simulateMoireProjection(moireParams, { distance: params.wallDistance, bulbRadius: visualBulbRadius });
-      setMap(projection);
-      setReadout(
-        `Two slit lattices (${moireParams.waves} outer + ${moireParams.waves + moireParams.beat} inner waves) beat into ` +
-        `${moireParams.beat} moiré arm${moireParams.beat > 1 ? "s" : ""}: pattern contrast ${projection.contrast.toFixed(2)}, ` +
-        `${(projection.coverage * 100).toFixed(0)} % of the wall lit through aligned slits, ` +
-        `${(moireOpenFraction(moireParams) * 100).toFixed(0)} % of each shell cut away.`,
-      );
-      setBusy(null);
-      setProgress("");
-    }, 30);
+    clearActionResult();
   };
 
   const runDesign = () => {
-    if (busy) return;
-    setBusy("design");
-    setProgress("Scoring mask candidates…");
-    pending.current = setTimeout(() => {
-      const design = designMask(params, { rays: 65536, resolution: 64, preview: {} });
-      setParams(design.params);
-      setDownload(null);
-      setMap(design.map);
-      const apertures = maskHoles(design.params.style, design.params.holes, design.params.holeRadius, design.params.patternRadius).length;
-      const choice = design.params === params ? "Kept the current mask" : "Selected a new mask";
-      setReadout(
-        `${choice} after screening ${design.candidates} candidates: ${design.params.style} with ${apertures} apertures — ` +
-        `elegance ${(design.score * 100).toFixed(0)} / 100 at preview resolution. Select Download mask STL to export it.`,
-      );
+    if (actionWorker.current) return;
+    clearActionResult();
+    setBusy("suggest");
+    const finish = (result: MaskParams | null) => {
+      actionWorker.current?.terminate();
+      actionWorker.current = null;
       setBusy(null);
-      setProgress("");
-    }, 30);
-  };
-
-  const runExport = async () => {
-    if (busy) return;
-    setBusy("stl");
-    setProgress("Building the printable solid…");
+      setMessage(result ? "suggested" : "suggestError");
+      if (result) setParams(result);
+    };
     try {
-      const { data, stats } = isWave
-        ? await buildWaveShadeSTL(wave)
-        : isMoire
-          ? await buildMoireShadeSTL(moireParams)
-          : await buildMaskSTL(params);
-      const blob = new Blob([data.slice()], { type: "model/stl" });
-      setDownload({ url: URL.createObjectURL(blob), stats });
-    } catch {
-      setReadout(isWaveOrMoire
-        ? "The current shade could not be turned into a printable solid. Try gentler parameters."
-        : "The current mask could not be turned into a printable solid. Try different hole sizes.");
-    } finally {
+      const worker = new Worker(new URL("./wallProjection.worker.ts", import.meta.url));
+      actionWorker.current = worker;
+      worker.onmessage = ({ data }: MessageEvent<WallWorkerResponse>) => finish(data && "suggestion" in data ? data.suggestion : null);
+      worker.onerror = () => finish(null);
+      worker.postMessage({ kind: "suggest", params } satisfies WallWorkerRequest);
+    } catch { finish(null); }
+  };
+
+  const runExport = () => {
+    if (actionWorker.current) return;
+    clearActionResult();
+    setBusy("export");
+    const finish = (file: MaskExportResponse) => {
+      actionWorker.current?.terminate();
+      actionWorker.current = null;
       setBusy(null);
-      setProgress("");
-    }
+      if (!file) { setMessage("exportError"); return; }
+      const url = URL.createObjectURL(new Blob([file.data.slice()], { type: "model/stl" }));
+      setDownload({ url, stats: file.stats });
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `light-mask-${style}.stl`;
+      link.click();
+    };
+    try {
+      const worker = new Worker(new URL("./buildMaskSolid.worker.ts", import.meta.url));
+      actionWorker.current = worker;
+      worker.onmessage = ({ data }: MessageEvent<MaskExportResponse>) => finish(data);
+      worker.onerror = () => finish(null);
+      worker.postMessage({ kind: "export", shape: request } satisfies MaskExportRequest);
+    } catch { finish(null); }
   };
 
-  const setStyle = (style: MaskStyle) => {
-    const next = { ...params, style };
-    changeParams({ style });
-    if (style !== "wave" && style !== "moire") trace(next);
-  };
+  const locked = busy !== null;
+  const units = (value: number, places = 0) => `${value.toFixed(places)} mm`;
+  const slider = (label: string, value: number, display: string | number, min: number, max: number, step: number, onChange: (value: number) => void) =>
+    <Slider {...{ label, value, display, min, max, step, onChange }} disabled={locked} />;
 
-  return (
-    <div className="pa-page sim-page">
-      <header className="pa-header">
-        <Link className="pa-home" href="/"><ArrowLeft size={14} aria-hidden="true" /> meshPotato</Link>
-        <div className="pa-title">
-          <h1><Lightbulb size={18} aria-hidden="true" /> Light mask studio</h1>
-          <p>Physically based illumination design: trace rays from a Lambertian bulb through a pierced mask onto the wall.</p>
-        </div>
-      </header>
-      <div className="pa-panel sim-panel sim-wide">
-        {progress && <p className="sim-progress" role="status">{progress}</p>}
-        <div className="sim-split">
-        <section className="sim-controls" aria-label="Mask parameters">
-          <div className="sim-styles" role="group" aria-label="Mask style">
-            {shadeStyles.map(style => (
-              <button key={style} type="button" className={style === params.style ? "selected" : ""} aria-pressed={style === params.style} disabled={busy !== null} onClick={() => setStyle(style)}>{style}</button>
-            ))}
-          </div>
-          {params.style === "petals" && <label>Outer hole count <output>{params.holes}</output>
-            <input type="range" min={4} max={12} step={1} disabled={busy !== null} value={params.holes} onChange={event => changeParams({ holes: Number(event.target.value) })} />
-          </label>}
-          {!isWaveOrMoire && <label>Target hole radius <output>{params.holeRadius.toFixed(1)} mm</output>
-            <input type="range" min={3} max={14} step={0.5} disabled={busy !== null} value={params.holeRadius} onChange={event => changeParams({ holeRadius: Number(event.target.value) })} />
-          </label>}
-          {!isWaveOrMoire && <label>Pattern radius <output>{params.patternRadius.toFixed(0)} mm</output>
-            <input type="range" min={30} max={80} step={5} disabled={busy !== null} value={params.patternRadius} onChange={event => changeParams({ patternRadius: Number(event.target.value) })} />
-          </label>}
-          <label>Emitting bulb radius <output>{params.bulbRadius.toFixed(0)} mm</output>
-            <input type="range" min={2} max={35} step={1} disabled={busy !== null} value={params.bulbRadius} onChange={event => changeParams({ bulbRadius: Number(event.target.value) })} />
-          </label>
-          {!isWave && <label>Mask-to-wall distance <output>{params.wallDistance.toFixed(0)} mm</output>
-            <input type="range" min={200} max={900} step={20} disabled={busy !== null} value={params.wallDistance} onChange={event => changeParams({ wallDistance: Number(event.target.value) })} />
-          </label>}
-          {isWaveOrMoire && <label>Base radius <output>{wave.baseRadius.toFixed(0)} mm</output>
-            <input type="range" min={30} max={80} step={1} disabled={busy !== null} value={wave.baseRadius} onChange={event => changeWave({ baseRadius: Number(event.target.value) })} />
-          </label>}
-          {isWaveOrMoire && <label>Waist curvature B <output>{shade.waist > 0 ? `+${shade.waist.toFixed(0)}` : shade.waist.toFixed(0)} mm</output>
-            <input type="range" min={isMoire ? clampMoireShadeParams({ ...moireParams, waist: -20 }).waist : -20} max={clampWaveShadeParams({ ...shade, waist: 20 }).waist} step={1} disabled={busy !== null} value={shade.waist} onChange={event => changeWave({ waist: Number(event.target.value) })} />
-          </label>}
-          {isWaveOrMoire && <label>Wave count n <output>{wave.waves}</output>
-            <input type="range" min={3} max={16} step={1} disabled={busy !== null} value={wave.waves} onChange={event => changeWave({ waves: Number(event.target.value) })} />
-          </label>}
-          {isWaveOrMoire && <label>Wave amplitude A <output>{shade.amplitude.toFixed(1)} mm</output>
-            <input type="range" min={0} max={isMoire ? clampMoireShadeParams({ ...moireParams, amplitude: 15 }).amplitude : 15} step={0.5} disabled={busy !== null} value={shade.amplitude} onChange={event => changeWave({ amplitude: Number(event.target.value) })} />
-          </label>}
-          {isWaveOrMoire && <label>Helical twist k <output>{wave.twist.toFixed(1)} turns</output>
-            <input type="range" min={0} max={3} step={0.1} disabled={busy !== null} value={wave.twist} onChange={event => changeWave({ twist: Number(event.target.value) })} />
-          </label>}
-          {isWaveOrMoire && <label>Height H <output>{wave.height.toFixed(0)} mm</output>
-            <input type="range" min={60} max={200} step={5} disabled={busy !== null} value={wave.height} onChange={event => changeWave({ height: Number(event.target.value) })} />
-          </label>}
-          {isMoire && <label>Shell clearance gap <output>{moireShellClearance(moireParams).toFixed(0)} mm minimum</output>
-            <input type="range" min={10} max={clampMoireShadeParams({ ...moireParams, gap: 30 }).gap} step={1} disabled={busy !== null} value={moireParams.gap} onChange={event => changeMoire({ gap: Number(event.target.value) })} />
-          </label>}
-          {isMoire && <label>Moiré beat <output>{moire.beat} arm{moire.beat > 1 ? "s" : ""}</output>
-            <input type="range" min={1} max={3} step={1} disabled={busy !== null} value={moire.beat} onChange={event => changeMoire({ beat: Number(event.target.value) })} />
-          </label>}
-          <div className="sim-actions">
-            {!isWaveOrMoire && <button type="button" className="sim-button" onClick={runTrace} disabled={busy !== null}>
-              {busy === "trace" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Lightbulb size={15} aria-hidden="true" />}
-              Trace illumination
-            </button>}
-            {isMoire && <button type="button" className="sim-button" onClick={runProject} disabled={busy !== null}>
-              {busy === "project" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
-              Project the moiré
-            </button>}
-            {!isWaveOrMoire && <button type="button" className="sim-button" onClick={runDesign} disabled={busy !== null}>
-              {busy === "design" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
-              Design an elegant mask
-            </button>}
-            <button type="button" className="sim-button" onClick={runExport} disabled={busy !== null}>
-              {busy === "stl" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
-              Download mask STL
-            </button>
-            <button type="button" className="sim-button sim-bulb" onClick={() => setBulbOn(on => !on)} aria-pressed={bulbOn}>
-              {bulbOn ? <Lightbulb size={15} aria-hidden="true" /> : <LightbulbOff size={15} aria-hidden="true" />}
-              {bulbOn ? "Bulb on" : "Bulb off"}
-            </button>
-          </div>
+  return <main className="light-mask-studio">
+    <header className="sim-header">
+      <Link className="sim-home" href="/"><ArrowLeft size={16} aria-hidden="true" /> meshPotato</Link>
+      <button className="sim-language" type="button" lang={language === "zh" ? "en" : "zh-Hant"} onClick={() => setLanguage(language === "zh" ? "en" : "zh")}>
+        {language === "zh" ? zh.langSwitch.to : en.langSwitch.to}
+      </button>
+      <div className="sim-title">
+        <h1>{copy.title}</h1>
+        <p>{copy.intro}</p>
+      </div>
+      <div className="sim-tools">
+        <button type="button" className="sim-button sim-bulb" onClick={() => setBulbOn(on => !on)} aria-pressed={bulbOn}>
+          {bulbOn ? <Lightbulb size={17} aria-hidden="true" /> : <LightbulbOff size={17} aria-hidden="true" />}
+          {bulbOn ? copy.bulbOn : copy.bulbOff}
+        </button>
+        <button type="button" className="sim-button" onClick={runExport} disabled={locked}>
+          {busy === "export" ? <LoaderCircle className="pa-spinner" size={17} aria-hidden="true" /> : <Download size={17} aria-hidden="true" />}
+          {busy === "export" ? copy.building : copy.download}
+        </button>
+      </div>
+    </header>
+    <div className="sim-panel">
+      <div className="sim-styles" role="group" aria-label={copy.styles}>
+        {shadeStyles.map(choice => <button key={choice} type="button"
+          aria-pressed={choice === style} disabled={locked} onClick={() => changeParams({ style: choice })}>
+          {copy.style[choice]}
+        </button>)}
+      </div>
+      <div className="sim-split">
+        <section className="sim-controls" aria-labelledby="studio-settings">
+          <h2 id="studio-settings">{copy.settings}</h2>
+          {style === "petals" && slider(copy.holeCount, holes, holes, 4, 12, 1, holes => changeParams({ holes }))}
+          {!isShade && slider(copy.holeSize, holeRadius, units(holeRadius, 1), 3, 14, 0.5, holeRadius => changeParams({ holeRadius }))}
+          {!isShade && slider(copy.patternSize, patternRadius, units(patternRadius), 30, 80, 5, patternRadius => changeParams({ patternRadius }))}
+          {isShade && slider(copy.baseRadius, shade.baseRadius, units(shade.baseRadius), 30, 80, 1, baseRadius => changeWave({ baseRadius }))}
+          {isShade && slider(copy.height, shade.height, units(shade.height), 60, 200, 5, height => changeWave({ height }))}
+          {isShade && slider(copy.waist, shade.waist, `${shade.waist > 0 ? "+" : ""}${units(shade.waist)}`,
+            isMoire ? clampMoireShadeParams({ ...moireParams, waist: -20 }).waist : -20,
+            clampWaveShadeParams({ ...shade, waist: 20 }).waist, 1, waist => changeWave({ waist }))}
+          {isShade && slider(copy.waves, shade.waves, shade.waves, 3, 16, 1, waves => changeWave({ waves }))}
+          {isShade && slider(copy.waveDepth, shade.amplitude, units(shade.amplitude, 1), 0,
+            isMoire ? clampMoireShadeParams({ ...moireParams, amplitude: 15 }).amplitude : 15, 0.5, amplitude => changeWave({ amplitude }))}
+          {isShade && slider(copy.twist, shade.twist, `${shade.twist.toFixed(1)} ${copy.turns}`, 0, 3, 0.1, twist => changeWave({ twist }))}
+          {isMoire && slider(copy.gap, moireParams.gap, units(moireShellClearance(moireParams)), 10,
+            clampMoireShadeParams({ ...moireParams, gap: 30 }).gap, 1, gap => changeMoire({ gap }))}
+          {isMoire && slider(copy.arms, moireParams.beat, moireParams.beat, 1, 3, 1, beat => changeMoire({ beat }))}
+          {slider(copy.bulbSize, visualBulbRadius, units(visualBulbRadius), Math.min(2, maxBulbRadius), maxBulbRadius, 1, bulbRadius => changeParams({ bulbRadius }))}
+          {slider(copy.wallDistance, wallDistance, units(wallDistance), 200, 900, 20, wallDistance => changeParams({ wallDistance }))}
+          {!isShade && <button className="sim-button sim-secondary" type="button" onClick={runDesign} disabled={locked}>
+            {busy === "suggest" ? <LoaderCircle className="pa-spinner" size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
+            {busy === "suggest" ? copy.finding : copy.findPattern}
+          </button>}
+          {message && <p className="sim-readout" role="status">{copy[message]}</p>}
+          {download && <div className="sim-readout" role="status">
+            <a href={download.url} download={`light-mask-${style}.stl`}>{copy.download} · {download.stats.widthMm} × {download.stats.depthMm} × {download.stats.heightMm} mm</a>
+            {!download.stats.fitsBed && <p>{copy.tooLarge}</p>}
+          </div>}
+          <p className="sim-note">{copy.printNote}{isShade && ` ${waveShadeSupportFree(shade) ? copy.flangeSupport : copy.wallSupport}`}</p>
         </section>
-        <figure className="sim-scene-figure">
-          <MaskScene solid={currentPreview?.solid ?? null} bulbOn={bulbOn} bulbRadius={visualBulbRadius} bulbY={isWaveOrMoire ? wave.height * 0.45 : undefined} />
-          {!currentPreview?.solid && <p className="sim-progress" role="status">
-            {currentPreview ? "The 3D shade could not be built. Try different settings." : "Building the 3D shade…"}
-          </p>}
-          <figcaption>3D shade preview · drag to orbit, scroll to zoom · a point light shows the shade’s shadows on the backdrop</figcaption>
-        </figure>
-        </div>
-        {!isWave && <figure className="sim-figure sim-wall-figure">
-          <canvas ref={wallCanvas} width={120} height={120} className="sim-canvas sim-wall" aria-label="Simulated wall illumination behind the light mask" role="img" />
-          <figcaption>Wall illuminance · soft shadows from the extended bulb source</figcaption>
-        </figure>}
-        {isWave && <p className="sim-readout" role="status">
-          {`r(θ, z) = R₀(z) + A·sin(nθ + kz) with R₀(z) = Rbase + B·sin(πz/H) · ` +
-          `n = ${wave.waves} waves close seamlessly around the rim · ` +
-          (waveShadeSupportFree(wave)
-            ? `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° from vertical — passes the 45° support-free wall check`
-            : `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° from vertical — exceeds the 45° support-free wall check`)}
-        </p>}
-        {isMoire && <p className="sim-readout" role="status">
-          {`Two coaxial wavy shells share the waist profile: ${moireSlitRows(moireParams.height)} slit rows per shell, with ` +
-          `${moireParams.waves} outer and ${moireParams.waves + moireParams.beat} inner windows per row, so the lattices beat into ${moireParams.beat} rotating moiré arm${moireParams.beat > 1 ? "s" : ""} · ` +
-          `${moireShellClearance(moireParams)} mm minimum radial shell clearance · ` +
-          `${(moireOpenFraction(moireParams) * 100).toFixed(0)} % of each shell cut away · ` +
-          (waveShadeSupportFree(moireParams)
-            ? `wall lean bound ${waveShadeOverhang(moireParams).toFixed(1)}° — passes the 45° support-free wall check`
-            : `wall lean bound ${waveShadeOverhang(moireParams).toFixed(1)}° — exceeds the 45° support-free wall check`)}
-        </p>}
-        {readout && <p className="sim-readout" role="status">{readout}</p>}
-        {download && (
-          <a className="pa-download" href={download.url} download={`light-mask-${params.style}.stl`}>
-            <Download size={15} aria-hidden="true" />
-            light-mask-{params.style}.stl · {download.stats.widthMm} × {download.stats.depthMm} × {download.stats.heightMm} mm
-            {download.stats.fitsBed ? "" : " · exceeds the 220 × 220 × 250 mm bed"}
-          </a>
-        )}
-        {isWave ? <p className="sim-note">
-          The wave lampshade is a cylindrical-coordinate parametric surface: the radius r(θ, z) = R₀(z) + A·sin(nθ + kz) rides on a
-          sinusoidal waist profile R₀(z) = Rbase + B·sin(πz/H), so B shapes the vase from pinched to bulbous, the integer wave count n
-          makes the surface close seamlessly at θ = 0 and 2π, A sets the flute depth, and the twist k helically rotates the pattern as it
-          rises (k = 0 gives vertical flutes). The studio bounds the wall lean against the 45° support-free limit. This check is for the wall only;
-          the circular mounting flange can still need support, so check the complete model in your slicer rather than using spiral vase mode.
-          The STL is the wavy 3 mm-wall tube shown above, joined to a fixed-size socket collar and a flange whose cable bore is sized to clear the flutes.
-          Check the fit and use only with a suitable low-temperature light source.
-        </p> : isMoire ? <p className="sim-note">
-          The moiré shade nests two coaxial wavy shells that share the waist profile and twist but carry different wave counts (n and
-          n + beat), held apart by a guaranteed clearance gap so they never touch. Rows of slit windows are punched through each shell at
-          its wave troughs, and light from the bulb must leave through a window in BOTH lattices: the misaligned lattices beat into rotating
-          moiré arms on the wall. The “Project the moiré” button marches rays from the bulb’s apparent disk through both shells analytically
-          and renders the true beat pattern with its penumbrae, magnified by the mask-to-wall distance. The exported STL contains both
-          shells spliced into one printable solid, welded to the flange, socket collar and cable bore.
-          Check the fit and use only with a suitable low-temperature light source.
-        </p> : <p className="sim-note">
-          Rays sample the apparent disk of the spherical Lambertian bulb from the wall. The bulb’s solid angle and each ray’s
-          incidence angle determine the relative illuminance, including penumbrae and spill around the thin-mask approximation.
-          The exported STL is the same dished solid shown above: a shade of radius {maskRadius(params).toFixed(0)} mm with the aperture
-          pattern cut through its curved wall, a fixed-size socket collar and cable hole on top, 3 mm walls.
-          Check the fit and use only with a suitable low-temperature light source.
-        </p>}
+        <section className="sim-results" data-view={view} aria-label={copy.views}>
+          <div className="sim-view-switch" role="group" aria-label={copy.views}>
+            <button type="button" aria-pressed={view === "model"} onClick={() => setView("model")}>{copy.model}</button>
+            <button type="button" aria-pressed={view === "wall"} onClick={() => setView("wall")}>{copy.wall}</button>
+          </div>
+          <figure className="sim-scene-figure">
+            <h2>{copy.model}</h2>
+            <div className="sim-media">
+              <MaskScene solid={displayedSolid} bulbOn={bulbOn} bulbRadius={visualBulbRadius}
+                bulbY={isShade ? shade.height * 0.45 : undefined} label={copy.modelLabel} unavailable={copy.noWebGL} />
+              {(previewPending || preview?.failed) && <p className="sim-badge" role="status">{previewPending ? copy.updating : copy.shapeError}</p>}
+            </div>
+            <figcaption>{copy.orbit}</figcaption>
+          </figure>
+          <figure className="sim-wall-figure">
+            <h2>{copy.wall}</h2>
+            <div className="sim-media sim-wall-frame">
+              <canvas ref={wallCanvas} className="sim-wall" data-lit={bulbOn} aria-label={copy.wallLabel} role="img" />
+              {bulbOn && (wallPending || projection?.failed || displayedWall?.peak === 0) &&
+                <p className="sim-badge" role="status">{wallPending ? copy.updating : projection?.failed ? copy.wallError : copy.noLight}</p>}
+              {!bulbOn && <p className="sim-badge">{copy.bulbOff}</p>}
+            </div>
+            <figcaption>{copy.live}</figcaption>
+          </figure>
+        </section>
       </div>
     </div>
-  );
+  </main>;
 }
