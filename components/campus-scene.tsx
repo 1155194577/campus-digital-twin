@@ -272,7 +272,7 @@ const foodIcons: Record<FoodKind, typeof Utensils> = {
 };
 function disposeObject(object: THREE.Object3D) {
   object.traverse(child => {
-    if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.Sprite) {
+    if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.Sprite || child instanceof THREE.Points) {
       if (!(child instanceof THREE.Sprite)) child.geometry?.dispose();
       const materials = Array.isArray(child.material) ? child.material : [child.material];
       materials.forEach((m: THREE.Material) => {
@@ -339,7 +339,7 @@ const deviceIcons: Record<AccessibilityKind, typeof MoveVertical> = {
   lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, ramp: TrendingUp, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
 };
 
-export default function CampusScene({ campus, terrain, groundImage, showPointCloud, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, pedestrianGraph, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange, buildingDownload }: {
+export default function CampusScene({ campus, terrain, groundImage, showPointCloud, showWalkScan, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, pedestrianGraph, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange, buildingDownload }: {
   campus: Campus; layers: Layers; selected: CampusPlace | null; showTransit: boolean; onSelect: (f: CampusPlace | null) => void;
   devices?: AccessibilityDevice[]; selectedDevice?: AccessibilityDevice | null; onSelectDevice?: (device: AccessibilityDevice | null) => void;
   stops?: BusStop[]; selectedStop?: BusStop | null; onSelectStop?: (stop: BusStop) => void;
@@ -348,6 +348,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
   terrain?: CampusTerrain;
   groundImage?: HTMLImageElement;
   showPointCloud: boolean;
+  showWalkScan: boolean;
   scheduledBuildings?: ReadonlySet<string>;
   colorRegions: boolean; highlightedRegion: CuhkRegion | null;
   onMapPoint?: (point: Point) => void; routeStart?: Point; routeDestination?: Point; routePath?: Point[];
@@ -808,6 +809,45 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       s.invalidate();
     };
   }, [campus, showPointCloud, terrain]);
+  useEffect(() => {
+    const s = state.current;
+    if (!s || !showWalkScan) return;
+    const controller = new AbortController();
+    let cloud: THREE.Group | undefined;
+    const load = async () => {
+      const [{ GLTFLoader }, response] = await Promise.all([
+        import("three/addons/loaders/GLTFLoader.js"),
+        fetch(assetUrl("/data/cuhk-lingbot-walk.glb"), { signal: controller.signal }),
+      ]);
+      if (!response.ok) throw new Error("Walk scan request failed");
+      const { scene: asset } = await new GLTFLoader().parseAsync(await response.arrayBuffer(), "");
+      if (controller.signal.aborted) {
+        disposeObject(asset);
+        return;
+      }
+      cloud = asset;
+      cloud.traverse(object => {
+        if (!(object instanceof THREE.Points) || !(object.material instanceof THREE.PointsMaterial)) return;
+        object.material.size = .18;
+        object.material.sizeAttenuation = true;
+        object.material.toneMapped = false;
+      });
+      s.scene.add(cloud);
+      const bounds = new THREE.Box3().setFromObject(cloud).getBoundingSphere(new THREE.Sphere());
+      frame(s, bounds.center, bounds.radius, "fit");
+      s.invalidate();
+    };
+    load().catch(() => {
+      if (!controller.signal.aborted) callbacks.current.onError("The LingBot walk scan could not load. The campus map is still available.");
+    });
+    return () => {
+      controller.abort();
+      if (!cloud) return;
+      cloud.removeFromParent();
+      disposeObject(cloud);
+      s.invalidate();
+    };
+  }, [campus, showWalkScan, terrain]);
   useEffect(() => {
     const s = state.current;
     if (!s || !campus || !groundImage) return;

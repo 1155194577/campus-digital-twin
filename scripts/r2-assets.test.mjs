@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { Points } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { assetUrl } from "../lib/asset-url.ts";
 import assetTypes from "../lib/r2-asset-types.json" with { type: "json" };
 import worker from "../worker/agent.ts";
@@ -66,6 +68,37 @@ test("the Worker streams migrated assets from R2 and leaves other files in stati
   assert.equal(await (await fetchPath("cuhk.json")).text(), "static");
   assert.equal(await (await fetchPath("nested/cuhk-terrain.bin")).text(), "static");
   assert.deepEqual(calls, [["get", `data/${name}`], ["head", `data/${name}`], ["get", "data/missing.glb"]]);
+});
+
+test("the CUHK walk scan is served from R2 as a colored point cloud GLB", async () => {
+  const key = "data/cuhk-lingbot-walk.glb";
+  const bytes = readFileSync(new URL(`../public/${key}`, import.meta.url));
+  const env = {
+    ASSETS: { fetch: async () => new Response("not in the static deploy", { status: 404 }) },
+    LARGE_ASSETS: {
+      async get(path) {
+        assert.equal(path, key);
+        return {
+          size: bytes.length, httpEtag: '"scan"', writeHttpMetadata() {},
+          body: new Response(bytes).body,
+        };
+      },
+    },
+  };
+  const scan = await worker.fetch(new Request(`https://johnny-co.tech/${key}`), env);
+  assert.equal(scan.status, 200);
+  assert.equal(scan.headers.get("Content-Type"), "model/gltf-binary");
+  const { scene } = await new GLTFLoader().parseAsync(await scan.arrayBuffer(), "");
+  let renderedPoints = 0;
+  scene.traverse(object => {
+    if (!(object instanceof Points)) return;
+    const { position, color } = object.geometry.attributes;
+    assert.ok(object.material.vertexColors);
+    assert.ok(color.normalized);
+    assert.equal(position.count, color.count);
+    renderedPoints += position.count;
+  });
+  assert.ok(renderedPoints > 0);
 });
 
 test("the Worker serves the SQL portal assets with their correct MIME types", async () => {
