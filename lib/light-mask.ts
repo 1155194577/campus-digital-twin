@@ -806,6 +806,30 @@ function simulateShadeWall(
   const extent = Math.max(height * distance / centre * 1.3, 2 * distance * Math.tan(minWallHalfAngle));
   const cellSize = extent / columns;
   const shells = moire ? [{ ...clamped, baseRadius: moireInnerBaseRadius(moire), waves: waves + moire.beat }, clamped] : [];
+  const minInnerRadius = Math.max(6, clamped.baseRadius + Math.min(0, clamped.waist) - amplitude) - wallThickness;
+  const wallSlope = waveShadeSlope(clamped);
+
+  const reachesBottom = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => {
+    if (dz >= 0) return false;
+    const bottom = -oz / dz;
+    const radialSpeed = Math.hypot(dx, dy);
+    if (radialSpeed === 0 || Math.hypot(ox + bottom * dx, oy + bottom * dy) < minInnerRadius) return true;
+
+    // Start where the ray leaves the guaranteed clear cylinder. After that,
+    // bound how fast the radial clearance can shrink, including the changing azimuth.
+    const along = (ox * dx + oy * dy) / radialSpeed;
+    const across = (ox * dy - oy * dx) / radialSpeed;
+    let t = (Math.sqrt(Math.max(0, minInnerRadius ** 2 - across ** 2)) - along) / radialSpeed;
+    const maxClosingSpeed = radialSpeed + wallSlope * -dz
+      + amplitude * waves * Math.abs(across) * radialSpeed / minInnerRadius ** 2;
+    while (t <= bottom) {
+      const x = ox + t * dx, y = oy + t * dy;
+      const clearance = waveShadeRadius(Math.atan2(y, x), oz + t * dz, clamped) - wallThickness - Math.hypot(x, y);
+      if (clearance <= 0.02) return false;
+      t += clearance / maxClosingSpeed;
+    }
+    return true;
+  };
 
   // Fixed-point solve of the first crossing of the wavy shell along a ray.
   const crossing = (
@@ -894,13 +918,7 @@ function simulateShadeWall(
             if (blocked) break;
           }
           if (blocked) continue;
-        } else {
-          // The wave shade has no side openings. Show the light that escapes
-          // out of the open bottom, not spill from the small top cable bore.
-          if (dirZ >= 0) continue;
-          const hit = crossing(ox, oy, oz, dirX, dirY, dirZ, clamped, wallThickness);
-          if (hit && hit.z >= 0) continue;
-        }
+        } else if (!reachesBottom(ox, oy, oz, dirX, dirY, dirZ)) continue;
         // Radiance weighted by the cosine of incidence on the wall.
         sum += Math.abs(dirX);
       }

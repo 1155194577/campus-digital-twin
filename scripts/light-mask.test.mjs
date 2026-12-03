@@ -449,6 +449,14 @@ test("wave shade casts a pattern from its open bottom that responds to shape cha
   assert.notDeepEqual(map.energy, shorter.energy);
 });
 
+test("wave shade blocks a ray that hits a deep twist before re-entering the cavity", () => {
+  const params = { baseRadius: 30, waist: 0, height: 60, waves: 3, amplitude: 15, twist: 3 };
+  const map = simulateWaveProjection(params, { distance: 420, bulbRadius: 1, resolution: 64, rays: 64 ** 2 });
+  // This pixel's single ray is inside the rim at the bottom but crosses a trough above it.
+  assert.equal(map.energy[41 * map.columns + 34], 0);
+  assert.ok(map.peak > 0);
+});
+
 test("moire shade parameters clamp and the slit lattice maths is exact", () => {
   const clamped = clampMoireShadeParams({ ...defaultMoireShadeParams, gap: 99, beat: 7, waves: 2.4, amplitude: 40 });
   assert.equal(clamped.gap, 30);
