@@ -34,7 +34,9 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Soft PCF filtering approximates the penumbra of the extended bulb
+    // source instead of an idealised point light.
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     container.appendChild(renderer.domElement);
     renderer.domElement.tabIndex = 0;
@@ -90,10 +92,12 @@ export default function MaskScene({ solid, bulbOn, bulbRadius, bulbY }: { solid:
 
     const bulbLight = new THREE.PointLight("#ffd9a3", 0, 2000, 2);
     bulbLight.castShadow = true;
-    bulbLight.shadow.mapSize.set(1024, 1024);
+    bulbLight.shadow.mapSize.set(2048, 2048);
     bulbLight.shadow.camera.near = 0.5;
     bulbLight.shadow.camera.far = 600;
     bulbLight.shadow.bias = -0.0008;
+    // Blur radius for the shadow edges (an extended-source penumbra hint).
+    bulbLight.shadow.radius = 5;
     scene.add(bulbLight);
 
     const shadeMaterial = new THREE.MeshStandardMaterial({
