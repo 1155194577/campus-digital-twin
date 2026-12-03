@@ -49,6 +49,7 @@ function ColorDownload({ campus, attachment, registerUrl }: {
     try {
       const { buildCampus3MF } = await import("@/lib/campus-3mf");
       const { bounds, targetSize, terrain } = attachment.colorExport;
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const { data, filename } = await buildCampus3MF(campus, bounds, {
         targetSize, terrain, filename: attachment.filename.replace(/\.stl$/i, "-4-color.3mf"),
       });
