@@ -11,10 +11,13 @@
   "r2_buckets": [
     { "binding": "LARGE_ASSETS", "bucket_name": "campus-digital-twin-assets" }
   ],
+  "d1_databases": [
+    { "binding": "CAMPUS_SQL", "database_name": "campus-digital-twin-sql", "database_id": "ab7ae957-497e-4b2e-9784-43c33a1084d4" }
+  ],
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/agent", "/api/voice/asr", "/api/mcp", "/mcp", "/data/*", "/sql-wasm.wasm"],
+    "run_worker_first": ["/api/agent", "/api/voice/asr", "/api/sql", "/api/mcp", "/mcp", "/data/*", "/sql-wasm.wasm"],
     "not_found_handling": "404-page"
   }
 }

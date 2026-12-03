@@ -1,5 +1,7 @@
 import { createMcpHandler } from "../lib/mcp-server.ts";
 import { fetchR2Asset, type AssetBucket } from "./r2-assets.ts";
+import { readBodyBytes } from "./request-body.ts";
+import { handleSqlRequest, type CampusDatabase } from "./sql.ts";
 
 interface Assets {
   fetch(request: Request): Promise<Response>;
@@ -26,6 +28,7 @@ interface Env {
   ASR_API_KEY?: string;
   ASSETS: Assets;
   LARGE_ASSETS?: AssetBucket;
+  CAMPUS_SQL?: CampusDatabase;
 }
 
 const UPSTREAM = "https://api.mistral.ai/v1/chat/completions";
@@ -60,31 +63,6 @@ async function readBody(request: Request) {
   } finally {
     await reader.cancel().catch(() => {});
   }
-}
-
-async function readBodyBytes(request: Request, limit: number) {
-  const reader = request.body?.getReader();
-  if (!reader) return new Uint8Array(0);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) return null;
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
 }
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
@@ -133,6 +111,7 @@ async function handleVoiceAsr(request: Request, env: Env): Promise<Response> {
 
 async function handleAgentRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/api/sql") return handleSqlRequest(request, env.CAMPUS_SQL);
   if (url.pathname === "/api/voice/asr") return handleVoiceAsr(request, env);
   if (url.pathname === "/api/mcp" || url.pathname === "/mcp") {
     return getMcpHandler(env, url.origin)(request);
