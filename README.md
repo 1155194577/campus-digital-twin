@@ -182,6 +182,8 @@ To regenerate an image, run `python scripts/render_tactile_reference.py map.stl 
 
 Import this repository, choose the **Next.js** framework preset, and use the default install/build settings. No environment variables are needed. The initial production deployment may be created from the implementation branch while its PR remains open; merging the PR can then make `main` the ongoing production source.
 
+Vercel deployments exclude GLB models, terrain and LiDAR binaries, LAZ downloads, and aerial WebP images. Requests for those `/data/` paths are proxied to `https://johnny-co.tech` so Vercel previews use the deployed data without making cross-origin browser requests. Leave Vercel's default system environment variables enabled: `VERCEL=1` enables the proxy and removes these files from the Git build's public folder. For an asset added or updated on a branch, the preview uses the version currently served by the production Worker until the corresponding R2 object is uploaded.
+
 ## Deploy on Cloudflare Workers
 
 The Cloudflare deployment serves the static site and runs the optional chat proxy in a Worker. With Node.js 22.12 or newer:
@@ -189,10 +191,23 @@ The Cloudflare deployment serves the static site and runs the optional chat prox
 ```sh
 npm ci
 npm run cf-build
+node scripts/upload-assets-r2.mjs --local
 npm run preview
 ```
 
-Open http://localhost:8787. The Cloudflare build exports to `out/`; it does not change the default Vercel build. Run `npm run cf-build` again before previewing or deploying any changes.
+Open http://localhost:8787. The Cloudflare build exports to `out/` and omits the large files listed above. Wrangler preview reads those files from its local R2 bucket; rerun the local upload when any of them change. Ordinary `npm run dev` still serves the committed copies from `public/data/` without R2. Run `npm run cf-build` again before previewing or deploying any changes.
+
+### Provision the R2 bucket before deploying
+
+Enable R2 in the Cloudflare account and create a private bucket named `campus-digital-twin-assets`. A token with Workers access alone may not be able to create the bucket or upload objects; use the account dashboard to create it, or run the following with a token granted the necessary R2 permissions:
+
+```sh
+npx --yes wrangler@4.167.0 r2 bucket create campus-digital-twin-assets
+node scripts/upload-assets-r2.mjs --dry-run
+node scripts/upload-assets-r2.mjs --remote
+```
+
+Seed the bucket **before merging** this change because pushes to `main` deploy automatically. Upload again whenever the migrated files change; deployments do not upload them. The Worker reads the private bucket through its `LARGE_ASSETS` binding and serves the existing `/data/` URLs, including MCP downloads and terrain lookups. No public bucket, DNS changes, or bucket CORS rule is required. For a different hosting setup, `NEXT_PUBLIC_ASSET_BASE_URL` can optionally point browser requests at an asset origin serving the same `/data/` paths (set it at build time, without `/data`); cross-origin hosts must allow public GET/HEAD requests with CORS, as the Worker does.
 
 The `worker/agent.ts` script exposes `POST /api/agent`, a streaming proxy to the Mistral chat-completions API (fixed model, forced streaming, 256 KiB body cap, no conversation logging). The Worker requires a matching `Origin` header to block cross-site browser requests; this is not authentication or rate limiting. To enable chat, set `MISTRAL_API_KEY` as a Worker secret with `npx wrangler secret put MISTRAL_API_KEY`. For public deployments, configure a rate limit on this route or a provider usage limit before enabling it. Without the secret the endpoint answers 503 and the printing agent falls back to deterministic on-device matching.
 

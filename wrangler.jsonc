@@ -8,10 +8,13 @@
     { "pattern": "johnny-co.tech/*", "zone_name": "johnny-co.tech" },
     { "pattern": "www.johnny-co.tech/*", "zone_name": "johnny-co.tech" }
   ],
+  "r2_buckets": [
+    { "binding": "LARGE_ASSETS", "bucket_name": "campus-digital-twin-assets" }
+  ],
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/agent", "/api/voice/asr", "/api/mcp", "/mcp"],
+    "run_worker_first": ["/api/agent", "/api/voice/asr", "/api/mcp", "/mcp", "/data/*"],
     "not_found_handling": "404-page"
   }
 }

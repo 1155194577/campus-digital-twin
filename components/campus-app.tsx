@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
+import { assetUrl } from "@/lib/asset-url";
 import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Cctv, Check, ChevronDown, ChevronRight, Crosshair, Database, DoorOpen, Expand, FileBox, Footprints, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
 import { accessibilityKinds, buildingWheelchair, deviceAttribution, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
@@ -232,7 +233,7 @@ export default function CampusApp() {
   useEffect(()=>{
     if (!terrainAvailable || comparePrint || !terrainEnabled || !activeCampus || terrain) return;
     const controller=new AbortController();
-    fetch(`/data/${activeCampus.id}-terrain.bin`,{signal:controller.signal}).then(response=>{
+    fetch(assetUrl(`/data/${activeCampus.id}-terrain.bin`),{signal:controller.signal}).then(response=>{
       if(!response.ok)throw new Error("Could not load terrain");
       return response.arrayBuffer();
     }).then(data=>{
@@ -253,7 +254,8 @@ export default function CampusApp() {
     let cancelled=false,decoded=false;
     const image=new Image();
     image.decoding="async";
-    image.src=`/data/${activeCampus.id}-aerial.webp`;
+    image.crossOrigin="anonymous";
+    image.src=assetUrl(`/data/${activeCampus.id}-aerial.webp`);
     image.decode().then(()=>{
       decoded=true;
       if(!cancelled)setAerialData({campus:activeCampus,image});
@@ -564,7 +566,7 @@ export default function CampusApp() {
             </div>
             {aerialEnabled&&!groundImage&&<span role="status">Loading aerial photo…</span>}
             {pointCloudCampusIds.has(campusId)&&<button type="button" className="secondary-button" aria-pressed={pointCloudEnabled} disabled={!activeCampus||loading} onClick={togglePointCloud}>LiDAR surface points</button>}
-            {showPointCloud&&<a href={`/data/${campusId}-point-cloud.laz`} download>Download point cloud (LAZ)</a>}
+            {showPointCloud&&<a href={assetUrl(`/data/${campusId}-point-cloud.laz`)} download>Download point cloud (LAZ)</a>}
             {showPointCloud&&<a href="https://portal.csdi.gov.hk/csdi-webpage/dataset/cedd_rcd_1629267205233_87895" target="_blank" rel="noreferrer">Surface points: CEDD 2020 LiDAR-derived DSM, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {groundDataCampusIds.has(campusId)&&<a href={cswBuildingSource} target="_blank" rel="noreferrer">Building footprints and heights: iB1000, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {campusId==="csw"&&<a href={cswBuildingNameSource} target="_blank" rel="noreferrer">Building names: Lands Department Building dataset, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}

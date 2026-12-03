@@ -189,7 +189,7 @@ test("the worker rejects unconfigured, cross-origin and non-POST agent calls", a
 });
 
 test("the worker proxies only same-origin POSTs to a fixed upstream model", async t => {
-  assert.match(workerSource, /pathname !== "\/api\/agent".*ASSETS\.fetch/s, "non-agent paths must fall through to static assets");
+  assert.match(workerSource, /pathname !== "\/api\/agent".*fetchAsset/s, "non-agent paths must fall through to the asset handler");
   assert.match(workerSource, /MISTRAL_API_KEY/);
   assert.match(workerSource, /request\.method !== "POST"/);
   assert.match(workerSource, /origin !== url\.origin/);
@@ -197,7 +197,7 @@ test("the worker proxies only same-origin POSTs to a fixed upstream model", asyn
   assert.equal(wrangler.main, "worker/agent.ts");
   assert.equal(wrangler.assets.directory, "./out");
   assert.equal(wrangler.assets.binding, "ASSETS");
-  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent", "/api/voice/asr", "/api/mcp", "/mcp"]);
+  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent", "/api/voice/asr", "/api/mcp", "/mcp", "/data/*"]);
 
   const emissions = ["data: first\n\n", "data: [DONE]\n\n"];
   const send = body => worker.fetch(new Request("https://twin.example/api/agent", {

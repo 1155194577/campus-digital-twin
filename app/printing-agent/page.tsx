@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bot, CornerDownLeft, Download, LoaderCircle, Mic, MicOff, Printer, User } from "lucide-react";
 import PrintViewer, { type PrintViewerModel } from "@/components/print-viewer";
+import { assetUrl } from "@/lib/asset-url";
 import { buildCampusSTL, printerBed } from "@/lib/campus-stl";
 import type { PrintStats, PrintTerrain } from "@/lib/campus-stl";
 import { decodeCampusTerrain } from "@/lib/campus-terrain";
@@ -428,7 +429,7 @@ export default function PrintingAgentPage() {
 }
 
 async function loadTerrain(campus: Campus) {
-  const response = await fetch(`/data/${campus.id}-terrain.bin`);
+  const response = await fetch(assetUrl(`/data/${campus.id}-terrain.bin`));
   if (!response.ok) return null;
   const grid = decodeCampusTerrain(campus.width, campus.depth, await response.arrayBuffer());
   return { ...grid, cellSize: 5 };

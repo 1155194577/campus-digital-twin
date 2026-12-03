@@ -13,6 +13,7 @@ function createAssetsBinding() {
   return {
     async fetch(request) {
       const url = new URL(request.url);
+      if (url.pathname.endsWith("-terrain.bin")) return new Response("Not found", { status: 404 });
       const filePath = path.join(publicDir, url.pathname.replace(/^\/+/, ""));
       try {
         const bytes = readFileSync(filePath);
@@ -29,7 +30,20 @@ function createAssetsBinding() {
   };
 }
 
-const env = { ASSETS: createAssetsBinding() };
+const env = {
+  ASSETS: createAssetsBinding(),
+  LARGE_ASSETS: {
+    async get(key) {
+      const bytes = readFileSync(path.join(publicDir, key));
+      return {
+        size: bytes.length,
+        httpEtag: '"test-etag"',
+        writeHttpMetadata() {},
+        body: new Response(bytes).body,
+      };
+    },
+  },
+};
 
 async function rpc(method, params = {}, { id = 1, pathname = "/api/mcp" } = {}) {
   const payload = id === undefined ? { jsonrpc: "2.0", method, params } : { jsonrpc: "2.0", id, method, params };

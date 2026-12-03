@@ -1,0 +1,4 @@
+/public/data/*.glb
+/public/data/*.bin
+/public/data/*.laz
+/public/data/*-aerial.webp
