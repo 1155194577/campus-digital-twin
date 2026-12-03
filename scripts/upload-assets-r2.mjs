@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-
-const assetTypes = JSON.parse(readFileSync(new URL("../lib/r2-asset-types.json", import.meta.url), "utf8"));
+import { assetFiles } from "./r2-asset-files.mjs";
 
 const [mode, ...extra] = process.argv.slice(2);
 if (!["--local", "--remote", "--dry-run"].includes(mode) || extra.length) {
@@ -11,20 +10,17 @@ if (!["--local", "--remote", "--dry-run"].includes(mode) || extra.length) {
 }
 
 const root = new URL("../", import.meta.url);
-const data = new URL("public/data/", root);
-for (const entry of readdirSync(data, { withFileTypes: true })) {
-  const name = entry.name;
-  const type = Object.entries(assetTypes).find(([suffix]) => name.endsWith(suffix))?.[1];
-  if (!entry.isFile() || !type) continue;
-  const key = `campus-digital-twin-assets/data/${name}`;
+const publicDir = new URL("public/", root);
+for (const [path, type] of assetFiles(publicDir)) {
+  const key = `campus-digital-twin-assets/${path}`;
   if (mode === "--dry-run") {
     console.log(`${key}\t${type}`);
     continue;
   }
-  const disposition = name.endsWith(".laz") ? ["--content-disposition", `attachment; filename="${name}"`] : [];
+  const disposition = path.endsWith(".laz") ? ["--content-disposition", `attachment; filename="${basename(path)}"`] : [];
   const { error, status } = spawnSync("npx", [
     "--yes", "wrangler@4.167.0", "r2", "object", "put", key, mode,
-    "--file", fileURLToPath(new URL(name, data)), "--content-type", type,
+    "--file", fileURLToPath(new URL(path, publicDir)), "--content-type", type,
     "--cache-control", "public, max-age=3600", ...disposition,
   ], { cwd: root, stdio: "inherit" });
   if (error) throw error;

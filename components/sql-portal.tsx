@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Database, Play, Square, X } from "lucide-react";
+import { assetUrl } from "@/lib/asset-url";
 import { exampleQueries, pedestrianQuery, resultToCsv, runSelect, SQL_ROW_LIMIT } from "@/lib/campus-sql";
 import type { PedestrianGraphSnapshot } from "@/lib/pedestrian-graph";
 import type { HkstpCompany, SqlQueryResult } from "@/lib/campus-sql";
@@ -49,7 +50,7 @@ export default function SqlPortal({ campus, food, stops, devices, pedestrianGrap
   }, [onClose]);
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/data/hkstp-companies.json", { signal: controller.signal })
+    fetch(assetUrl("/data/hkstp-companies.json"), { signal: controller.signal })
       .then(response => { if (!response.ok) throw new Error("HKSTP company data could not be loaded."); return response.json(); })
       .then((snapshot: { companies?: HkstpCompany[] }) => {
         if (!controller.signal.aborted) setCompanies(Array.isArray(snapshot.companies) ? snapshot.companies : null);

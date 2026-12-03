@@ -6,12 +6,15 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   ...(cloudflareBuild ? { output: "export" } : process.env.VERCEL === "1" ? {
     async rewrites() {
-      const suffixes = Object.keys(assetTypes).map(suffix => suffix.replaceAll(".", "\\.")).join("|");
+      const suffixes = Object.keys(assetTypes.dataSuffixes).map(suffix => suffix.replaceAll(".", "\\.")).join("|");
       return {
         beforeFiles: [{
           source: `/data/:asset([^/]+(?:${suffixes}))`,
           destination: "https://johnny-co.tech/data/:asset",
-        }],
+        }, ...Object.keys(assetTypes.exactPaths).map(path => ({
+          source: `/${path}`,
+          destination: `https://johnny-co.tech/${path}`,
+        }))],
       };
     },
   } : {}),

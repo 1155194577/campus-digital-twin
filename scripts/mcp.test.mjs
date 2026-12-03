@@ -13,7 +13,9 @@ function createAssetsBinding() {
   return {
     async fetch(request) {
       const url = new URL(request.url);
-      if (url.pathname.endsWith("-terrain.bin")) return new Response("Not found", { status: 404 });
+      if (url.pathname.endsWith("-terrain.bin") || url.pathname === "/data/hkstp-companies.json") {
+        return new Response("Not found", { status: 404 });
+      }
       const filePath = path.join(publicDir, url.pathname.replace(/^\/+/, ""));
       try {
         const bytes = readFileSync(filePath);

@@ -25,7 +25,7 @@ test("Vercel proxies migrated assets on the same origin", async t => {
   });
   process.env.VERCEL = "1";
   const { default: config } = await import("../next.config.ts?vercel");
-  const [rewrite] = (await config.rewrites()).beforeFiles;
+  const [rewrite, ...exact] = (await config.rewrites()).beforeFiles;
   const pattern = new RegExp(`^${rewrite.source.replace(":asset", "")}$`);
   assert.equal(rewrite.destination, "https://johnny-co.tech/data/:asset");
   for (const file of ["cuhk-terrain.bin", "csw-point-cloud.laz", "gate-of-wisdom.glb", "combined-aerial.webp"]) {
@@ -33,5 +33,8 @@ test("Vercel proxies migrated assets on the same origin", async t => {
   }
   for (const file of ["cuhk.json", "cuhk-print.webp", "nested/model.glb"]) {
     assert.doesNotMatch(`/data/${file}`, pattern);
+  }
+  for (const path of ["/sql-wasm.wasm", "/data/hkstp-companies.json"]) {
+    assert.ok(exact.some(rule => rule.source === path && rule.destination === `https://johnny-co.tech${path}`));
   }
 });

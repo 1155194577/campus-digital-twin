@@ -14,8 +14,11 @@ export interface AssetBucket {
 export async function fetchR2Asset(request: Request, bucket?: AssetBucket) {
   if (!bucket) return;
   const { pathname } = new URL(request.url);
-  if (!/^\/data\/[\w.-]+$/.test(pathname)) return;
-  const type = Object.entries(assetTypes).find(([suffix]) => pathname.endsWith(suffix))?.[1];
+  const key = pathname.slice(1);
+  const type = Object.entries(assetTypes.exactPaths).find(([path]) => path === key)?.[1] ??
+    (/^\/data\/[\w.-]+$/.test(pathname)
+      ? Object.entries(assetTypes.dataSuffixes).find(([suffix]) => pathname.endsWith(suffix))?.[1]
+      : undefined);
   if (!type) return;
 
   const headers = new Headers({ "Access-Control-Allow-Origin": "*" });
@@ -23,7 +26,6 @@ export async function fetchR2Asset(request: Request, bucket?: AssetBucket) {
     headers.set("Allow", "GET, HEAD");
     return new Response(null, { status: 405, headers });
   }
-  const key = pathname.slice(1);
   const object = request.method === "HEAD" ? await bucket.head(key) : await bucket.get(key);
   if (!object) return new Response(null, { status: 404, headers });
   object.writeHttpMetadata(headers);

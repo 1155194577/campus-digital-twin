@@ -1,5 +1,6 @@
 import { cuhkBuildingRegion } from "./cuhk-regions.ts";
 import { deviceBuilding } from "./campus-accessibility.ts";
+import { assetUrl } from "./asset-url.ts";
 import type { AccessibilityDevice } from "./campus-accessibility";
 import type { BusStop } from "./campus-bus";
 import type { FoodPlace } from "./campus-food";
@@ -62,7 +63,7 @@ export async function createCampusDb(input: {
   pedestrianGraph?: PedestrianGraphSnapshot;
 }): Promise<Database> {
   const initSqlJs = (await import("sql.js")).default;
-  const SQL = await initSqlJs(typeof document === "undefined" ? {} : { locateFile: () => "/sql-wasm.wasm" });
+  const SQL = await initSqlJs(typeof document === "undefined" ? {} : { locateFile: () => assetUrl("/sql-wasm.wasm") });
   const db = new SQL.Database();
   const { campus } = input;
   db.run(`
