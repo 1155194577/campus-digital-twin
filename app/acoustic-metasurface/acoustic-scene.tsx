@@ -12,6 +12,15 @@ import styles from "./acoustic-scene.module.css";
 
 const playbackHz = 30;
 
+function disposeMesh(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) {
+  mesh.removeFromParent();
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  const edges = mesh.children[0] as THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>;
+  edges.geometry.dispose();
+  edges.material.dispose();
+}
+
 function pressureSlices(volume: AcousticVolume, yOffset: number, zOffset: number) {
   const group = new THREE.Group();
   const { columns, rows, widthMm, heightMm, leftMm, sliceDepthsMm, pressure, peak } = volume;
@@ -61,7 +70,7 @@ export default function AcousticScene({ params, volume }: { params: MetasurfaceP
   const [viewportStatus, setViewportStatus] = useState<"loading" | "ready" | "unavailable" | "meshError">("loading");
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [showPressure, setShowPressure] = useState(true);
+  const [showPressure, setShowPressure] = useState(false);
   const t = (lang === "zh" ? zh : en).acousticScene;
   const frameCount = volume?.frameCount ?? 1;
 
@@ -76,7 +85,7 @@ export default function AcousticScene({ params, volume }: { params: MetasurfaceP
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(canvas);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x111722);
+    scene.background = new THREE.Color(0xe8edf2);
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 2000);
     const target = new THREE.Vector3(5, 58, 46);
     camera.position.copy(target).add(new THREE.Vector3(170, 115, 320));
@@ -87,7 +96,7 @@ export default function AcousticScene({ params, volume }: { params: MetasurfaceP
     controls.maxDistance = 1000;
     controls.listenToKeyEvents(container);
     controls.update();
-    const grid = new THREE.GridHelper(320, 16, 0x475466, 0x283347);
+    const grid = new THREE.GridHelper(320, 16, 0x95a4b7, 0xc7d0dc);
     grid.position.set(0, -0.65, 55);
     scene.add(grid, new THREE.HemisphereLight(0xcadfff, 0x776656, 1.6));
     const light = new THREE.DirectionalLight(0xffebd3, 2.1);
@@ -115,18 +124,24 @@ export default function AcousticScene({ params, volume }: { params: MetasurfaceP
     const observer = new ResizeObserver(resize);
     observer.observe(container);
     resize();
+    let previousFit = 0;
     const fit = (params: MetasurfaceParams) => {
       const { tileHeight, tileWidth } = barrierTileSize(params);
-      const direction = camera.position.clone().sub(controls.target).normalize();
+      const offset = camera.position.clone().sub(controls.target);
       const distance = Math.max(300, 1.7 * Math.hypot(tileHeight, tileWidth));
+      if (previousFit) offset.multiplyScalar(distance / previousFit);
+      else offset.setLength(distance);
+      previousFit = distance;
       controls.target.set(params.thickness / 2, tileHeight / 2, tileWidth / 2);
-      camera.position.copy(controls.target).addScaledVector(direction, distance);
+      camera.position.copy(controls.target).add(offset);
       controls.update();
     };
     context.current = { scene, invalidate, fit };
     return () => {
       if (animation !== null) cancelAnimationFrame(animation);
       observer.disconnect();
+      if (meshRef.current) disposeMesh(meshRef.current);
+      meshRef.current = null;
       controls.dispose();
       grid.dispose();
       renderer.dispose();
@@ -141,37 +156,31 @@ export default function AcousticScene({ params, volume }: { params: MetasurfaceP
     if (!state) return;
     let active = true;
     setViewportStatus("loading");
-    buildBarrierMesh(params).then(({ positions, indices }) => {
-      if (!active) return;
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-      const faces = geometry.toNonIndexed();
-      geometry.dispose();
-      faces.computeVertexNormals();
-      const material = new THREE.MeshStandardMaterial({ color: 0xf2a257, roughness: 0.77, transparent: true });
-      const mesh = new THREE.Mesh(faces, material);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(faces),
-        new THREE.LineBasicMaterial({ color: 0xffb473, transparent: true, opacity: 0.34, depthWrite: false }));
-      mesh.add(edges);
-      meshRef.current = mesh;
-      state.scene.add(mesh);
-      state.fit(params);
-      setViewportStatus("ready");
-      state.invalidate();
-    }, () => { if (active) setViewportStatus("meshError"); });
+    const timer = window.setTimeout(() => {
+      void buildBarrierMesh(params).then(({ positions, indices }) => {
+        if (!active) return;
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+        geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+        const faces = geometry.toNonIndexed();
+        geometry.dispose();
+        faces.computeVertexNormals();
+        const material = new THREE.MeshStandardMaterial({ color: 0xf2a257, roughness: 0.77, transparent: true });
+        const mesh = new THREE.Mesh(faces, material);
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(faces),
+          new THREE.LineBasicMaterial({ color: 0xffb473, transparent: true, opacity: 0.34, depthWrite: false }));
+        mesh.add(edges);
+        if (meshRef.current) disposeMesh(meshRef.current);
+        meshRef.current = mesh;
+        state.scene.add(mesh);
+        state.fit(params);
+        setViewportStatus("ready");
+        state.invalidate();
+      }, () => { if (active) setViewportStatus("meshError"); });
+    }, 180);
     return () => {
       active = false;
-      const mesh = meshRef.current;
-      if (!mesh) return;
-      state.scene.remove(mesh);
-      mesh.geometry.dispose();
-      mesh.material.dispose();
-      const edges = mesh.children[0] as THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>;
-      edges.geometry.dispose();
-      edges.material.dispose();
-      meshRef.current = null;
-      if (context.current) state.invalidate();
+      window.clearTimeout(timer);
     };
   }, [params]);
 
@@ -193,7 +202,7 @@ export default function AcousticScene({ params, volume }: { params: MetasurfaceP
   useEffect(() => {
     setFrame(0);
     setPlaying(false);
-    setShowPressure(true);
+    setShowPressure(false);
   }, [volume]);
 
   useEffect(() => {
@@ -235,9 +244,9 @@ export default function AcousticScene({ params, volume }: { params: MetasurfaceP
   const usable = viewportStatus === "ready";
   return (
     <section className={styles.section} lang={lang === "zh" ? "zh-Hant" : "en"} aria-labelledby="acoustic-scene-title">
-      <h2 id="acoustic-scene-title" className={styles.heading}>{t.title}</h2>
+      <h2 id="acoustic-scene-title">{t.title}</h2>
       <div ref={viewport} className={`sim-scene ${styles.viewport}`} tabIndex={0} role="region" aria-label={t.viewport}>
-        {viewportStatus !== "ready" && <p className={`sim-scene-hint ${styles.message}`} role="status">{t[viewportStatus]}</p>}
+        {viewportStatus !== "ready" && <p className="sim-badge" role="status">{t[viewportStatus]}</p>}
       </div>
       <p className="sim-scene-hint">{t.navigation}</p>
       <div className={styles.controls}>
