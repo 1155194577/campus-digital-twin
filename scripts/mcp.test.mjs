@@ -154,7 +154,8 @@ test("MCP resources list, templates, and read inline vs large/binary metadata", 
 
 test("campus, building, food, bus, accessibility, company, and hostel tools return live data", async () => {
   const datasets = await callTool("list_datasets", { category: "point_clouds" });
-  assert.equal(datasets.total, 8);
+  assert.equal(datasets.total, 9);
+  assert.ok(datasets.datasets.some(d => d.filename === "cuhk-lingbot-walk.glb" && d.campus === "cuhk"));
   assert.ok(datasets.datasets.every(d => d.download_url.startsWith("https://twin.example/data/")));
 
   const campuses = await callTool("list_campuses");
