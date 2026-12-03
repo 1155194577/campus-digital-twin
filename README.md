@@ -155,7 +155,7 @@ The SQL portal is powered by [sql.js](https://sql.js.org/) (SQLite compiled to W
 
 ### MCP server
 
-The Cloudflare Worker (`worker/agent.ts` → `lib/mcp-server.ts`) exposes a read-only **Streamable HTTP MCP server** at `/mcp` and `/api/mcp` (`https://campus-digital-twin.1155194577.workers.dev/api/mcp`). It serves all 58 datasets in `public/data/` via 14 query tools (`list_datasets`, `list_campuses`, `search_buildings`, `get_building`, `search_food`, `search_bus_stops`, `search_accessibility`, `search_hkstp_companies`, `query_cuhk_hostels`, `query_cuhk_timetable`, `query_indoor_maps`, `query_pedestrian_graph`, `get_terrain_elevation`, `query_hk_datasets`) and MCP resources (`campus-twin://datasets`, `campus-twin://data/{filename}`), with direct download URLs for binary LiDAR point clouds, 3D GLB models, terrain grids, and aerial orthophotos.
+The Cloudflare Worker (`worker/agent.ts` → `lib/mcp-server.ts`) exposes a read-only **Streamable HTTP MCP server** at `/mcp` and `/api/mcp` (`https://campus-digital-twin.1155194577.workers.dev/api/mcp`). It serves all datasets in `public/data/` via 14 query tools (`list_datasets`, `list_campuses`, `search_buildings`, `get_building`, `search_food`, `search_bus_stops`, `search_accessibility`, `search_hkstp_companies`, `query_cuhk_hostels`, `query_cuhk_timetable`, `query_indoor_maps`, `query_pedestrian_graph`, `get_terrain_elevation`, `query_hk_datasets`) and MCP resources (`campus-twin://datasets`, `campus-twin://data/{filename}`), with direct download URLs for point clouds, 3D GLB models, terrain grids, and aerial orthophotos.
 
 ```json
 {
