@@ -147,11 +147,20 @@ The [VI heat map](/vi-heat) page draws an SVG choropleth of the 18 District Coun
 
 ### SQL portal
 
-The SQL portal (Explore campus → "SQL portal" button) runs single read-only `SELECT` or `WITH` statements against an in-memory SQLite database built in your browser from the same static snapshots the map renders: `buildings`, `food_places`, `bus_stops`, `accessibility_devices`, an `hkstp_companies` table and a `campus` metadata table.
+The SQL portal (Explore campus → "SQL portal" button) sends one read-only `SELECT` or `WITH` query per request to `/api/sql`. The Worker queries the selected campus's public snapshots in the dedicated `campus-digital-twin-sql` D1 database: `buildings`, `food_places`, `bus_stops`, `accessibility_devices`, `hkstp_companies`, `campus`, and the pedestrian tables where available. No other database should be bound to this public endpoint. It returns at most 500 rows and stops waiting for a response after four seconds; results can be downloaded as CSV.
 
 The `hkstp_companies` table holds the HKSTP company directory (company name, technology clusters and profile link), scraped by `scripts/scrape_hkstp_companies.py` from the [HKSTP directory](https://www.hkstp.org/en/directory) search API into `public/data/hkstp-companies.json`. It is a static snapshot, not live data: park membership changes over time; re-run the scraper to refresh it. See [DATA-LICENSE.md](DATA-LICENSE.md).
 
-The SQL portal is powered by [sql.js](https://sql.js.org/) (SQLite compiled to WebAssembly, MIT/public-domain lineage). The Worker serves the SQLite module at `/sql-wasm.wasm` and the HKSTP company snapshot at `/data/hkstp-companies.json` from R2. The database is still built in your browser from these files and shared map snapshots: queries stay on the device and do not use a database server. Results are capped at 500 rows and can be downloaded as CSV.
+When the endpoint is unavailable, the portal rebuilds the database in the browser using [sql.js](https://sql.js.org/) and the same snapshots. The Worker continues to serve `/sql-wasm.wasm` and `/data/hkstp-companies.json` from R2 for this fallback and existing data consumers. The portal does not use Postgres.
+
+Generate a fresh D1 seed from the committed snapshots with Node.js 22.18+:
+
+```sh
+node scripts/export-campus-sql.mjs > "$HOME/campus-digital-twin-sql.seed.sql"
+npx --yes wrangler@4.167.0 d1 execute campus-digital-twin-sql --local --file "$HOME/campus-digital-twin-sql.seed.sql"
+```
+
+Use the same command with `--remote` in place of `--local` to refresh the deployed database (requires D1 write access). The seed replaces the rows in the dedicated campus tables; it does not read or write any external database. Seed D1 before deploying the Worker and refresh D1 whenever the source snapshots change.
 
 ### MCP server
 

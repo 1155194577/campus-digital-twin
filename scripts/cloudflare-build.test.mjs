@@ -34,7 +34,7 @@ test("Vercel proxies migrated assets on the same origin", async t => {
   for (const file of ["cuhk.json", "cuhk-print.webp", "nested/model.glb"]) {
     assert.doesNotMatch(`/data/${file}`, pattern);
   }
-  for (const path of ["/sql-wasm.wasm", "/data/hkstp-companies.json"]) {
+  for (const path of ["/sql-wasm.wasm", "/data/hkstp-companies.json", "/api/sql"]) {
     assert.ok(exact.some(rule => rule.source === path && rule.destination === `https://johnny-co.tech${path}`));
   }
 });

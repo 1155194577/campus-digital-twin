@@ -1,6 +1,7 @@
 import { cuhkBuildingRegion } from "./cuhk-regions.ts";
 import { deviceBuilding } from "./campus-accessibility.ts";
 import { assetUrl } from "./asset-url.ts";
+import { readOnlySql, SQL_ROW_LIMIT, type SqlQueryResult } from "./sql-query.ts";
 import type { AccessibilityDevice } from "./campus-accessibility";
 import type { BusStop } from "./campus-bus";
 import type { FoodPlace } from "./campus-food";
@@ -10,15 +11,7 @@ import type { Database, SqlValue } from "sql.js";
 
 export type HkstpCompany = { name: string; categories: string[]; url: string | null };
 
-export type SqlQueryResult = {
-  columns: string[];
-  rows: SqlValue[][];
-  rowCount: number;
-  truncated: boolean;
-  ms: number;
-};
-
-export const SQL_ROW_LIMIT = 500;
+export { SQL_ROW_LIMIT, type SqlQueryResult } from "./sql-query.ts";
 export const pedestrianQuery = {
   label: "Pedestrian network by path type",
   sql: "SELECT highway, COUNT(*) AS segments, ROUND(SUM(length_m)) AS length_m\nFROM pedestrian_edges\nGROUP BY highway\nORDER BY length_m DESC",
@@ -153,46 +146,8 @@ export async function createCampusDb(input: {
   return db;
 }
 
-function scanSql(sql: string) {
-  let code = "";
-  let separators = 0;
-  let index = 0;
-  while (index < sql.length) {
-    const char = sql[index];
-    if (char === "-" && sql[index + 1] === "-") {
-      const end = sql.indexOf("\n", index);
-      index = end === -1 ? sql.length : end;
-      code += " ";
-    } else if (char === "/" && sql[index + 1] === "*") {
-      const end = sql.indexOf("*/", index + 2);
-      index = end === -1 ? sql.length : end + 2;
-      code += " ";
-    } else if (char === "'" || char === '"' || char === "`" || char === "[") {
-      const close = char === "[" ? "]" : char;
-      let end = index + 1;
-      while (end < sql.length) {
-        if (sql[end] === close) {
-          if (close !== "]" && sql[end + 1] === close) { end += 2; continue; }
-          break;
-        }
-        end++;
-      }
-      code += sql.slice(index, end + 1);
-      index = end + 1;
-    } else {
-      if (char === ";") separators++;
-      code += char;
-      index++;
-    }
-  }
-  return { code: code.trim(), separators };
-}
-
 export function runSelect(db: Database, sql: string, rowLimit = SQL_ROW_LIMIT): SqlQueryResult {
-  const { code, separators } = scanSql(sql);
-  if (!code) throw new Error("Enter a SQL query.");
-  if (separators > (code.endsWith(";") ? 1 : 0)) throw new Error("Only a single statement is allowed.");
-  if (!/^(select|with)\b/i.test(code)) throw new Error("Read-only portal: queries must start with SELECT or WITH.");
+  const code = readOnlySql(sql);
   const started = performance.now();
   const ms = () => performance.now() - started;
   const results = db.exec(code);

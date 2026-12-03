@@ -197,7 +197,7 @@ test("the worker proxies only same-origin POSTs to a fixed upstream model", asyn
   assert.equal(wrangler.main, "worker/agent.ts");
   assert.equal(wrangler.assets.directory, "./out");
   assert.equal(wrangler.assets.binding, "ASSETS");
-  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent", "/api/voice/asr", "/api/mcp", "/mcp", "/data/*", "/sql-wasm.wasm"]);
+  assert.deepEqual(wrangler.assets.run_worker_first, ["/api/agent", "/api/voice/asr", "/api/sql", "/api/mcp", "/mcp", "/data/*", "/sql-wasm.wasm"]);
 
   const emissions = ["data: first\n\n", "data: [DONE]\n\n"];
   const send = body => worker.fetch(new Request("https://twin.example/api/agent", {

@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { Database, Play, Square, X } from "lucide-react";
 import { assetUrl } from "@/lib/asset-url";
 import { exampleQueries, pedestrianQuery, resultToCsv, runSelect, SQL_ROW_LIMIT } from "@/lib/campus-sql";
+import { queryCampusSql } from "@/lib/sql-client";
+import { pedestrianCampusIds } from "@/lib/pedestrian-graph";
 import type { PedestrianGraphSnapshot } from "@/lib/pedestrian-graph";
 import type { HkstpCompany, SqlQueryResult } from "@/lib/campus-sql";
 import type { AccessibilityDevice } from "@/lib/campus-accessibility";
 import type { BusStop } from "@/lib/campus-bus";
 import type { FoodPlace } from "@/lib/campus-food";
 import type { Campus } from "@/lib/types";
-import type { Database as SqlDatabase } from "sql.js";
 
 const DEFAULT_QUERY = exampleQueries[0].sql;
 
@@ -18,8 +19,8 @@ export default function SqlPortal({ campus, food, stops, devices, pedestrianGrap
   campus: Campus; food: FoodPlace[] | null; stops: BusStop[] | null; devices: AccessibilityDevice[] | null; onClose: () => void;
   pedestrianGraph?: PedestrianGraphSnapshot; pedestrianLoading: boolean; pedestrianLoadFailed: boolean;
 }) {
-  const [companies, setCompanies] = useState<HkstpCompany[] | null | undefined>(undefined);
-  const [db, setDb] = useState<SqlDatabase | null>(null);
+  const [companiesMissing, setCompaniesMissing] = useState(false);
+  const [usingLocal, setUsingLocal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SqlQueryResult | null>(null);
   const [sql, setSql] = useState(DEFAULT_QUERY);
@@ -27,6 +28,7 @@ export default function SqlPortal({ campus, food, stops, devices, pedestrianGrap
   const closeButton = useRef<HTMLButtonElement>(null);
   const sqlInput = useRef<HTMLTextAreaElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
+  const pending = useRef<AbortController | null>(null);
   useEffect(() => {
     const focused = document.activeElement;
     closeButton.current?.focus();
@@ -48,40 +50,42 @@ export default function SqlPortal({ campus, food, stops, devices, pedestrianGrap
       if (focused instanceof HTMLElement) focused.focus();
     };
   }, [onClose]);
-  useEffect(() => {
+  useEffect(() => () => pending.current?.abort(), []);
+  const canRun = !pedestrianLoading && !running;
+  const hasPedestrian = usingLocal ? !!pedestrianGraph : pedestrianCampusIds.has(campus.id);
+  const run = async (query: string) => {
+    if (!canRun || pending.current) return;
     const controller = new AbortController();
-    fetch(assetUrl("/data/hkstp-companies.json"), { signal: controller.signal })
-      .then(response => { if (!response.ok) throw new Error("HKSTP company data could not be loaded."); return response.json(); })
-      .then((snapshot: { companies?: HkstpCompany[] }) => {
-        if (!controller.signal.aborted) setCompanies(Array.isArray(snapshot.companies) ? snapshot.companies : null);
-      })
-      .catch(() => { if (!controller.signal.aborted) setCompanies(null); });
-    return () => controller.abort();
-  }, []);
-  useEffect(() => {
-    if (companies === undefined || pedestrianLoading) return;
-    let active = true;
-    setRunning(true);
-    createCampusDb({ campus, food, stops, devices, companies, pedestrianGraph })
-      .then(database => { if (active) setDb(database); else database.close(); })
-      .catch(cause => { if (active) setError(String(cause instanceof Error ? cause.message : cause)); })
-      .finally(() => { if (active) setRunning(false); });
-    return () => { active = false; };
-  }, [campus, food, stops, devices, companies, pedestrianGraph, pedestrianLoading]);
-  useEffect(() => () => { db?.close(); }, [db]);
-  const canRun = Boolean(db) && !running;
-  const run = (query: string) => {
-    if (!db || !canRun) return;
+    pending.current = controller;
     setRunning(true);
     setError(null);
     try {
-      setResult(runSelect(db, query));
+      let result = await queryCampusSql(campus.id, query, controller.signal);
+      controller.signal.throwIfAborted();
+      setUsingLocal(!result);
+      setCompaniesMissing(false);
+      if (!result) {
+        const companies = await loadCompanies(controller.signal);
+        controller.signal.throwIfAborted();
+        setCompaniesMissing(!companies);
+        const db = await createCampusDb({ campus, food, stops, devices, companies, pedestrianGraph });
+        try {
+          controller.signal.throwIfAborted();
+          result = runSelect(db, query);
+        } finally {
+          db.close();
+        }
+      }
+      setResult(result);
       setSql(query);
     } catch (cause) {
-      setResult(null);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (!controller.signal.aborted) {
+        setResult(null);
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
     } finally {
-      setRunning(false);
+      pending.current = null;
+      if (!controller.signal.aborted) setRunning(false);
     }
   };
   const downloadCsv = () => {
@@ -98,11 +102,12 @@ export default function SqlPortal({ campus, food, stops, devices, pedestrianGrap
     <div className="sql-portal">
       <header className="sql-header">
         <h2><Database size={18} aria-hidden/>SQL portal</h2>
-        <p>Query the campus snapshots in your browser with SQLite. Read-only: one SELECT or WITH statement per run. Tables: <code>campus</code>, <code>buildings</code>, <code>food_places</code>, <code>bus_stops</code>, <code>accessibility_devices</code>, <code>hkstp_companies</code>{pedestrianGraph&&<>, <code>pedestrian_nodes</code>, <code>pedestrian_edges</code></>}.</p>
-        {pedestrianLoadFailed&&<p role="status">The pedestrian network could not be loaded. Other tables are still available.</p>}
+        <p>Query the campus snapshots with SQLite. Read-only: one SELECT or WITH statement per run. Tables: <code>campus</code>, <code>buildings</code>, <code>food_places</code>, <code>bus_stops</code>, <code>accessibility_devices</code>, <code>hkstp_companies</code>{hasPedestrian&&<>, <code>pedestrian_nodes</code>, <code>pedestrian_edges</code></>}.</p>
+        {usingLocal&&<p role="status">Using the in-browser SQLite fallback.</p>}
+        {usingLocal&&pedestrianLoadFailed&&<p role="status">The pedestrian network could not be loaded. Other tables are still available.</p>}
       </header>
       <div className="sql-chips" role="list" aria-label="Example queries">
-        {(pedestrianGraph?[...exampleQueries,pedestrianQuery]:exampleQueries).map(query => <button key={query.label} role="listitem" type="button" className="sql-chip" disabled={!canRun} onClick={() => run(query.sql)}>{query.label}</button>)}
+        {(hasPedestrian?[...exampleQueries,pedestrianQuery]:exampleQueries).map(query => <button key={query.label} role="listitem" type="button" className="sql-chip" disabled={!canRun} onClick={() => run(query.sql)}>{query.label}</button>)}
       </div>
       <textarea
         ref={sqlInput}
@@ -115,15 +120,15 @@ export default function SqlPortal({ campus, food, stops, devices, pedestrianGrap
       />
       <div className="sql-actions">
         <button className="primary-button" type="button" disabled={!canRun} onClick={() => run(sql)}>
-          {running ? <Square size={14}/> : <Play size={14}/>}{db ? (running ? "Running…" : "Run query") : "Loading data…"}
+          {running ? <Square size={14}/> : <Play size={14}/>}{running ? "Running…" : pedestrianLoading ? "Loading data…" : "Run query"}
         </button>
         <span className="sql-hint">⌘/Ctrl + Enter to run</span>
         {result && <button className="secondary-button" type="button" onClick={downloadCsv}>Download CSV</button>}
       </div>
-      {companies === null && <p className="sql-error" role="alert">The HKSTP company directory could not be loaded. Other campus tables are still available.</p>}
+      {companiesMissing && <p className="sql-error" role="alert">The HKSTP company directory could not be loaded. Other campus tables are still available.</p>}
       {error && <p className="sql-error" role="alert">{error}</p>}
       {result && <div className="sql-results" tabIndex={0} aria-label="Query results">
-        <p className="sql-meta">{result.rowCount} row{result.rowCount === 1 ? "" : "s"} in {result.ms.toFixed(0)} ms{result.truncated ? ` — showing first ${SQL_ROW_LIMIT}` : ""}</p>
+        <p className="sql-meta">{result.truncated ? `Showing first ${SQL_ROW_LIMIT} rows` : `${result.rowCount} row${result.rowCount === 1 ? "" : "s"}`} in {result.ms.toFixed(0)} ms</p>
         {result.columns.length > 0 && <table>
           <thead><tr>{result.columns.map((column, index) => <th key={index}>{column}</th>)}</tr></thead>
           <tbody>{result.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, columnIndex) => <td key={columnIndex}>{value ?? ""}</td>)}</tr>)}</tbody>
@@ -135,4 +140,15 @@ export default function SqlPortal({ campus, food, stops, devices, pedestrianGrap
 
 function createCampusDb(input: Parameters<typeof import("@/lib/campus-sql").createCampusDb>[0]) {
   return import("@/lib/campus-sql").then(module => module.createCampusDb(input));
+}
+
+async function loadCompanies(signal: AbortSignal) {
+  try {
+    const response = await fetch(assetUrl("/data/hkstp-companies.json"), { signal });
+    if (!response.ok) return null;
+    const snapshot: { companies?: HkstpCompany[] } = await response.json();
+    return Array.isArray(snapshot.companies) ? snapshot.companies : null;
+  } catch {
+    return null;
+  }
 }

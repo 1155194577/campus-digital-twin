@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
         }, ...Object.keys(assetTypes.exactPaths).map(path => ({
           source: `/${path}`,
           destination: `https://johnny-co.tech/${path}`,
-        }))],
+        })), { source: "/api/sql", destination: "https://johnny-co.tech/api/sql" }],
       };
     },
   } : {}),
