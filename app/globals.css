@@ -457,10 +457,64 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
 .sim-scene-figure figcaption{font-size:11.5px;color:#9aa4b5}
 .sim-scene-hint{margin:0;font-size:11.5px;color:#9aa4b5}
 .sim-scene>.sim-scene-hint{padding:12px}
-.sim-bulb{background:#8a5a12}
-.sim-bulb:hover{background:#a86e1a}
-.sim-bulb[aria-pressed="false"]{background:#3a4252}
-.sim-bulb[aria-pressed="false"]:hover{background:#4a5468}
+
+.light-mask-studio{--ink:#1d293a;--muted:#506078;--edge:#d9e0e9;--blue:#244b83;min-height:100dvh;background:#f4f6fa;color:var(--ink);padding:24px clamp(16px,4vw,56px) 32px}
+[lang="zh-Hant"] .light-mask-studio,.light-mask-studio .sim-language[lang="zh-Hant"]{font-family:"NA Print Chinese",system-ui,sans-serif}
+.light-mask-studio .sim-language[lang="en"]{font-family:var(--font)}
+.light-mask-studio .sim-header,.light-mask-studio .sim-panel{width:min(100%,1320px);margin-inline:auto}
+.light-mask-studio .sim-header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:end;margin-bottom:20px}
+.light-mask-studio .sim-home{display:inline-flex;align-items:center;gap:6px;justify-self:start;color:var(--blue);font-size:13px;text-decoration:none;font-weight:700}
+.light-mask-studio .sim-language{justify-self:end}
+.light-mask-studio .sim-title h1{margin:0;font-size:clamp(25px,3.1vw,42px);line-height:1.12;letter-spacing:-.025em}
+.light-mask-studio .sim-title p{margin:6px 0 0;color:var(--muted);font-size:14px}
+.light-mask-studio .sim-tools{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.light-mask-studio .sim-styles{padding:6px;background:white;border:1px solid var(--edge);border-radius:12px;margin-bottom:14px;align-items:center}
+.light-mask-studio .sim-styles button,.light-mask-studio .sim-view-switch button,.light-mask-studio .sim-language,.light-mask-studio .sim-secondary,.light-mask-studio .sim-bulb{border:1px solid var(--edge);border-radius:8px;background:white;color:var(--ink);padding:6px 12px;min-height:40px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.light-mask-studio .sim-styles button:hover:not(:disabled),.light-mask-studio .sim-view-switch button:hover,.light-mask-studio .sim-language:hover,.light-mask-studio .sim-secondary:hover:not(:disabled),.light-mask-studio .sim-bulb:hover{background:#edf3fb;border-color:#91acd0}
+.light-mask-studio .sim-styles button[aria-pressed="true"],.light-mask-studio .sim-view-switch button[aria-pressed="true"]{background:#dfebfb;color:#153765;border-color:#91acd0}
+.light-mask-studio .sim-button{min-height:40px}
+.light-mask-studio button:disabled{opacity:.55;cursor:wait}
+.light-mask-studio :where(button,a,input,canvas):focus-visible{outline:2px solid #2864be;outline-offset:2px}
+.light-mask-studio .sim-bulb[aria-pressed="true"]{background:#fff4dd;border-color:#e5c684;color:#71450b}
+.light-mask-studio .sim-split{grid-template-columns:minmax(230px,290px) minmax(0,1fr);gap:14px}
+.light-mask-studio .sim-controls,.light-mask-studio .sim-results figure{background:white;border:1px solid var(--edge);border-radius:14px;padding:14px}
+.light-mask-studio h2{margin:0;font-size:15px}
+.light-mask-studio .sim-controls{gap:7px}
+.light-mask-studio .sim-slider{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 6px;color:var(--ink);font-size:13px}
+.light-mask-studio .sim-slider output{color:var(--blue);font-variant-numeric:tabular-nums}
+.light-mask-studio .sim-slider input{grid-column:1/-1;height:24px;margin:0;accent-color:var(--blue)}
+.light-mask-studio .sim-readout{color:var(--ink);background:#edf3fb;border-color:var(--edge);overflow-wrap:anywhere}
+.light-mask-studio .sim-readout p{margin:4px 0 0}
+.light-mask-studio .sim-note,.light-mask-studio figcaption,.light-mask-studio .sim-scene-hint{color:var(--muted);font-size:12px}
+.light-mask-studio .sim-results{position:sticky;top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.light-mask-studio .sim-results figure{display:flex;flex-direction:column;position:static;align-items:stretch;margin:0;gap:8px;min-width:0}
+.light-mask-studio .sim-media{position:relative;display:grid;place-items:center;min-width:0;height:clamp(240px,29vw,400px);overflow:hidden;border:1px solid var(--edge);border-radius:9px;background:#e5e8eb}
+.light-mask-studio .sim-scene{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;background:#e8edf2;cursor:grab}
+.light-mask-studio .sim-scene:active{cursor:grabbing}
+.light-mask-studio .sim-scene canvas:focus-visible{outline-offset:-3px}
+.light-mask-studio .sim-wall{position:absolute;inset:0;display:block;width:100%;height:100%;max-width:none;object-fit:contain}
+.light-mask-studio .sim-wall[data-lit="false"]{visibility:hidden}
+.light-mask-studio .sim-badge{position:absolute;inset:auto auto 8px 8px;max-width:calc(100% - 16px);margin:0;padding:4px 8px;border:1px solid var(--edge);border-radius:6px;color:var(--ink);background:#fffffff2;font-size:12px;pointer-events:none}
+.light-mask-studio .sim-view-switch{display:none}
+@media (max-width:980px){
+  .light-mask-studio .sim-results{grid-template-columns:1fr;gap:6px}
+  .light-mask-studio .sim-view-switch{display:flex;gap:6px}
+  .light-mask-studio .sim-results[data-view="model"] .sim-wall-figure,.light-mask-studio .sim-results[data-view="wall"] .sim-scene-figure{display:none}
+}
+@media (max-width:640px){
+  .light-mask-studio{padding-top:10px}
+  .light-mask-studio .sim-header{gap:6px;margin-bottom:12px}
+  .light-mask-studio .sim-title{grid-column:1/-1}
+  .light-mask-studio .sim-tools{grid-column:1/-1;justify-content:flex-start}
+  .light-mask-studio .sim-styles{gap:4px;margin-bottom:8px}
+  .light-mask-studio .sim-styles button{flex:1 0 auto;padding-inline:5px}
+  .light-mask-studio .sim-split{grid-template-columns:1fr;gap:8px}
+  .light-mask-studio .sim-results{grid-row:1;top:0;z-index:1;padding-top:4px;background:#f4f6fa;border-radius:10px}
+  .light-mask-studio .sim-results figure{padding:8px}
+  .light-mask-studio .sim-results h2{display:none}
+  .light-mask-studio .sim-media{height:clamp(132px,26dvh,230px)}
+  .light-mask-studio .sim-controls{padding:12px}
+}
 .pa-note{font-size:9px;line-height:1.6;color:#9aa89f;margin:10px 0 0}
 
 .vh-page{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#101318;color:#e8ebf0;font-family:var(--font),"NA Print Chinese",sans-serif}

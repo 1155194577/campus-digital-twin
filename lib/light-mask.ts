@@ -418,7 +418,7 @@ export async function buildMaskSolid(params: Pick<MaskParams, "style" | "holes" 
   }
 }
 
-export async function buildMaskSTL(params: MaskParams): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
+export async function buildMaskSTL(params: Parameters<typeof buildMaskSolid>[0]): Promise<{ data: Uint8Array; stats: MaskPrintStats }> {
   return solidToSTL(await buildMaskSolid(params));
 }
 
@@ -777,19 +777,59 @@ export function simulateMoireProjection(
   options: MoireProjectionOptions = {},
 ): IlluminationMap {
   const clamped = clampMoireShadeParams(params);
+  return simulateShadeWall(clamped, options, moireCavityRadius(clamped), clamped);
+}
+
+export function simulateWaveProjection(
+  params: WaveShadeParams,
+  options: MoireProjectionOptions = {},
+): IlluminationMap {
+  const clamped = clampWaveShadeParams(params);
+  return simulateShadeWall(clamped, options, waveCavityRadius(clamped));
+}
+
+function simulateShadeWall(
+  clamped: WaveShadeParams,
+  options: MoireProjectionOptions,
+  cavityRadius: number,
+  moire?: MoireShadeParams,
+): IlluminationMap {
   const { height, waves, amplitude } = clamped;
-  const innerBase = moireInnerBaseRadius(clamped);
   const resolution = Math.min(220, Math.max(64, Math.round(options.resolution ?? 160)));
   const columns = resolution, rows = resolution;
   const rays = options.rays ?? 160000;
-  const bulbRadius = Math.max(1, Math.min(options.bulbRadius ?? 12, moireCavityRadius(clamped) - 1));
+  const bulbRadius = Math.max(1, Math.min(options.bulbRadius ?? 12, cavityRadius - 1));
   const distance = Math.max(options.distance ?? 220, 80);
   const bulbY = height * 0.45;
   const centre = Math.max(clamped.baseRadius - amplitude, 6);
   const minWallHalfAngle = Math.PI / 3;
   const extent = Math.max(height * distance / centre * 1.3, 2 * distance * Math.tan(minWallHalfAngle));
   const cellSize = extent / columns;
-  const shells = [{ ...clamped, baseRadius: innerBase, waves: waves + clamped.beat }, clamped];
+  const shells = moire ? [{ ...clamped, baseRadius: moireInnerBaseRadius(moire), waves: waves + moire.beat }, clamped] : [];
+  const minInnerRadius = Math.max(6, clamped.baseRadius + Math.min(0, clamped.waist) - amplitude) - wallThickness;
+  const wallSlope = waveShadeSlope(clamped);
+
+  const reachesBottom = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => {
+    if (dz >= 0) return false;
+    const bottom = -oz / dz;
+    const radialSpeed = Math.hypot(dx, dy);
+    if (radialSpeed === 0 || Math.hypot(ox + bottom * dx, oy + bottom * dy) < minInnerRadius) return true;
+
+    // Start where the ray leaves the guaranteed clear cylinder. After that,
+    // bound how fast the radial clearance can shrink, including the changing azimuth.
+    const along = (ox * dx + oy * dy) / radialSpeed;
+    const across = (ox * dy - oy * dx) / radialSpeed;
+    let t = (Math.sqrt(Math.max(0, minInnerRadius ** 2 - across ** 2)) - along) / radialSpeed;
+    const maxClosingSpeed = radialSpeed + wallSlope * -dz
+      + amplitude * waves * Math.abs(across) * radialSpeed / minInnerRadius ** 2;
+    while (t <= bottom) {
+      const x = ox + t * dx, y = oy + t * dy;
+      const clearance = waveShadeRadius(Math.atan2(y, x), oz + t * dz, clamped) - wallThickness - Math.hypot(x, y);
+      if (clearance <= 0.02) return false;
+      t += clearance / maxClosingSpeed;
+    }
+    return true;
+  };
 
   // Fixed-point solve of the first crossing of the wavy shell along a ray.
   const crossing = (
@@ -865,18 +905,20 @@ export function simulateMoireProjection(
         const dirX = ddx / length, dirY = ddy / length, dirZ = ddz / length;
         const rayLength = span / cosine;
         const ox = wx - rayLength * dirX, oy = wy - rayLength * dirY, oz = wz - rayLength * dirZ;
-        let blocked = false;
-        for (const shell of shells) {
-          for (const inset of [wallThickness, 0]) {
-            const hit = crossing(ox, oy, oz, dirX, dirY, dirZ, shell, inset);
-            if (!hit || !moireSlitOpen(shell, clamped.gap, hit.theta, hit.z, hit.rho)) {
-              blocked = true;
-              break;
+        if (moire) {
+          let blocked = false;
+          for (const shell of shells) {
+            for (const inset of [wallThickness, 0]) {
+              const hit = crossing(ox, oy, oz, dirX, dirY, dirZ, shell, inset);
+              if (!hit || !moireSlitOpen(shell, moire.gap, hit.theta, hit.z, hit.rho)) {
+                blocked = true;
+                break;
+              }
             }
+            if (blocked) break;
           }
-          if (blocked) break;
-        }
-        if (blocked) continue;
+          if (blocked) continue;
+        } else if (!reachesBottom(ox, oy, oz, dirX, dirY, dirZ)) continue;
         // Radiance weighted by the cosine of incidence on the wall.
         sum += Math.abs(dirX);
       }

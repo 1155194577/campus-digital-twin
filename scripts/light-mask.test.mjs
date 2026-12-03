@@ -23,6 +23,7 @@ import {
   moireInnerBaseRadius,
   shadeStyles,
   simulateMoireProjection,
+  simulateWaveProjection,
   simulateIlluminance,
   waveShadeOverhang,
   waveShadeRadius,
@@ -35,6 +36,8 @@ const en = JSON.parse(readFileSync(new URL("app/i18n/en.json", root), "utf8"));
 const zh = JSON.parse(readFileSync(new URL("app/i18n/zh.json", root), "utf8"));
 const landing = readFileSync(new URL("components/landing.tsx", root), "utf8");
 const page = readFileSync(new URL("app/light-mask/page.tsx", root), "utf8");
+const shapeWorker = readFileSync(new URL("app/light-mask/buildMaskSolid.worker.ts", root), "utf8");
+const wallWorker = readFileSync(new URL("app/light-mask/wallProjection.worker.ts", root), "utf8");
 
 test("the landing page links the light mask studio with copy in both languages", () => {
   assert.ok(landing.includes('"/light-mask"'), "landing.tsx must link /light-mask");
@@ -404,12 +407,12 @@ test("the cable bore stays open without cutting through narrow wave walls", asyn
 });
 
 test("the wave mode is wired into the studio page and landing copy", () => {
-  assert.match(page, /buildWaveShadeSTL/);
-  assert.match(page, /buildWaveShadeSolid|buildMaskSolid/);
+  assert.match(shapeWorker, /buildWaveShadeSTL/);
+  assert.match(shapeWorker, /buildWaveShadeSolid/);
   assert.match(page, /waveShadeSupportFree/);
   assert.match(page, /clampWaveShadeParams/);
-  assert.match(page, /Helical twist k/);
-  assert.match(page, /45/);
+  assert.match(page, /copy.twist/);
+  assert.match(page, /0\.45/);
   assert.match(page, /kind: "wave"/);
   assert.match(page, /shadeStyles/);
   assert.ok(shadeStyles.includes("wave"));
@@ -419,16 +422,44 @@ test("the wave mode is wired into the studio page and landing copy", () => {
   assert.deepEqual(Object.keys(en.work.items[4]), Object.keys(zh.work.items[4]));
 });
 
-test("the light mask page renders the tracer controls and physics notes", () => {
-  assert.match(page, /simulateIlluminance/);
-  assert.match(page, /designMask/);
-  assert.match(page, /buildMaskSTL/);
+test("the studio runs live previews and interactive actions off the main thread", () => {
+  assert.match(wallWorker, /simulateIlluminance/);
+  assert.match(wallWorker, /simulateWaveProjection/);
+  assert.match(wallWorker, /designMask/);
+  assert.match(shapeWorker, /buildMaskSTL/);
   assert.match(page, /buildMaskSolid/);
   assert.match(page, /new Worker\(new URL\("\.\/buildMaskSolid\.worker\.ts", import\.meta\.url\)\)/);
   assert.match(page, /MaskScene/);
   assert.match(page, /bulbOn/);
-  assert.match(page, /Lambertian/i);
-  assert.match(page, /penumbra|inverse-square/i);
+  assert.match(page, /worker.postMessage\(wallRequest\)/);
+  assert.match(page, /\[wallRequest, wallKey\]/);
+  assert.doesNotMatch(page, /runTrace|runProject/);
+  assert.deepEqual(Object.keys(en.lightMask), Object.keys(zh.lightMask));
+  assert.deepEqual(Object.keys(en.lightMask.style), shadeStyles);
+  assert.deepEqual(Object.keys(zh.lightMask.style), shadeStyles);
+});
+
+test("the studio displays the last completed mesh while the next one is pending or fails", () => {
+  assert.match(page, /solid: solid \?\? previous\?\.solid \?\? null/);
+  assert.match(page, /<MaskScene solid=\{preview\?\.solid \?\? null\}/);
+});
+
+test("wave shade casts a pattern from its open bottom that responds to shape changes", () => {
+  const options = { distance: 420, bulbRadius: 10, resolution: 64, rays: 8192 };
+  const map = simulateWaveProjection(defaultWaveShadeParams, options);
+  const shorter = simulateWaveProjection({ ...defaultWaveShadeParams, height: 60 }, options);
+  assert.ok(map.peak > 0);
+  assert.ok(shorter.peak > 0);
+  assert.ok(map.energy.subarray(0, map.energy.length / 2).every(energy => energy === 0));
+  assert.notDeepEqual(map.energy, shorter.energy);
+});
+
+test("wave shade blocks a ray that hits a deep twist before re-entering the cavity", () => {
+  const params = { baseRadius: 30, waist: 0, height: 60, waves: 3, amplitude: 15, twist: 3 };
+  const map = simulateWaveProjection(params, { distance: 420, bulbRadius: 1, resolution: 64, rays: 64 ** 2 });
+  // This pixel's single ray is inside the rim at the bottom but crosses a trough above it.
+  assert.equal(map.energy[41 * map.columns + 34], 0);
+  assert.ok(map.peak > 0);
 });
 
 test("moire shade parameters clamp and the slit lattice maths is exact", () => {
@@ -629,14 +660,14 @@ test("short moire shades capture sideways beams on the wall", () => {
 
 test("the moire mode is wired into the studio page, worker and styles", () => {
   assert.match(page, /setWave\(current => \(\{ \.\.\.current, \.\.\.changes \}\)\);/, "wave edits preserve other shared inputs");
-  assert.match(page, /buildMoireShadeSTL/);
-  assert.match(page, /simulateMoireProjection/);
+  assert.match(shapeWorker, /buildMoireShadeSTL/);
+  assert.match(wallWorker, /simulateMoireProjection/);
   assert.match(page, /bulbRadius: visualBulbRadius/);
   assert.match(page, /canvas.width = columns;\s+canvas.height = rows;/);
   assert.match(page, /kind: "moire"/);
-  assert.match(page, /Shell clearance/);
-  assert.match(page, /Moir\u00e9 beat/);
-  assert.match(page, /Project the moir\u00e9/);
+  assert.match(page, /copy.gap/);
+  assert.match(page, /copy.arms/);
+  assert.doesNotMatch(page, /Project the moir\u00e9/);
   assert.match(page, /sim-split/);
   assert.match(page, /moireCavityRadius/);
   const worker = readFileSync(new URL("app/light-mask/buildMaskSolid.worker.ts", root), "utf8");
