@@ -1,0 +1,12 @@
+{
+  "dataSuffixes": {
+    ".glb": "model/gltf-binary",
+    ".bin": "application/octet-stream",
+    ".laz": "application/octet-stream",
+    "-aerial.webp": "image/webp"
+  },
+  "exactPaths": {
+    "sql-wasm.wasm": "application/wasm",
+    "data/hkstp-companies.json": "application/json"
+  }
+}

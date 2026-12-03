@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { assetUrl } from "@/lib/asset-url";
 import { BusFront, Cctv, ChevronsUp, Coffee, DoorOpen, Footprints, IceCreamCone, MoveHorizontal, MoveVertical, Toilet, TrainFront, TrendingUp, Utensils, UtensilsCrossed, Wine } from "lucide-react";
 import { accessibilityKinds, deviceLabel, projectDevice } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind } from "@/lib/campus-accessibility";
@@ -622,7 +623,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       const loadGate = async () => {
         const [{ GLTFLoader }, response] = await Promise.all([
           import("three/addons/loaders/GLTFLoader.js"),
-          fetch(gateOfWisdomAsset, { signal }),
+          fetch(assetUrl(gateOfWisdomAsset), { signal }),
         ]);
         if (!response.ok) throw new Error("Gate model request failed");
         const { scene: asset } = await new GLTFLoader().parseAsync(await response.arrayBuffer(), "");
@@ -783,7 +784,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     const controller = new AbortController();
     let cloud: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | undefined;
     const load = async () => {
-      const response = await fetch(`/data/${campus.id}-point-cloud.bin`, { signal: controller.signal });
+      const response = await fetch(assetUrl(`/data/${campus.id}-point-cloud.bin`), { signal: controller.signal });
       if (!response.ok) throw new Error("Point cloud request failed");
       const buffer = await response.arrayBuffer();
       if (controller.signal.aborted) return;
@@ -841,7 +842,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       ]);
       const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
       const tiles = await Promise.allSettled(landsdBuildingFiles(campus.id).map(async url => {
-        const response = await fetch(url, { signal: controller.signal });
+        const response = await fetch(assetUrl(url), { signal: controller.signal });
         if (!response.ok) throw new Error("LandsD model request failed");
         return loader.parseAsync(await response.arrayBuffer(), "");
       }));
