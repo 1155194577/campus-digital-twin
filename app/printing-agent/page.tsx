@@ -17,11 +17,11 @@ import { VoiceBackendError, VoiceInput, cancelSpeech, checkVoiceAvailable, speak
 import type { VoiceSegment } from "@/lib/voice-client";
 import type { Campus } from "@/lib/types";
 
-type Attachment = { filename: string; url: string; stats: PrintStats; notes: string[] };
+type Attachment = { filename: string; url: string; stats: PrintStats; notes: string[]; colorExport: ToolAttachment["colorExport"] };
 type Message = { id: number; from: "agent" | "user"; text: string; attachment?: Attachment };
 type TerrainGrid = Awaited<ReturnType<typeof loadTerrain>>;
 
-const GREETING_TEXT = "Hi! I am the meshPotato printing agent. Tell me which part of the CUHK campus you want and I will build a solid STL you can hand to a print shop or run on the Creality K1C in the University Library.";
+const GREETING_TEXT = "Hi! I am the meshPotato printing agent. Tell me which part of CUHK you want, then download a solid STL for the library’s Creality K1C or a 4-color 3MF for a multi-material printer.";
 
 const QUICK_PROMPTS = [
   "Print New Asia College",
@@ -33,6 +33,56 @@ const MAX_ROUNDS = 4;
 const HISTORY_LIMIT = 24;
 
 const formatBytes = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+
+function ColorDownload({ campus, attachment, registerUrl }: {
+  campus: Campus;
+  attachment: Attachment;
+  registerUrl: (url: string) => boolean;
+}) {
+  const [working, setWorking] = useState(false);
+  const [download, setDownload] = useState<{ url: string; filename: string } | null>(null);
+  const [error, setError] = useState("");
+
+  const exportColor = async () => {
+    setWorking(true);
+    setError("");
+    try {
+      const { buildCampus3MF } = await import("@/lib/campus-3mf");
+      const { bounds, targetSize, terrain } = attachment.colorExport;
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const { data, filename } = await buildCampus3MF(campus, bounds, {
+        targetSize, terrain, filename: attachment.filename.replace(/\.stl$/i, "-4-color.3mf"),
+      });
+      const url = URL.createObjectURL(new Blob([data], { type: "model/3mf" }));
+      if (!registerUrl(url)) return;
+      setDownload({ url, filename });
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not build the 3MF.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  return (
+    <>
+      {download ? (
+        <a className="pa-download pa-color-download" href={download.url} download={download.filename}>
+          <Download size={14} aria-hidden="true" /> Download 4-color .3MF
+        </a>
+      ) : (
+        <button type="button" className="pa-download pa-color-download" disabled={working} onClick={() => void exportColor()}>
+          {working ? <LoaderCircle size={14} className="pa-spinner" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
+          {working ? "Building 3MF…" : "Download 4-color .3MF"}
+        </button>
+      )}
+      {error && <p role="status">{error}</p>}
+    </>
+  );
+}
 
 export default function PrintingAgentPage() {
   const [messages, setMessages] = useState<Message[]>([{ id: 0, from: "agent", text: GREETING_TEXT }]);
@@ -120,7 +170,16 @@ export default function PrintingAgentPage() {
     const url = URL.createObjectURL(new Blob([data], { type: "model/stl" }));
     downloadUrls.current.add(url);
     setViewerModel({ data, filename: model.filename });
-    return { filename: model.filename, url, stats: model.stats, notes: model.notes };
+    return { filename: model.filename, url, stats: model.stats, notes: model.notes, colorExport: model.colorExport };
+  };
+
+  const registerColorUrl = (url: string) => {
+    if (!mountedRef.current) {
+      URL.revokeObjectURL(url);
+      return false;
+    }
+    downloadUrls.current.add(url);
+    return true;
   };
 
   const localTurn = async (text: string, signal: AbortSignal) => {
@@ -139,7 +198,10 @@ export default function PrintingAgentPage() {
       const grid = terrain ?? await ensureTerrain();
       await new Promise(resolve => setTimeout(resolve, 30));
       const filename = `cuhk-${request.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${targetSize}mm.stl`;
-      const model = await buildCampusSTL(campus, request.bounds, { targetSize, terrain: grid, filename });
+      const model: ToolAttachment = {
+        ...await buildCampusSTL(campus, request.bounds, { targetSize, terrain: grid, filename }),
+        colorExport: { bounds: request.bounds, targetSize, terrain: grid },
+      };
       if (signal.aborted) return;
       const attachment = toAttachment(model);
       appendAgentMessage(`${request.label} is ready: ${model.stats.buildings} buildings, ${model.stats.triangles.toLocaleString()} triangles, ${model.stats.width.toFixed(0)} × ${model.stats.depth.toFixed(0)} × ${model.stats.height.toFixed(0)} mm, ${formatBytes(model.stats.bytes)}. It fits the ${printerBed.width} × ${printerBed.depth} × ${printerBed.height} mm K1C plate and carries a solid 4 mm base for bed adhesion.${model.notes.length ? ` ${model.notes.join(" ")}` : ""}`, { attachment });
@@ -378,9 +440,20 @@ export default function PrintingAgentPage() {
                 <div className="pa-bubble">
                   <p>{message.text}</p>
                   {message.attachment && (
-                    <a className="pa-download" href={message.attachment.url} download={message.attachment.filename}>
-                      <Download size={14} aria-hidden="true" /> Download {message.attachment.filename}
-                    </a>
+                    <>
+                      <div className="pa-downloads">
+                        <a className="pa-download" href={message.attachment.url} download={message.attachment.filename}>
+                          <Download size={14} aria-hidden="true" /> Download {message.attachment.filename}
+                        </a>
+                        {campus && <ColorDownload campus={campus} attachment={message.attachment} registerUrl={registerColorUrl} />}
+                      </div>
+                      <p className="pa-print-note">
+                        The 3MF separates mapped buildings, roads and terrain, water, and green spaces. Some selections use fewer colors.
+                        On the single-extruder K1C, pause at chosen layer heights to swap filament for horizontal color bands;
+                        this cannot reproduce colors side by side on the same layer.
+                        {!message.attachment.colorExport.terrain && " For a two-color flat STL, swap at the first layer above the 4 mm base."}
+                      </p>
+                    </>
                   )}
                 </div>
               </div>
