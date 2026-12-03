@@ -370,6 +370,31 @@ test("wave STL facets form a closed surface at defaults and slider extremes with
   }
 });
 
+test("the cable bore stays open without cutting through narrow wave walls", async () => {
+  for (const waist of [-20, 0, 20]) {
+    const params = { baseRadius: 30, waist, waves: 16, amplitude: 15, twist: 3, height: 60 };
+    const { positions, indices } = await buildWaveShadeSolid(params);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(positions, 3));
+    geometry.setIndex(new BufferAttribute(indices, 1));
+    const material = new MeshBasicMaterial({ side: DoubleSide });
+    const mesh = new Mesh(geometry, material);
+    try {
+      const z = params.height - 3.5;
+      const theta = (1.5 * Math.PI - 2 * Math.PI * params.twist * z / params.height) / params.waves;
+      const ray = new Raycaster(new Vector3(0, 0, z), new Vector3(Math.cos(theta), Math.sin(theta), 0));
+      const hits = ray.intersectObject(mesh);
+      assert.equal(hits.length, 2, `waist ${waist}: trough below the flange must have an inner and outer wall`);
+      assert.ok(Math.abs(hits[1].distance - hits[0].distance - 3) < 0.1, `waist ${waist}: trough must retain its wall thickness`);
+      const cable = new Raycaster(new Vector3(1, 0.2, params.height + 25), new Vector3(0, 0, -1));
+      assert.equal(cable.intersectObject(mesh).length, 0, `waist ${waist}: cable bore must remain open`);
+    } finally {
+      geometry.dispose();
+      material.dispose();
+    }
+  }
+});
+
 test("the wave mode is wired into the studio page and landing copy", () => {
   assert.match(page, /buildWaveShadeSTL/);
   assert.match(page, /buildWaveShadeSolid|buildMaskSolid/);

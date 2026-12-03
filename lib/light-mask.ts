@@ -446,11 +446,14 @@ export async function buildWaveShadeSolid(params: WaveShadeParams): Promise<Mask
   const levels = Math.min(100, Math.max(60, Math.round(height / 2)));
   const flangeBase = height - wallThickness;
   const tubeTop = height - wallThickness / 2;
+  const levelHeight = tubeTop / levels;
 
   const positions: number[] = [];
   let maxBandRadius = 0;
+  let minBandInnerRadius = Infinity;
+  const firstBandLevel = Math.floor(flangeBase / levelHeight);
   for (let j = 0; j <= levels; j++) {
-    const z = (tubeTop * j) / levels;
+    const z = j * levelHeight;
     for (let i = 0; i < segments; i++) {
       const theta = (2 * Math.PI * i) / segments;
       const radius = waveShadeRadius(theta, z, clamped);
@@ -459,6 +462,7 @@ export async function buildWaveShadeSolid(params: WaveShadeParams): Promise<Mask
       const bore = Math.max(radius - wallThickness, 3);
       positions.push(bore * cosine, bore * sine, z);
       if (z >= flangeBase) maxBandRadius = Math.max(maxBandRadius, radius);
+      if (j >= firstBandLevel) minBandInnerRadius = Math.min(minBandInnerRadius, bore);
     }
   }
   const outerAt = (j: number, i: number) => 2 * (j * segments + (i % segments));
@@ -496,9 +500,12 @@ export async function buildWaveShadeSolid(params: WaveShadeParams): Promise<Mask
       vertProperties: new Float32Array(positions),
       triVerts: new Uint32Array(triangles),
     })));
-    // Overlap the tube and collar with the flange before cutting the cable bore.
     const widest = maxBandRadius + 0.5;
-    const flangeProfile: Array<[number, number]> = [[0, flangeBase], [widest, flangeBase], [widest, height], [0, height]];
+    // Keep the flange bore inside even the narrowest flute, including clearance for the faceted wall.
+    const boreRadius = Math.min(cableRadius, minBandInnerRadius - 0.5);
+    const flangeProfile: Array<[number, number]> = [
+      [boreRadius, flangeBase], [widest, flangeBase], [widest, height], [boreRadius, height],
+    ];
     const flange = own(Manifold.revolve(own(new CrossSection(flangeProfile, "Positive")), 96));
     const collarProfile: Array<[number, number]> = [
       [collarInner, tubeTop],
@@ -509,12 +516,7 @@ export async function buildWaveShadeSolid(params: WaveShadeParams): Promise<Mask
       [collarInner, height + collarHeight],
     ];
     const collar = own(Manifold.revolve(own(new CrossSection(collarProfile, "Positive")), 80));
-    const joined = own(Manifold.union([tube, flange, collar]));
-    const cableCylinder = own(Manifold.cylinder(wallThickness + 2, cableRadius, cableRadius, 64));
-    // Stagger the cutter's facets so their vertices don't coincide with the wave mesh.
-    const offsetCable = own(cableCylinder.rotate([0, 0, 2]));
-    const cable = own(offsetCable.translate([0, 0, flangeBase - 1]));
-    const model = own(joined.subtract(cable));
+    const model = own(Manifold.union([tube, flange, collar]));
     if (model.status() !== "NoError" || model.isEmpty()) {
       throw new Error("Wave shade solid is not printable.");
     }

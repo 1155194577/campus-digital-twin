@@ -311,7 +311,7 @@ export default function LightMaskPage() {
           makes the surface close seamlessly at θ = 0 and 2π, A sets the flute depth, and the twist k helically rotates the pattern as it
           rises (k = 0 gives vertical flutes). The studio bounds the wall lean against the 45° support-free limit. This check is for the wall only;
           the circular mounting flange can still need support, so check the complete model in your slicer rather than using spiral vase mode.
-          The STL is the wavy 3 mm-wall tube shown above, joined to the flange and the same fixed-size socket collar and cable bore as the dished masks.
+          The STL is the wavy 3 mm-wall tube shown above, joined to a fixed-size socket collar and a flange whose cable bore is sized to clear the flutes.
           Check the fit and use only with a suitable low-temperature light source.
         </p> : <p className="sim-note">
           Rays sample the apparent disk of the spherical Lambertian bulb from the wall. The bulb’s solid angle and each ray’s
