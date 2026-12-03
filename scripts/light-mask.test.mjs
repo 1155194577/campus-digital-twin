@@ -605,6 +605,18 @@ test("the analytic moire projection renders a beat pattern on the wall", () => {
   assert.notDeepEqual(smallBulb.energy, map.energy, "the selected bulb size changes the slit penumbra");
 });
 
+test("short moire shades capture sideways beams on the wall", () => {
+  const distance = 420;
+  const params = { ...defaultMoireShadeParams, height: 60, waves: 3 };
+  const map = simulateMoireProjection(params, { distance, bulbRadius: 2 });
+  assert.ok(map.peak > 0, "the short shade must not produce a blank projection");
+  const offAxisLit = map.energy.some((energy, i) => {
+    const wallY = ((i % map.columns + 0.5) / map.columns - 0.5) * map.extent;
+    return energy > 0 && Math.abs(wallY) > distance;
+  });
+  assert.ok(offAxisLit, "the wall must capture light past 45° from its normal");
+});
+
 test("the moire mode is wired into the studio page, worker and styles", () => {
   assert.match(page, /buildMoireShadeSTL/);
   assert.match(page, /simulateMoireProjection/);

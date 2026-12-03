@@ -785,7 +785,8 @@ export function simulateMoireProjection(
   const distance = Math.max(options.distance ?? 220, 80);
   const bulbY = height * 0.45;
   const centre = Math.max(clamped.baseRadius - amplitude, 6);
-  const extent = height * distance / centre * 1.3;
+  const minWallHalfAngle = Math.PI / 3;
+  const extent = Math.max(height * distance / centre * 1.3, 2 * distance * Math.tan(minWallHalfAngle));
   const cellSize = extent / columns;
   const shells = [{ ...clamped, baseRadius: innerBase, waves: waves + clamped.beat }, clamped];
 
