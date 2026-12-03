@@ -7,16 +7,24 @@ import { ArrowLeft, Download, Lightbulb, LightbulbOff, LoaderCircle, Sparkles } 
 import type { MaskSolidRequest, MaskSolidResponse } from "./buildMaskSolid.worker";
 import {
   buildMaskSTL,
+  buildMoireShadeSTL,
   buildWaveShadeSTL,
+  clampMoireShadeParams,
   clampWaveShadeParams,
   defaultMaskParams,
+  defaultMoireShadeParams,
   defaultTraceRays,
   defaultWaveShadeParams,
   designMask,
   eleganceScore,
   maskHoles,
   maskRadius,
+  moireCavityRadius,
+  moireOpenFraction,
+  moireSlitRows,
   simulateIlluminance,
+  simulateMoireProjection,
+  waveCavityRadius,
   waveShadeOverhang,
   waveShadeSupportFree,
   shadeStyles,
@@ -25,6 +33,7 @@ import {
   type MaskPrintStats,
   type MaskSolid,
   type MaskStyle,
+  type MoireShadeParams,
   type WaveShadeParams,
 } from "@/lib/light-mask";
 
@@ -74,22 +83,42 @@ function drawWall(canvas: HTMLCanvasElement, map: IlluminationMap, params: MaskP
 export default function LightMaskPage() {
   const [params, setParams] = useState(defaultMaskParams);
   const [map, setMap] = useState<IlluminationMap | null>(null);
-  const [busy, setBusy] = useState<null | "trace" | "design" | "stl">(null);
+  const [busy, setBusy] = useState<null | "trace" | "design" | "project" | "stl">(null);
   const [progress, setProgress] = useState("");
   const [readout, setReadout] = useState<string | null>(null);
   const [download, setDownload] = useState<{ url: string; stats: MaskPrintStats } | null>(null);
   const [wave, setWave] = useState<WaveShadeParams>(defaultWaveShadeParams);
+  const [moire, setMoire] = useState<Pick<MoireShadeParams, "gap" | "beat">>({
+    gap: defaultMoireShadeParams.gap,
+    beat: defaultMoireShadeParams.beat,
+  });
   const [preview, setPreview] = useState<{ key: string; solid: MaskSolid | null } | null>(null);
   const [bulbOn, setBulbOn] = useState(true);
   const wallCanvas = useRef<HTMLCanvasElement>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { style, holes, holeRadius, patternRadius } = params;
   const isWave = style === "wave";
+  const isMoire = style === "moire";
+  const isWaveOrMoire = isWave || isMoire;
+  const moireParams = useMemo<MoireShadeParams>(
+    () => clampMoireShadeParams({ ...wave, ...moire }),
+    [wave, moire],
+  );
   const shape = useMemo(() => ({ style, holes, holeRadius, patternRadius }), [style, holes, holeRadius, patternRadius]);
   const request = useMemo<MaskSolidRequest>(
-    () => (isWave ? { kind: "wave", params: clampWaveShadeParams(wave) } : { kind: "mask", params: shape }),
-    [isWave, shape, wave],
+    () => (isWave
+      ? { kind: "wave", params: clampWaveShadeParams(wave) }
+      : isMoire
+        ? { kind: "moire", params: moireParams }
+        : { kind: "mask", params: shape }),
+    [isWave, isMoire, shape, wave, moireParams],
   );
+  // The bulb must fit inside the shade's cavity; keep the visual size honest.
+  const visualBulbRadius = Math.max(1, isWave
+    ? Math.min(params.bulbRadius, waveCavityRadius(wave) - 2)
+    : isMoire
+      ? Math.min(params.bulbRadius, moireCavityRadius(moireParams) - 2)
+      : params.bulbRadius);
   const previewKey = useMemo(() => `${request.kind}:${JSON.stringify(request.params)}`, [request]);
   const currentPreview = preview?.key === previewKey ? preview : null;
 
@@ -145,6 +174,13 @@ export default function LightMaskPage() {
     setDownload(null);
   };
 
+  const changeMoire = (changes: Partial<Pick<MoireShadeParams, "gap" | "beat">>) => {
+    setMoire(current => ({ ...current, ...changes }));
+    setMap(null);
+    setReadout(null);
+    setDownload(null);
+  };
+
   const trace = (nextParams: MaskParams = params) => {
     const result = simulateIlluminance(nextParams);
     setMap(result);
@@ -161,6 +197,24 @@ export default function LightMaskPage() {
     setProgress(`Tracing ${defaultTraceRays.toLocaleString("en")} rays…`);
     pending.current = setTimeout(() => {
       trace();
+      setBusy(null);
+      setProgress("");
+    }, 30);
+  };
+
+  const runProject = () => {
+    if (busy) return;
+    setBusy("project");
+    setProgress("Projecting the moiré lattices onto the wall…");
+    pending.current = setTimeout(() => {
+      const projection = simulateMoireProjection(moireParams, { distance: params.wallDistance });
+      setMap(projection);
+      setReadout(
+        `Two slit lattices (${moireParams.waves} outer + ${moireParams.waves + moireParams.beat} inner waves) beat into ` +
+        `${moireParams.beat} moiré arm${moireParams.beat > 1 ? "s" : ""}: pattern contrast ${projection.contrast.toFixed(2)}, ` +
+        `${(projection.coverage * 100).toFixed(0)} % of the wall lit through aligned slits, ` +
+        `${(moireOpenFraction(moireParams) * 100).toFixed(0)} % of each shell cut away.`,
+      );
       setBusy(null);
       setProgress("");
     }, 30);
@@ -191,12 +245,16 @@ export default function LightMaskPage() {
     setBusy("stl");
     setProgress("Building the printable solid…");
     try {
-      const { data, stats } = isWave ? await buildWaveShadeSTL(wave) : await buildMaskSTL(params);
+      const { data, stats } = isWave
+        ? await buildWaveShadeSTL(wave)
+        : isMoire
+          ? await buildMoireShadeSTL(moireParams)
+          : await buildMaskSTL(params);
       const blob = new Blob([data.slice()], { type: "model/stl" });
       setDownload({ url: URL.createObjectURL(blob), stats });
     } catch {
-      setReadout(isWave
-        ? "The current wave shade could not be turned into a printable solid. Try gentler parameters."
+      setReadout(isWaveOrMoire
+        ? "The current shade could not be turned into a printable solid. Try gentler parameters."
         : "The current mask could not be turned into a printable solid. Try different hole sizes.");
     } finally {
       setBusy(null);
@@ -207,7 +265,7 @@ export default function LightMaskPage() {
   const setStyle = (style: MaskStyle) => {
     const next = { ...params, style };
     changeParams({ style });
-    if (style !== "wave") trace(next);
+    if (style !== "wave" && style !== "moire") trace(next);
   };
 
   return (
@@ -219,7 +277,9 @@ export default function LightMaskPage() {
           <p>Physically based illumination design: trace rays from a Lambertian bulb through a pierced mask onto the wall.</p>
         </div>
       </header>
-      <div className="pa-panel sim-panel">
+      <div className="pa-panel sim-panel sim-wide">
+        {progress && <p className="sim-progress" role="status">{progress}</p>}
+        <div className="sim-split">
         <section className="sim-controls" aria-label="Mask parameters">
           <div className="sim-styles" role="group" aria-label="Mask style">
             {shadeStyles.map(style => (
@@ -229,10 +289,10 @@ export default function LightMaskPage() {
           {params.style === "petals" && <label>Outer hole count <output>{params.holes}</output>
             <input type="range" min={4} max={12} step={1} disabled={busy !== null} value={params.holes} onChange={event => changeParams({ holes: Number(event.target.value) })} />
           </label>}
-          {!isWave && <label>Target hole radius <output>{params.holeRadius.toFixed(1)} mm</output>
+          {!isWaveOrMoire && <label>Target hole radius <output>{params.holeRadius.toFixed(1)} mm</output>
             <input type="range" min={3} max={14} step={0.5} disabled={busy !== null} value={params.holeRadius} onChange={event => changeParams({ holeRadius: Number(event.target.value) })} />
           </label>}
-          {!isWave && <label>Pattern radius <output>{params.patternRadius.toFixed(0)} mm</output>
+          {!isWaveOrMoire && <label>Pattern radius <output>{params.patternRadius.toFixed(0)} mm</output>
             <input type="range" min={30} max={80} step={5} disabled={busy !== null} value={params.patternRadius} onChange={event => changeParams({ patternRadius: Number(event.target.value) })} />
           </label>}
           <label>Emitting bulb radius <output>{params.bulbRadius.toFixed(0)} mm</output>
@@ -241,30 +301,40 @@ export default function LightMaskPage() {
           {!isWave && <label>Mask-to-wall distance <output>{params.wallDistance.toFixed(0)} mm</output>
             <input type="range" min={200} max={900} step={20} disabled={busy !== null} value={params.wallDistance} onChange={event => changeParams({ wallDistance: Number(event.target.value) })} />
           </label>}
-          {isWave && <label>Base radius <output>{wave.baseRadius.toFixed(0)} mm</output>
+          {isWaveOrMoire && <label>Base radius <output>{wave.baseRadius.toFixed(0)} mm</output>
             <input type="range" min={30} max={80} step={1} disabled={busy !== null} value={wave.baseRadius} onChange={event => changeWave({ baseRadius: Number(event.target.value) })} />
           </label>}
-          {isWave && <label>Waist curvature B <output>{wave.waist > 0 ? `+${wave.waist.toFixed(0)}` : wave.waist.toFixed(0)} mm</output>
+          {isWaveOrMoire && <label>Waist curvature B <output>{wave.waist > 0 ? `+${wave.waist.toFixed(0)}` : wave.waist.toFixed(0)} mm</output>
             <input type="range" min={-20} max={clampWaveShadeParams({ ...wave, waist: 20 }).waist} step={1} disabled={busy !== null} value={wave.waist} onChange={event => changeWave({ waist: Number(event.target.value) })} />
           </label>}
-          {isWave && <label>Wave count n <output>{wave.waves}</output>
+          {isWaveOrMoire && <label>Wave count n <output>{wave.waves}</output>
             <input type="range" min={3} max={16} step={1} disabled={busy !== null} value={wave.waves} onChange={event => changeWave({ waves: Number(event.target.value) })} />
           </label>}
-          {isWave && <label>Wave amplitude A <output>{wave.amplitude.toFixed(1)} mm</output>
+          {isWaveOrMoire && <label>Wave amplitude A <output>{wave.amplitude.toFixed(1)} mm</output>
             <input type="range" min={0} max={15} step={0.5} disabled={busy !== null} value={wave.amplitude} onChange={event => changeWave({ amplitude: Number(event.target.value) })} />
           </label>}
-          {isWave && <label>Helical twist k <output>{wave.twist.toFixed(1)} turns</output>
+          {isWaveOrMoire && <label>Helical twist k <output>{wave.twist.toFixed(1)} turns</output>
             <input type="range" min={0} max={3} step={0.1} disabled={busy !== null} value={wave.twist} onChange={event => changeWave({ twist: Number(event.target.value) })} />
           </label>}
-          {isWave && <label>Height H <output>{wave.height.toFixed(0)} mm</output>
+          {isWaveOrMoire && <label>Height H <output>{wave.height.toFixed(0)} mm</output>
             <input type="range" min={60} max={200} step={5} disabled={busy !== null} value={wave.height} onChange={event => changeWave({ height: Number(event.target.value) })} />
           </label>}
+          {isMoire && <label>Shell clearance gap <output>{moire.gap.toFixed(0)} mm</output>
+            <input type="range" min={10} max={30} step={1} disabled={busy !== null} value={moire.gap} onChange={event => changeMoire({ gap: Number(event.target.value) })} />
+          </label>}
+          {isMoire && <label>Moiré beat <output>{moire.beat} arm{moire.beat > 1 ? "s" : ""}</output>
+            <input type="range" min={1} max={3} step={1} disabled={busy !== null} value={moire.beat} onChange={event => changeMoire({ beat: Number(event.target.value) })} />
+          </label>}
           <div className="sim-actions">
-            {!isWave && <button type="button" className="sim-button" onClick={runTrace} disabled={busy !== null}>
+            {!isWaveOrMoire && <button type="button" className="sim-button" onClick={runTrace} disabled={busy !== null}>
               {busy === "trace" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Lightbulb size={15} aria-hidden="true" />}
               Trace illumination
             </button>}
-            {!isWave && <button type="button" className="sim-button" onClick={runDesign} disabled={busy !== null}>
+            {isMoire && <button type="button" className="sim-button" onClick={runProject} disabled={busy !== null}>
+              {busy === "project" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
+              Project the moiré
+            </button>}
+            {!isWaveOrMoire && <button type="button" className="sim-button" onClick={runDesign} disabled={busy !== null}>
               {busy === "design" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
               Design an elegant mask
             </button>}
@@ -278,14 +348,14 @@ export default function LightMaskPage() {
             </button>
           </div>
         </section>
-        {progress && <p className="sim-progress" role="status">{progress}</p>}
         <figure className="sim-scene-figure">
-          <MaskScene solid={currentPreview?.solid ?? null} bulbOn={bulbOn} bulbRadius={params.bulbRadius} bulbY={isWave ? wave.height * 0.45 : undefined} />
+          <MaskScene solid={currentPreview?.solid ?? null} bulbOn={bulbOn} bulbRadius={visualBulbRadius} bulbY={isWaveOrMoire ? wave.height * 0.45 : undefined} />
           {!currentPreview?.solid && <p className="sim-progress" role="status">
             {currentPreview ? "The 3D shade could not be built. Try different settings." : "Building the 3D shade…"}
           </p>}
           <figcaption>3D shade preview · drag to orbit, scroll to zoom · a point light shows the shade’s shadows on the backdrop</figcaption>
         </figure>
+        </div>
         {!isWave && <figure className="sim-figure sim-wall-figure">
           <canvas ref={wallCanvas} width={120} height={120} className="sim-canvas sim-wall" aria-label="Simulated wall illumination behind the light mask" role="img" />
           <figcaption>Wall illuminance · soft shadows from the extended bulb source</figcaption>
@@ -296,6 +366,15 @@ export default function LightMaskPage() {
           (waveShadeSupportFree(wave)
             ? `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° from vertical — passes the 45° support-free wall check`
             : `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° from vertical — exceeds the 45° support-free wall check`)}
+        </p>}
+        {isMoire && <p className="sim-readout" role="status">
+          {`Two coaxial wavy shells share the waist profile: the outer carries ${moireParams.waves} slit rows of ${moireParams.waves} windows, ` +
+          `the inner ${moireParams.waves + moireParams.beat}, so the lattices beat into ${moireParams.beat} rotating moiré arm${moireParams.beat > 1 ? "s" : ""} · ` +
+          `${moireSlitRows(moireParams.height)} rows per shell · ${moire.gap} mm shell clearance · ` +
+          `${(moireOpenFraction(moireParams) * 100).toFixed(0)} % of each shell cut away · ` +
+          (waveShadeSupportFree(wave)
+            ? `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° — passes the 45° support-free wall check`
+            : `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° — exceeds the 45° support-free wall check`)}
         </p>}
         {readout && <p className="sim-readout" role="status">{readout}</p>}
         {download && (
@@ -312,6 +391,14 @@ export default function LightMaskPage() {
           rises (k = 0 gives vertical flutes). The studio bounds the wall lean against the 45° support-free limit. This check is for the wall only;
           the circular mounting flange can still need support, so check the complete model in your slicer rather than using spiral vase mode.
           The STL is the wavy 3 mm-wall tube shown above, joined to a fixed-size socket collar and a flange whose cable bore is sized to clear the flutes.
+          Check the fit and use only with a suitable low-temperature light source.
+        </p> : isMoire ? <p className="sim-note">
+          The moiré shade nests two coaxial wavy shells that share the waist profile and twist but carry different wave counts (n and
+          n + beat), held apart by a guaranteed clearance gap so they never touch. Rows of slit windows are punched through each shell at
+          its wave troughs, and light from the bulb must leave through a window in BOTH lattices: the misaligned lattices beat into rotating
+          moiré arms on the wall. The “Project the moiré” button marches rays from the bulb’s apparent disk through both shells analytically
+          and renders the true beat pattern with its penumbrae, magnified by the mask-to-wall distance. The exported STL contains both
+          shells spliced into one printable solid, welded to the flange, socket collar and cable bore.
           Check the fit and use only with a suitable low-temperature light source.
         </p> : <p className="sim-note">
           Rays sample the apparent disk of the spherical Lambertian bulb from the wall. The bulb’s solid angle and each ray’s

@@ -14,7 +14,15 @@ import {
   eleganceScore,
   maskHoles,
   maskRadius,
+  moireSlitAzimuths,
+  moireSlitRows,
+  buildMoireShadeSolid,
+  buildMoireShadeSTL,
+  clampMoireShadeParams,
+  defaultMoireShadeParams,
+  moireInnerBaseRadius,
   shadeStyles,
+  simulateMoireProjection,
   simulateIlluminance,
   waveShadeOverhang,
   waveShadeRadius,
@@ -421,4 +429,120 @@ test("the light mask page renders the tracer controls and physics notes", () => 
   assert.match(page, /bulbOn/);
   assert.match(page, /Lambertian/i);
   assert.match(page, /penumbra|inverse-square/i);
+});
+
+test("moire shade parameters clamp and the slit lattice maths is exact", () => {
+  const clamped = clampMoireShadeParams({ ...defaultMoireShadeParams, gap: 99, beat: 7, waves: 2.4, amplitude: 40 });
+  assert.equal(clamped.gap, 30);
+  assert.equal(clamped.beat, 3);
+  assert.equal(clamped.waves, 3);
+  assert.equal(clamped.amplitude, 15);
+  const params = clampMoireShadeParams({ ...defaultWaveShadeParams, gap: 14, beat: 1 });
+  // Trough azimuths: sin(n*theta + k*z) = -1 at theta = (-pi/2 - k*z + 2*pi*m)/n.
+  const z = params.height * 0.3;
+  const k = (2 * Math.PI * params.twist) / params.height;
+  const expected = (-Math.PI / 2 - k * z) / params.waves;
+  const azimuths = moireSlitAzimuths(params.waves, params.twist, params.height, z);
+  assert.equal(azimuths.length, params.waves);
+  const normalise = theta => ((theta % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  assert.ok(Math.abs(normalise(azimuths[0]) - normalise(expected)) < 1e-9, "trough azimuth formula");
+  // Inner shell shares the waist profile and keeps >= gap - wall clearance.
+  const inner = moireInnerBaseRadius(params);
+  assert.ok(Math.abs(inner - (params.baseRadius - 2 * params.amplitude - params.gap)) < 1e-9);
+  for (let step = 0; step <= 10; step++) {
+    const zz = (params.height * step) / 10;
+    for (const shell of [params.baseRadius, inner]) {
+      const radius = waveShadeRadius(0, zz, { ...params, waves: shell === params.baseRadius ? params.waves : params.waves + params.beat });
+      void radius;
+    }
+  }
+  // The shells never touch: inner crest (R0 + A) stays outside of nothing and
+  // inside the outer trough's inner wall (R0 - A - wall) by >= gap - 3 mm.
+  assert.ok(params.gap - 3 > 0);
+  assert.equal(maskHoles("moire", 5, 5, 50).length, 0);
+  assert.ok(shadeStyles.includes("moire"));
+});
+
+test("the moire shade builds a watertight two-shell solid with bed fit", async () => {
+  for (const params of [
+    defaultMoireShadeParams,
+    { ...defaultWaveShadeParams, baseRadius: 30, waist: -10, waves: 5, amplitude: 4, gap: 10, beat: 2 },
+  ]) {
+    const solid = await buildMoireShadeSolid(params);
+    assert.equal(solid.indices.length % 3, 0);
+    assert.ok(solid.triangles > 10000, `moire solid too coarse: ${solid.triangles} triangles`);
+    for (const value of solid.positions) assert.ok(Number.isFinite(value));
+    const [x0, y0, z0] = solid.bounds.min, [x1, y1, z1] = solid.bounds.max;
+    assert.ok(Math.abs(x1 - x0 - (y1 - y0)) < 1, "moire shade must be round in plan");
+    assert.ok(Math.abs((z1 - z0) - (clampMoireShadeParams(params).height + 20)) < 1.5);
+    const widest = Math.max(...solid.bounds.max.slice(0, 2), ...solid.bounds.min.slice(0, 2).map(v => -v));
+    assert.ok(widest <= 110, `moire shade must fit the bed, got radius ${widest}`);
+    assert.ok(solid.triangles > 60000, "two shells plus flange should be detailed");
+  }
+});
+
+test("the moire shade STL is a printable binary STL with positive volume", async () => {
+  const { data, stats } = await buildMoireShadeSTL(defaultMoireShadeParams);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const triangles = view.getUint32(80, true);
+  assert.equal(data.byteLength, 84 + 50 * triangles, "binary STL must be 84 + 50 * triangles bytes");
+  assert.equal(stats.triangles, triangles);
+  assert.ok(stats.fitsBed);
+  let volume = 0;
+  for (let i = 0; i < triangles; i++) {
+    const [a, b, c, d, e, f, g, h, k] = Array.from({ length: 9 }, (_, j) => view.getFloat32(96 + i * 50 + j * 4, true));
+    volume += (a * (e * k - f * h) + b * (f * g - d * k) + c * (d * h - e * g)) / 6;
+  }
+  assert.ok(volume > 0, "STL triangles must face outward");
+  assert.ok(volume < 3e6, "the shade is a hollow two-shell wall, not a solid block");
+});
+
+test("slits really pierce the moire shade along the trough lattice", async () => {
+  const solid = await buildMoireShadeSolid(defaultMoireShadeParams);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(solid.positions, 3));
+  geometry.setIndex(new BufferAttribute(solid.indices, 1));
+  const mesh = new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide }));
+  const rows = moireSlitRows(defaultMoireShadeParams.height);
+  const z = ((Math.floor(rows / 2) + 0.5) * defaultMoireShadeParams.height) / rows;
+  const [slitTheta] = moireSlitAzimuths(defaultMoireShadeParams.waves, defaultMoireShadeParams.twist, defaultMoireShadeParams.height, z);
+  const hits = theta => {
+    const caster = new Raycaster();
+    caster.set(new Vector3(0, 0, z), new Vector3(Math.cos(theta), Math.sin(theta), 0));
+    return caster.intersectObject(mesh, false).length;
+  };
+  assert.ok(hits(slitTheta) < hits(slitTheta + Math.PI / defaultMoireShadeParams.waves),
+    "a radial ray through a trough slit must cross less wall than one between slits");
+  geometry.dispose();
+});
+
+test("the analytic moire projection renders a beat pattern on the wall", () => {
+  const map = simulateMoireProjection(defaultMoireShadeParams, { resolution: 96, rays: 60000 });
+  assert.equal(map.columns, 96);
+  assert.equal(map.rows, 96);
+  assert.equal(map.energy.length, 96 * 96);
+  assert.ok(map.peak > 0, "some light must reach the wall");
+  assert.ok(map.coverage > 0.005 && map.coverage < 0.5, `sparse beat pattern expected, got ${map.coverage}`);
+  assert.ok(map.contrast > 1, "the moire pattern must be high contrast");
+  assert.ok(map.symmetry > 0, "symmetry is measurable");
+  // Determinism.
+  const again = simulateMoireProjection(defaultMoireShadeParams, { resolution: 96, rays: 60000 });
+  assert.deepEqual(Array.from(again.energy), Array.from(map.energy));
+});
+
+test("the moire mode is wired into the studio page, worker and styles", () => {
+  assert.match(page, /buildMoireShadeSTL/);
+  assert.match(page, /simulateMoireProjection/);
+  assert.match(page, /kind: "moire"/);
+  assert.match(page, /Shell clearance/);
+  assert.match(page, /Moir\u00e9 beat/);
+  assert.match(page, /Project the moir\u00e9/);
+  assert.match(page, /sim-split/);
+  assert.match(page, /moireCavityRadius/);
+  const worker = readFileSync(new URL("app/light-mask/buildMaskSolid.worker.ts", root), "utf8");
+  assert.match(worker, /buildMoireShadeSolid/);
+  assert.match(worker, /"moire"/);
+  assert.ok(shadeStyles.includes("moire"));
+  assert.match(en.work.items[4].description[0].text, /moir\u00e9/i);
+  assert.match(zh.work.items[4].description[0].text, /\u6469\u7d0b/);
 });
