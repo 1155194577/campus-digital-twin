@@ -89,3 +89,25 @@ test("the client falls back on an unavailable endpoint but not a rejected SQL qu
   mocked.mock.mockImplementation(async () => Response.json({ columns: ["id"], rows: [["cuhk"]], rowCount: 1 }));
   assert.deepEqual((await queryCampusSql("cuhk", "SELECT 1", signal)).rows, [["cuhk"]]);
 });
+
+test("a missing campus snapshot triggers fallback but misspelled table names remain SQL errors", async t => {
+  const unseeded = {
+    CAMPUS_SQL: {
+      prepare: () => ({
+        async raw() {
+          throw new Error("D1_ERROR: no such table: cuhk_buildings: SQLITE_ERROR");
+        },
+      }),
+    },
+  };
+  const fromWorker = t.mock.method(globalThis, "fetch", (_, options) =>
+    worker.fetch(new Request("https://johnny-co.tech/api/sql", options), unseeded));
+  const signal = new AbortController().signal;
+  assert.equal(await queryCampusSql("cuhk", "SELECT id FROM buildings", signal), null);
+
+  fromWorker.mock.mockImplementation((_, options) =>
+    worker.fetch(new Request("https://johnny-co.tech/api/sql", options), env));
+  for (const table of ["cuhk_buildings_typo", '"cuhk_buildings typo"']) {
+    await assert.rejects(queryCampusSql("cuhk", `SELECT id FROM ${table}`, signal), /SQLite could not run the query/);
+  }
+});

@@ -63,6 +63,10 @@ export async function handleSqlRequest(request: Request, db?: CampusDatabase) {
     return new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : "";
+    const missingTable = /\bno such table:\s*([^\r\n]+?)(?=:\s*SQLITE_ERROR\b|$)/i.exec(message)?.[1].trim().toLowerCase();
+    if (sqlTables.some(table => missingTable === `${campus}_${table}`)) {
+      return json({ error: "The campus SQL database is unavailable." }, 503);
+    }
     if (/SQLITE_ERROR|syntax error|no such (column|function|table)|ambiguous column/i.test(message)) {
       return json({ error: "SQLite could not run the query. Check the statement and table names." }, 400);
     }
