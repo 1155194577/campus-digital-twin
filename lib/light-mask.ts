@@ -454,11 +454,14 @@ function wavyTubeMesh(baseRadius: number, params: WaveShadeParams): {
   positions: Float32Array;
   triVerts: Uint32Array;
   maxBandRadius: number;
+  minBandBore: number;
 } {
-  const clamped = clampWaveShadeParams(params);
-  const { height, waves } = clamped;
+  const { height, waves } = params;
   const segments = Math.min(320, Math.max(180, waves * 22));
   const levels = Math.min(100, Math.max(60, Math.round(height / 2)));
+  const flangeBase = height - wallThickness;
+  const tubeTop = height - wallThickness / 2;
+  const levelHeight = tubeTop / levels;
 
   // Vertices MUST be stored blocked (all outer-wall vertices first, then all
   // bore vertices) to match the outerAt/innerAt index math below; an
@@ -466,16 +469,20 @@ function wavyTubeMesh(baseRadius: number, params: WaveShadeParams): {
   const outerPositions: number[] = [];
   const innerPositions: number[] = [];
   let maxBandRadius = 0;
+  let minBandBore = Infinity;
   for (let j = 0; j <= levels; j++) {
-    const z = (height * j) / levels;
+    const z = j * levelHeight;
     for (let i = 0; i < segments; i++) {
       const theta = (2 * Math.PI * i) / segments;
-      const radius = waveShadeRadiusOn(baseRadius, theta, z, clamped);
+      const radius = waveShadeRadiusOn(baseRadius, theta, z, params);
       const cosine = Math.cos(theta), sine = Math.sin(theta);
       outerPositions.push(radius * cosine, radius * sine, z);
       const bore = Math.max(radius - wallThickness, 3);
       innerPositions.push(bore * cosine, bore * sine, z);
-      if (z >= height - wallThickness) maxBandRadius = Math.max(maxBandRadius, radius);
+      if (z + levelHeight >= flangeBase) {
+        maxBandRadius = Math.max(maxBandRadius, radius);
+        minBandBore = Math.min(minBandBore, bore);
+      }
     }
   }
   const positions = outerPositions.concat(innerPositions);
@@ -502,7 +509,7 @@ function wavyTubeMesh(baseRadius: number, params: WaveShadeParams): {
     triangles.push(outerAt(levels, i), outerAt(levels, i + 1), innerAt(levels, i + 1));
     triangles.push(outerAt(levels, i), innerAt(levels, i + 1), innerAt(levels, i));
   }
-  return { positions: new Float32Array(positions), triVerts: new Uint32Array(triangles), maxBandRadius };
+  return { positions: new Float32Array(positions), triVerts: new Uint32Array(triangles), maxBandRadius, minBandBore };
 }
 
 // Appends an axis-aligned-ish box (optionally rotated about z) to a growing
@@ -655,9 +662,16 @@ export const defaultMoireShadeParams: MoireShadeParams = {
 };
 
 export function clampMoireShadeParams(params: MoireShadeParams): MoireShadeParams {
+  const wave = clampWaveShadeParams(params);
+  const minInnerTrough = 12;
+  const gap = Math.min(30, wave.baseRadius - minInnerTrough, Math.max(10, params.gap));
+  const radialBudget = wave.baseRadius - gap - minInnerTrough;
+  const amplitude = Math.min(wave.amplitude, Math.floor(radialBudget * 2 / 3) / 2);
   return {
-    ...clampWaveShadeParams(params),
-    gap: Math.min(30, Math.max(10, params.gap)),
+    ...wave,
+    gap,
+    amplitude,
+    waist: Math.max(wave.waist, Math.ceil(3 * amplitude - radialBudget)),
     beat: Math.min(3, Math.max(1, Math.round(params.beat))),
   };
 }
@@ -687,7 +701,12 @@ export function moireInnerBaseRadius(params: MoireShadeParams): number {
 
 // The bulb and cable live inside the inner shell.
 export function moireCavityRadius(params: MoireShadeParams): number {
-  return Math.max(moireInnerBaseRadius(params) - clampMoireShadeParams(params).amplitude - wallThickness, 4);
+  const clamped = clampMoireShadeParams(params);
+  return moireInnerBaseRadius(clamped) + Math.min(0, clamped.waist) - clamped.amplitude - wallThickness;
+}
+
+export function moireShellClearance(params: MoireShadeParams): number {
+  return clampMoireShadeParams(params).gap - wallThickness;
 }
 
 // Approximate fraction of each shell that is cut away (slit area / shell area).
@@ -700,9 +719,11 @@ export function moireOpenFraction(params: MoireShadeParams): number {
     { base: clamped.baseRadius, waves: clamped.waves },
     { base: moireInnerBaseRadius(clamped), waves: clamped.waves + clamped.beat },
   ]) {
-    const centre = Math.max(shell.base - clamped.amplitude, 6);
-    const width = Math.min(9, (0.35 * 2 * Math.PI * centre) / shell.waves);
-    openArea += rows * shell.waves * width * moireSlitHeight;
+    for (let row = 0; row < rows; row++) {
+      const z = (row + 0.5) * clamped.height / rows;
+      const centre = shell.base + clamped.waist * Math.sin(Math.PI * z / clamped.height) - clamped.amplitude;
+      openArea += shell.waves * moireSlitWidth(centre, shell.waves) * moireSlitHeight;
+    }
     shellArea += 2 * Math.PI * shell.base * clamped.height;
   }
   return openArea / shellArea;
@@ -715,31 +736,31 @@ export type MoireProjectionOptions = {
   bulbRadius?: number;
 };
 
-// Is a ray crossing of a shell at (theta, z, rho) transmitted through a slit?
-// The window spans moireSlitHeight around each row centre and an angular arc
-// of the slit width around each trough azimuth; the flange plate blocks the
-// top band.
+function moireSlitWidth(centre: number, waves: number): number {
+  return Math.min(9, (0.35 * 2 * Math.PI * centre) / waves);
+}
+
+function moireSlitSpan(centre: number, gap: number): number {
+  return Math.min(8, gap - wallThickness - 0.5, centre * 0.6);
+}
+
 function moireSlitOpen(
-  shell: { waves: number; centre: number; width: number },
-  twist: number,
-  height: number,
+  shell: WaveShadeParams,
+  gap: number,
   theta: number,
   z: number,
   rho: number,
 ): boolean {
-  if (z > height - wallThickness) return false;
-  if (z < 0) return true;
-  const row = Math.round((z / height) * moireSlitRows(height) - 0.5);
-  if (row < 0 || row >= moireSlitRows(height)) return false;
-  if (Math.abs(z - ((row + 0.5) * height) / moireSlitRows(height)) > moireSlitHeight / 2) return false;
-  const halfWidth = shell.width / (2 * Math.max(rho, 1e-6));
-  let nearest = Infinity;
-  for (const azimuth of moireSlitAzimuths(shell.waves, twist, height, z)) {
-    let delta = Math.abs(theta - azimuth);
-    delta = Math.min(delta, 2 * Math.PI - delta);
-    if (delta < nearest) nearest = delta;
-  }
-  return nearest <= halfWidth;
+  const { height, waves, twist } = shell;
+  if (z < 0 || z > height - wallThickness) return false;
+  const rows = moireSlitRows(height);
+  const rowZ = ((Math.floor(z / height * rows) + 0.5) * height) / rows;
+  if (Math.abs(z - rowZ) > moireSlitHeight / 2) return false;
+  const phase = waves * theta + 2 * Math.PI * twist * rowZ / height + Math.PI / 2;
+  const delta = (phase - 2 * Math.PI * Math.round(phase / (2 * Math.PI))) / waves;
+  const centre = waveShadeRadius(theta - delta, rowZ, shell);
+  return Math.abs(rho * Math.cos(delta) - centre) <= moireSlitSpan(centre, gap) &&
+    Math.abs(rho * Math.sin(delta)) <= moireSlitWidth(centre, waves) / 2;
 }
 
 // Analytic moire wall projection. The wall is a vertical plane parallel to
@@ -755,50 +776,58 @@ export function simulateMoireProjection(
   options: MoireProjectionOptions = {},
 ): IlluminationMap {
   const clamped = clampMoireShadeParams(params);
-  const { height, waves, twist, amplitude } = clamped;
+  const { height, waves, amplitude } = clamped;
   const innerBase = moireInnerBaseRadius(clamped);
-  const resolution = Math.min(220, Math.max(64, options.resolution ?? 132));
+  const resolution = Math.min(220, Math.max(64, Math.round(options.resolution ?? 160)));
   const columns = resolution, rows = resolution;
   const rays = options.rays ?? 160000;
   const bulbRadius = Math.max(1, Math.min(options.bulbRadius ?? 12, moireCavityRadius(clamped) - 1));
   const distance = Math.max(options.distance ?? 220, 80);
   const bulbY = height * 0.45;
   const centre = Math.max(clamped.baseRadius - amplitude, 6);
-  const extent = 2 * ((height * distance) / centre * 1.15 + 60);
+  const extent = height * distance / centre * 1.3;
   const cellSize = extent / columns;
-  const shells = [
-    { base: innerBase, waves: waves + clamped.beat },
-    { base: clamped.baseRadius, waves },
-  ].map(shell => ({
-    ...shell,
-    centre: Math.max(shell.base - amplitude, 6),
-    width: Math.min(9, (0.35 * 2 * Math.PI * Math.max(shell.base - amplitude, 6)) / shell.waves),
-  }));
+  const shells = [{ ...clamped, baseRadius: innerBase, waves: waves + clamped.beat }, clamped];
 
   // Fixed-point solve of the first crossing of the wavy shell along a ray.
   const crossing = (
     ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
-    shell: { base: number; waves: number },
+    shell: WaveShadeParams, inset: number,
   ): { theta: number; z: number; rho: number } | null => {
     const radialSpeedSquared = dx * dx + dy * dy;
     if (radialSpeedSquared < 1e-12) return null;
-    let rho = shell.base - amplitude;
+    let rho = waveShadeRadius(Math.atan2(dy, dx), oz, shell) - inset;
+    const quadraticB = 2 * (ox * dx + oy * dy);
     for (let iter = 0; iter < 12; iter++) {
-      const quadraticB = 2 * (ox * dx + oy * dy);
       const quadraticC = ox * ox + oy * oy - rho * rho;
       const discriminant = quadraticB * quadraticB - 4 * radialSpeedSquared * quadraticC;
       if (discriminant < 0) return null;
       const t = (-quadraticB + Math.sqrt(discriminant)) / (2 * radialSpeedSquared);
       if (t <= 0) return null;
       const z = oz + t * dz;
-      if (z < 0 || z > height) return null;
       const x = ox + t * dx, y = oy + t * dy;
       const theta = Math.atan2(y, x);
-      const target = waveShadeRadiusOn(shell.base, theta, z, { ...clamped, waves: shell.waves });
-      if (Math.abs(target - rho) < 0.02) return { theta, z, rho: Math.hypot(x, y) };
+      const target = waveShadeRadius(theta, Math.min(height, Math.max(0, z)), shell) - inset;
+      if (Math.abs(target - rho) < 0.02) return { theta, z, rho };
       rho = target;
     }
-    return null;
+    const end = dz > 0 ? (height - oz) / dz : dz < 0 ? -oz / dz : Infinity;
+    const limit = Math.min(end, (shell.baseRadius + Math.max(0, shell.waist) + shell.amplitude + Math.hypot(ox, oy) + 1) / Math.sqrt(radialSpeedSquared));
+    let lo = 0, hi = limit;
+    for (let i = 0; i < 16; i++) {
+      const t = i === 0 ? hi : (lo + hi) / 2;
+      const x = ox + t * dx, y = oy + t * dy, z = oz + t * dz;
+      const rho = Math.hypot(x, y), theta = Math.atan2(y, x);
+      if (rho > waveShadeRadius(theta, z, shell) - inset) {
+        hi = t;
+      } else {
+        if (i === 0) return null;
+        lo = t;
+      }
+    }
+    const t = (lo + hi) / 2;
+    const x = ox + t * dx, y = oy + t * dy;
+    return { theta: Math.atan2(y, x), z: oz + t * dz, rho: Math.hypot(x, y) };
   };
 
   const energy = new Float32Array(columns * rows);
@@ -806,7 +835,7 @@ export function simulateMoireProjection(
   const random = mulberry32(20251031);
   const azimuthStep = Math.PI * (3 - Math.sqrt(5));
   for (let py = 0; py < rows; py++) {
-    const wallZ = extent / 2 - (py + 0.5) * cellSize;
+    const wallZ = bulbY + extent / 2 - (py + 0.5) * cellSize;
     for (let px = 0; px < columns; px++) {
       const wallY = (px + 0.5) * cellSize - extent / 2;
       const wx = distance, wy = wallY, wz = wallZ;
@@ -832,10 +861,20 @@ export function simulateMoireProjection(
         const ddz = nz * cosine + tz * u + bz * v;
         const length = Math.hypot(ddx, ddy, ddz);
         const dirX = ddx / length, dirY = ddy / length, dirZ = ddz / length;
-        const innerHit = crossing(0, 0, bulbY, dirX, dirY, dirZ, shells[0]);
-        if (innerHit && !moireSlitOpen(shells[0], twist, height, innerHit.theta, innerHit.z, innerHit.rho)) continue;
-        const outerHit = crossing(0, 0, bulbY, dirX, dirY, dirZ, shells[1]);
-        if (outerHit && !moireSlitOpen(shells[1], twist, height, outerHit.theta, outerHit.z, outerHit.rho)) continue;
+        const rayLength = span / cosine;
+        const ox = wx - rayLength * dirX, oy = wy - rayLength * dirY, oz = wz - rayLength * dirZ;
+        let blocked = false;
+        for (const shell of shells) {
+          for (const inset of [wallThickness, 0]) {
+            const hit = crossing(ox, oy, oz, dirX, dirY, dirZ, shell, inset);
+            if (!hit || !moireSlitOpen(shell, clamped.gap, hit.theta, hit.z, hit.rho)) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked) break;
+        }
+        if (blocked) continue;
         // Radiance weighted by the cosine of incidence on the wall.
         sum += Math.abs(dirX);
       }
@@ -869,7 +908,7 @@ export function simulateMoireProjection(
 export async function buildMoireShadeSolid(params: MoireShadeParams): Promise<MaskSolid> {
   const { Manifold, CrossSection, Mesh: ManifoldMesh } = await loadSolidKernel();
   const clamped = clampMoireShadeParams(params);
-  const { height, waves, amplitude, twist, gap, beat } = clamped;
+  const { height, waves, twist, gap, beat } = clamped;
   const collarNeck = collarInner + wallThickness;
   const innerBase = moireInnerBaseRadius(clamped);
 
@@ -907,7 +946,6 @@ export async function buildMoireShadeSolid(params: MoireShadeParams): Promise<Ma
     // Slit windows: rows of radial slots at each shell's trough azimuths,
     // batched into one cutter mesh so a single subtraction punches them all.
     const rows = moireSlitRows(height);
-    const span = Math.min(8, gap - 2);
     const cutterMesh = { positions: [] as number[], triVerts: [] as number[] };
     for (const shell of [
       { base: clamped.baseRadius, waves },
@@ -920,8 +958,8 @@ export async function buildMoireShadeSolid(params: MoireShadeParams): Promise<Ma
           // count, otherwise a cutter lands off-surface and shaves slivers
           // into the boolean result.
           const centre = waveShadeRadiusOn(shell.base, theta, z, { ...clamped, waves: shell.waves });
-          const width = Math.min(9, (0.35 * 2 * Math.PI * centre) / shell.waves);
-          pushBox(cutterMesh, centre, span, width, z, moireSlitHeight, theta);
+          const width = moireSlitWidth(centre, shell.waves);
+          pushBox(cutterMesh, centre, moireSlitSpan(centre, gap), width, z, moireSlitHeight, theta);
         }
       }
     }
@@ -934,14 +972,14 @@ export async function buildMoireShadeSolid(params: MoireShadeParams): Promise<Ma
     // Mounting flange welding both shells to the collar; the cable bore is
     // sized to clear the inner shell's wall.
     const flangeBase = height - wallThickness;
-    const innerCavity = Math.max(innerBase - amplitude - wallThickness, 4);
-    const boreRadius = innerCavity > 8 ? Math.min(cableRadius, innerCavity - 2) : 0;
-    const flangeProfile: Array<[number, number]> = boreRadius > 0
-      ? [[boreRadius, flangeBase], [widest, flangeBase], [widest, height], [boreRadius, height]]
-      : [[0, flangeBase], [widest, flangeBase], [widest, height]];
+    const boreRadius = Math.min(cableRadius, innerMesh.minBandBore - 0.5);
+    const flangeProfile: Array<[number, number]> = [
+      [boreRadius, flangeBase], [widest, flangeBase], [widest, height], [boreRadius, height],
+    ];
     const flange = own(Manifold.revolve(own(new CrossSection(flangeProfile, "Positive")), 96));
     const collarProfile: Array<[number, number]> = [
-      [collarInner, height],
+      [collarInner, height - wallThickness / 2],
+      [collarNeck, height - wallThickness / 2],
       [collarNeck, height],
       [collarOuter, height + collarOuter - collarNeck],
       [collarOuter, height + collarHeight],

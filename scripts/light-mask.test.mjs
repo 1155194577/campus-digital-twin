@@ -436,7 +436,7 @@ test("moire shade parameters clamp and the slit lattice maths is exact", () => {
   assert.equal(clamped.gap, 30);
   assert.equal(clamped.beat, 3);
   assert.equal(clamped.waves, 3);
-  assert.equal(clamped.amplitude, 15);
+  assert.equal(clamped.amplitude, 1);
   const params = clampMoireShadeParams({ ...defaultWaveShadeParams, gap: 14, beat: 1 });
   // Trough azimuths: sin(n*theta + k*z) = -1 at theta = (-pi/2 - k*z + 2*pi*m)/n.
   const z = params.height * 0.3;
@@ -497,6 +497,58 @@ test("the moire shade STL is a printable binary STL with positive volume", async
   assert.ok(volume < 3e6, "the shade is a hollow two-shell wall, not a solid block");
 });
 
+test("moire STL exports remain closed and nondegenerate at the gap and beat limits", async () => {
+  for (const settings of [
+    {},
+    { gap: 10, beat: 1 },
+    { gap: 20 },
+    { gap: 30, beat: 3 },
+    { gap: 10, beat: 3, waves: 16 },
+    { baseRadius: 30, waist: -20 },
+    { baseRadius: 35, waist: -20, amplitude: 15, gap: 30, beat: 3 },
+  ]) {
+    const { data, stats } = await buildMoireShadeSTL({ ...defaultMoireShadeParams, ...settings });
+    assert.ok(stats.fitsBed);
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const vertices = new Map();
+    const edges = new Map();
+    const roots = [];
+    const find = id => {
+      while (roots[id] !== id) {
+        roots[id] = roots[roots[id]];
+        id = roots[id];
+      }
+      return id;
+    };
+    for (let i = 0; i < stats.triangles; i++) {
+      const points = [0, 1, 2].map(j => [0, 1, 2].map(k => view.getFloat32(96 + i * 50 + j * 12 + k * 4, true)));
+      const [a, b, c] = points.map(point => new Vector3(...point));
+      assert.ok(b.sub(a).cross(c.sub(a)).lengthSq() > 0, `degenerate facet at ${JSON.stringify(settings)}`);
+      const ids = points.map(point => {
+        const key = point.join(",");
+        if (!vertices.has(key)) {
+          roots.push(vertices.size);
+          vertices.set(key, vertices.size);
+        }
+        return vertices.get(key);
+      });
+      for (let j = 0; j < 3; j++) {
+        const a = ids[j], b = ids[(j + 1) % 3];
+        const key = a < b ? `${a},${b}` : `${b},${a}`;
+        const edge = edges.get(key) ?? { count: 0, winding: 0 };
+        edge.count++;
+        edge.winding += a < b ? 1 : -1;
+        edges.set(key, edge);
+        roots[find(a)] = find(b);
+      }
+    }
+    for (const edge of edges.values()) {
+      if (edge.count !== 2 || edge.winding !== 0) assert.fail(`nonmanifold edge at ${JSON.stringify(settings)}`);
+    }
+    assert.equal(roots.filter((root, id) => root === id).length, 1, "the collar and both shells stay joined");
+  }
+});
+
 test("slits really pierce the moire shade along the trough lattice", async () => {
   const solid = await buildMoireShadeSolid(defaultMoireShadeParams);
   const geometry = new BufferGeometry();
@@ -516,6 +568,27 @@ test("slits really pierce the moire shade along the trough lattice", async () =>
   geometry.dispose();
 });
 
+test("the high-count inner lattice remains open and the mounting collar has a cable bore", async () => {
+  const params = clampMoireShadeParams({ ...defaultMoireShadeParams, gap: 20, waves: 16, beat: 3 });
+  const solid = await buildMoireShadeSolid(params);
+  const geometry = new BufferGeometry();
+  const material = new MeshBasicMaterial({ side: DoubleSide });
+  geometry.setAttribute("position", new BufferAttribute(solid.positions, 3));
+  geometry.setIndex(new BufferAttribute(solid.indices, 1));
+  const mesh = new Mesh(geometry, material);
+  const caster = new Raycaster(new Vector3(0, 0, 1), new Vector3(0, 0, 1));
+  assert.equal(caster.intersectObject(mesh, false).length, 0, "flange must not plug the axial cable path");
+  const rows = moireSlitRows(params.height);
+  const z = ((Math.floor(rows / 2) + 0.5) * params.height) / rows;
+  caster.far = params.baseRadius + params.waist * Math.sin(Math.PI * z / params.height) - params.amplitude - params.gap / 2;
+  for (const theta of moireSlitAzimuths(params.waves + params.beat, params.twist, params.height, z)) {
+    caster.set(new Vector3(0, 0, z), new Vector3(Math.cos(theta), Math.sin(theta), 0));
+    assert.equal(caster.intersectObject(mesh, false).length, 0, "each of the 19 inner slits must pass a ray");
+  }
+  geometry.dispose();
+  material.dispose();
+});
+
 test("the analytic moire projection renders a beat pattern on the wall", () => {
   const map = simulateMoireProjection(defaultMoireShadeParams, { resolution: 96, rays: 60000 });
   assert.equal(map.columns, 96);
@@ -528,11 +601,15 @@ test("the analytic moire projection renders a beat pattern on the wall", () => {
   // Determinism.
   const again = simulateMoireProjection(defaultMoireShadeParams, { resolution: 96, rays: 60000 });
   assert.deepEqual(Array.from(again.energy), Array.from(map.energy));
+  const smallBulb = simulateMoireProjection(defaultMoireShadeParams, { resolution: 96, rays: 60000, bulbRadius: 2 });
+  assert.notDeepEqual(smallBulb.energy, map.energy, "the selected bulb size changes the slit penumbra");
 });
 
 test("the moire mode is wired into the studio page, worker and styles", () => {
   assert.match(page, /buildMoireShadeSTL/);
   assert.match(page, /simulateMoireProjection/);
+  assert.match(page, /bulbRadius: visualBulbRadius/);
+  assert.match(page, /canvas.width = columns;\s+canvas.height = rows;/);
   assert.match(page, /kind: "moire"/);
   assert.match(page, /Shell clearance/);
   assert.match(page, /Moir\u00e9 beat/);

@@ -22,6 +22,7 @@ import {
   moireCavityRadius,
   moireOpenFraction,
   moireSlitRows,
+  moireShellClearance,
   simulateIlluminance,
   simulateMoireProjection,
   waveCavityRadius,
@@ -60,6 +61,8 @@ function drawWall(canvas: HTMLCanvasElement, map: IlluminationMap, params: MaskP
   const context = canvas.getContext("2d");
   if (!context) return;
   const { columns, rows, energy, peak } = map;
+  canvas.width = columns;
+  canvas.height = rows;
   const image = context.createImageData(columns, rows);
   for (let i = 0; i < columns * rows; i++) {
     const [r, g, b] = warmColor(Math.pow(energy[i] / (peak || 1), 0.7));
@@ -104,6 +107,7 @@ export default function LightMaskPage() {
     () => clampMoireShadeParams({ ...wave, ...moire }),
     [wave, moire],
   );
+  const shade = isMoire ? moireParams : wave;
   const shape = useMemo(() => ({ style, holes, holeRadius, patternRadius }), [style, holes, holeRadius, patternRadius]);
   const request = useMemo<MaskSolidRequest>(
     () => (isWave
@@ -207,7 +211,7 @@ export default function LightMaskPage() {
     setBusy("project");
     setProgress("Projecting the moiré lattices onto the wall…");
     pending.current = setTimeout(() => {
-      const projection = simulateMoireProjection(moireParams, { distance: params.wallDistance });
+      const projection = simulateMoireProjection(moireParams, { distance: params.wallDistance, bulbRadius: visualBulbRadius });
       setMap(projection);
       setReadout(
         `Two slit lattices (${moireParams.waves} outer + ${moireParams.waves + moireParams.beat} inner waves) beat into ` +
@@ -304,14 +308,14 @@ export default function LightMaskPage() {
           {isWaveOrMoire && <label>Base radius <output>{wave.baseRadius.toFixed(0)} mm</output>
             <input type="range" min={30} max={80} step={1} disabled={busy !== null} value={wave.baseRadius} onChange={event => changeWave({ baseRadius: Number(event.target.value) })} />
           </label>}
-          {isWaveOrMoire && <label>Waist curvature B <output>{wave.waist > 0 ? `+${wave.waist.toFixed(0)}` : wave.waist.toFixed(0)} mm</output>
-            <input type="range" min={-20} max={clampWaveShadeParams({ ...wave, waist: 20 }).waist} step={1} disabled={busy !== null} value={wave.waist} onChange={event => changeWave({ waist: Number(event.target.value) })} />
+          {isWaveOrMoire && <label>Waist curvature B <output>{shade.waist > 0 ? `+${shade.waist.toFixed(0)}` : shade.waist.toFixed(0)} mm</output>
+            <input type="range" min={isMoire ? clampMoireShadeParams({ ...moireParams, waist: -20 }).waist : -20} max={clampWaveShadeParams({ ...shade, waist: 20 }).waist} step={1} disabled={busy !== null} value={shade.waist} onChange={event => changeWave({ waist: Number(event.target.value) })} />
           </label>}
           {isWaveOrMoire && <label>Wave count n <output>{wave.waves}</output>
             <input type="range" min={3} max={16} step={1} disabled={busy !== null} value={wave.waves} onChange={event => changeWave({ waves: Number(event.target.value) })} />
           </label>}
-          {isWaveOrMoire && <label>Wave amplitude A <output>{wave.amplitude.toFixed(1)} mm</output>
-            <input type="range" min={0} max={15} step={0.5} disabled={busy !== null} value={wave.amplitude} onChange={event => changeWave({ amplitude: Number(event.target.value) })} />
+          {isWaveOrMoire && <label>Wave amplitude A <output>{shade.amplitude.toFixed(1)} mm</output>
+            <input type="range" min={0} max={isMoire ? clampMoireShadeParams({ ...moireParams, amplitude: 15 }).amplitude : 15} step={0.5} disabled={busy !== null} value={shade.amplitude} onChange={event => changeWave({ amplitude: Number(event.target.value) })} />
           </label>}
           {isWaveOrMoire && <label>Helical twist k <output>{wave.twist.toFixed(1)} turns</output>
             <input type="range" min={0} max={3} step={0.1} disabled={busy !== null} value={wave.twist} onChange={event => changeWave({ twist: Number(event.target.value) })} />
@@ -319,8 +323,8 @@ export default function LightMaskPage() {
           {isWaveOrMoire && <label>Height H <output>{wave.height.toFixed(0)} mm</output>
             <input type="range" min={60} max={200} step={5} disabled={busy !== null} value={wave.height} onChange={event => changeWave({ height: Number(event.target.value) })} />
           </label>}
-          {isMoire && <label>Shell clearance gap <output>{moire.gap.toFixed(0)} mm</output>
-            <input type="range" min={10} max={30} step={1} disabled={busy !== null} value={moire.gap} onChange={event => changeMoire({ gap: Number(event.target.value) })} />
+          {isMoire && <label>Shell clearance gap <output>{moireShellClearance(moireParams).toFixed(0)} mm minimum</output>
+            <input type="range" min={10} max={clampMoireShadeParams({ ...moireParams, gap: 30 }).gap} step={1} disabled={busy !== null} value={moireParams.gap} onChange={event => changeMoire({ gap: Number(event.target.value) })} />
           </label>}
           {isMoire && <label>Moiré beat <output>{moire.beat} arm{moire.beat > 1 ? "s" : ""}</output>
             <input type="range" min={1} max={3} step={1} disabled={busy !== null} value={moire.beat} onChange={event => changeMoire({ beat: Number(event.target.value) })} />
@@ -368,13 +372,13 @@ export default function LightMaskPage() {
             : `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° from vertical — exceeds the 45° support-free wall check`)}
         </p>}
         {isMoire && <p className="sim-readout" role="status">
-          {`Two coaxial wavy shells share the waist profile: the outer carries ${moireParams.waves} slit rows of ${moireParams.waves} windows, ` +
-          `the inner ${moireParams.waves + moireParams.beat}, so the lattices beat into ${moireParams.beat} rotating moiré arm${moireParams.beat > 1 ? "s" : ""} · ` +
-          `${moireSlitRows(moireParams.height)} rows per shell · ${moire.gap} mm shell clearance · ` +
+          {`Two coaxial wavy shells share the waist profile: ${moireSlitRows(moireParams.height)} slit rows per shell, with ` +
+          `${moireParams.waves} outer and ${moireParams.waves + moireParams.beat} inner windows per row, so the lattices beat into ${moireParams.beat} rotating moiré arm${moireParams.beat > 1 ? "s" : ""} · ` +
+          `${moireShellClearance(moireParams)} mm minimum radial shell clearance · ` +
           `${(moireOpenFraction(moireParams) * 100).toFixed(0)} % of each shell cut away · ` +
-          (waveShadeSupportFree(wave)
-            ? `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° — passes the 45° support-free wall check`
-            : `wall lean bound ${waveShadeOverhang(wave).toFixed(1)}° — exceeds the 45° support-free wall check`)}
+          (waveShadeSupportFree(moireParams)
+            ? `wall lean bound ${waveShadeOverhang(moireParams).toFixed(1)}° — passes the 45° support-free wall check`
+            : `wall lean bound ${waveShadeOverhang(moireParams).toFixed(1)}° — exceeds the 45° support-free wall check`)}
         </p>}
         {readout && <p className="sim-readout" role="status">{readout}</p>}
         {download && (
