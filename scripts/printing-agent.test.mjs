@@ -429,7 +429,7 @@ function check3MFPart({ mesh, name }) {
     const vertices = [v1, v2, v3].map(id => points[Number(id)]);
     assert.ok(vertices.every(Boolean), name);
     const [a, b, c] = vertices;
-    assert.ok(b.clone().sub(a).cross(c.clone().sub(a)).lengthSq() > 0, `${name}: zero-area triangle`);
+    assert.ok(b.clone().sub(a).cross(c.clone().sub(a)).lengthSq() > 1e-20, `${name}: zero- or near-zero-area triangle`);
     volume += a.dot(b.clone().cross(c)) / 6;
     for (let i = 0; i < 3; i++) {
       const start = vertices[i].toArray().join(","), end = vertices[(i + 1) % 3].toArray().join(",");
@@ -493,4 +493,13 @@ test("3MF handles real sloped CUHK terrain and omits absent categories without r
   assert.deepEqual(parts.map(part => part.pindex), ["0", "1", "3"]);
   assert.deepEqual(settings.object[0].part.map(part => part.metadata.find(entry => entry.key === "extruder").value), ["1", "2", "4"]);
   parts.forEach(check3MFPart);
+});
+
+test("the Li Dak Sum Building 3MF is closed without collinear faces", async () => {
+  const bytes = readFileSync(new URL("public/data/cuhk-terrain.bin", root));
+  const terrain = { ...decodeCampusTerrain(cuhk.width, cuhk.depth, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), cellSize: 5 };
+  const { bounds, label } = resolveRequest("Li Dak Sum Building", cuhk);
+  assert.equal(label, "Li Dak Sum Building");
+  const { model } = unpack3MF((await buildCampus3MF(cuhk, bounds, { targetSize: 120, terrain })).data);
+  model.resources.object.filter(object => object.mesh).forEach(check3MFPart);
 });

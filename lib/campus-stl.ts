@@ -363,6 +363,16 @@ function roadWidth(category: string) {
   return 2;
 }
 
+function hasDegenerateFace({ vertProperties: points, triVerts: faces }: SolidMesh) {
+  for (let i = 0; i < faces.length; i += 3) {
+    const a = 3 * faces[i], b = 3 * faces[i + 1], c = 3 * faces[i + 2];
+    const x = points[b] - points[a], y = points[b + 1] - points[a + 1], z = points[b + 2] - points[a + 2];
+    const u = points[c] - points[a], v = points[c + 1] - points[a + 1], w = points[c + 2] - points[a + 2];
+    if ((y * w - z * v) ** 2 + (z * u - x * w) ** 2 + (x * v - y * u) ** 2 <= 1e-20) return true;
+  }
+  return false;
+}
+
 export async function buildCampusColorMeshes(campus: Campus, bounds: PrintBounds, options: PrintOptions) {
   const { width, depth, scale, terrain, buildings } = prepareCampusPrint(campus, bounds, options);
   const { CrossSection, Manifold, Mesh } = await loadSolidKernel();
@@ -421,15 +431,25 @@ export async function buildCampusColorMeshes(campus: Campus, bounds: PrintBounds
       const roadSolid = own(own(raised.intersect(extrude(roads, ceiling))).subtract(towers));
       return own(groundWithoutInlays.add(roadSolid));
     })();
-    const solids = [groundWithRoads, buildingsAboveGround, waterSolid, greenSolid].map(solid => {
-      if (!solid || solid.isEmpty()) return solid;
+    const invalidSolid = "Could not separate this area into solid color parts. Try a different area or model size.";
+    const meshes = [groundWithRoads, buildingsAboveGround, waterSolid, greenSolid].map(solid => {
+      if (solid && solid.status() !== "NoError") throw new Error(invalidSolid);
+      if (!solid || solid.isEmpty()) return null;
       // Revalidate the float32 mesh so subprecision edges collapse before export.
-      return own(Manifold.ofMesh(solid.getMesh()));
+      let closed = own(Manifold.ofMesh(solid.getMesh()));
+      let mesh = closed.getMesh();
+      if (closed.status() !== "NoError" || closed.isEmpty()) throw new Error(invalidSolid);
+      if (hasDegenerateFace(mesh)) {
+        const { vertProperties, triVerts, mergeFromVert, mergeToVert } = mesh;
+        const geometry = new Mesh({ numProp: 3, vertProperties, triVerts, mergeFromVert, mergeToVert });
+        closed = own(own(Manifold.ofMesh(geometry)).simplify(solidTolerance));
+        mesh = closed.getMesh();
+        if (closed.status() !== "NoError" || closed.isEmpty() || hasDegenerateFace(mesh)) throw new Error(invalidSolid);
+      }
+      return mesh;
     });
-    if (solids.some(solid => solid && solid.status() !== "NoError") || groundWithRoads.isEmpty() || buildingsAboveGround.isEmpty()) {
-      throw new Error("Could not separate this area into solid color parts. Try a different area or model size.");
-    }
-    return { depth, meshes: solids.map(solid => !solid || solid.isEmpty() ? null : solid.getMesh()) };
+    if (!meshes[0] || !meshes[1]) throw new Error(invalidSolid);
+    return { depth, meshes };
   } finally {
     for (const resource of resources.reverse()) resource.delete();
   }
