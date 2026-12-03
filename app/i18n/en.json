@@ -50,7 +50,13 @@
     "intro": "Shape a lamp and see what it casts on the wall.",
     "settings": "Shape settings",
     "styles": "Choose a style",
-    "style": {"petals": "Petals", "rings": "Rings", "spiral": "Spiral", "wave": "Wave", "moire": "Moiré"},
+    "style": {
+      "petals": "Petals",
+      "rings": "Rings",
+      "spiral": "Spiral",
+      "wave": "Wave",
+      "moire": "Moiré"
+    },
     "holeCount": "Number of holes",
     "holeSize": "Hole size",
     "patternSize": "Pattern size",
@@ -131,7 +137,8 @@
     "artImageAlt": "3D render of buildings and open spaces along the Hong Kong Science Park waterfront",
     "tactileAlt": "Raised-relief STL render of Hong Kong Science Park",
     "tactileLabel": "TACTILE STL",
-    "artFooter": "HONG KONG SCIENCE PARK"
+    "artFooter": "HONG KONG SCIENCE PARK",
+    "sponge": "Rain & sponge campus"
   },
   "capabilities": {
     "kicker": "01 / Capabilities",

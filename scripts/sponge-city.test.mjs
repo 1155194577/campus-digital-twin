@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { decodeCampusTerrain } from "../lib/campus-terrain.ts";
+import {
+  HARVEST_EFFICIENCY,
+  HKO_NORMAL_ANNUAL_RAINFALL_MM,
+  annualHarvestLitres,
+  cellToWorld,
+  collegeRoofs,
+  flowField,
+  polygonArea,
+  roofAreaOf,
+  roofHarvestRanking,
+  runoffNetwork,
+  spongeBreakdown,
+} from "../lib/sponge-city.ts";
+
+const root = new URL("..", import.meta.url);
+const campus = JSON.parse(readFileSync(new URL("public/data/cuhk.json", root), "utf8"));
+const terrainFile = readFileSync(new URL("public/data/cuhk-terrain.bin", root));
+const terrainBuffer = terrainFile.buffer.slice(terrainFile.byteOffset, terrainFile.byteOffset + terrainFile.byteLength);
+const grid = decodeCampusTerrain(campus.width, campus.depth, terrainBuffer);
+const page = readFileSync(new URL("app/sponge/page.tsx", root), "utf8");
+const landing = readFileSync(new URL("components/landing.tsx", root), "utf8");
+const en = JSON.parse(readFileSync(new URL("app/i18n/en.json", root), "utf8"));
+const zh = JSON.parse(readFileSync(new URL("app/i18n/zh.json", root), "utf8"));
+
+test("rainfall constants come from the HKO 1991-2020 normal", () => {
+  assert.equal(HKO_NORMAL_ANNUAL_RAINFALL_MM, 2431.2);
+  assert.ok(HARVEST_EFFICIENCY > 0.5 && HARVEST_EFFICIENCY < 1);
+  // 1,000 m² of roof: 1000 m² × 2.4312 m × 0.85 = 2,066.52 m³ = 2,066,520 L
+  assert.equal(annualHarvestLitres(1000), 2066520);
+  assert.equal(annualHarvestLitres(0), 0);
+  assert.equal(annualHarvestLitres(100, 0), 0);
+});
+
+test("polygon areas use the shoelace formula and holes", () => {
+  const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assert.equal(polygonArea(square), 100);
+  assert.equal(polygonArea(square, [[[2, 2], [4, 2], [4, 4], [2, 4]]]), 96);
+});
+
+test("roof area prefers the audited field and falls back to geometry", () => {
+  const named = campus.features.find(feature => feature.kind === "building" && feature.name === "Lady Shaw Building");
+  assert.ok(named, "Lady Shaw Building present");
+  assert.equal(roofAreaOf(named), named.area);
+  const bare = { kind: "building", points: [[0, 0], [10, 0], [10, 10], [0, 10]], area: 99999 };
+  assert.ok(roofAreaOf(bare) >= 100);
+});
+
+test("roof harvest ranking returns the biggest roofs first", () => {
+  const ranking = roofHarvestRanking(campus.features, 10);
+  assert.equal(ranking.length, 10);
+  for (let i = 1; i < ranking.length; i++) {
+    assert.ok(ranking[i - 1].annualLitres >= ranking[i].annualLitres);
+  }
+  for (const entry of ranking) {
+    assert.equal(entry.annualLitres, annualHarvestLitres(entry.roofArea));
+    assert.equal(entry.dailyLitres, entry.annualLitres / 365);
+    assert.ok(entry.roofArea >= 200);
+  }
+});
+
+test("sponge breakdown clips mapped features to the campus frame", () => {
+  const breakdown = spongeBreakdown(campus.features, { width: campus.width, depth: campus.depth });
+  const frameArea = campus.width * campus.depth;
+  assert.ok(breakdown.total <= frameArea, `mapped ${breakdown.total} exceeds frame ${frameArea}`);
+  assert.ok(breakdown.roofed > 300000, `roofs ${breakdown.roofed}`);
+  assert.ok(breakdown.permeable > 100000, `permeable ${breakdown.permeable}`);
+  assert.ok(breakdown.paved > 0 && breakdown.paved < frameArea, `paved ${breakdown.paved}`);
+  assert.ok(breakdown.permeableShare > 0.05 && breakdown.permeableShare < 1, `${breakdown.permeableShare}`);
+});
+
+test("D8 flow field routes every interior cell downhill or to a sink", () => {
+  const field = flowField(grid);
+  const { columns, rows, heights } = grid;
+  let sinks = 0;
+  for (let row = 1; row < rows - 1; row++) {
+    for (let col = 1; col < columns - 1; col++) {
+      const index = row * columns + col;
+      const target = field.receiver[index];
+      if (target < 0) { sinks += 1; continue; }
+      assert.ok(heights[target] < heights[index], `receiver at ${col},${row} is not lower`);
+    }
+  }
+  assert.ok(sinks > 0, "terrain must have sinks or edges");
+  const total = field.accumulation.reduce((sum, value) => sum + value, 0);
+  assert.ok(Number.isFinite(total));
+});
+
+test("runoff network extracts channels and interior ponding candidates", () => {
+  const network = runoffNetwork(grid);
+  assert.ok(network.channels.length >= 20, `only ${network.channels.length} channels`);
+  assert.ok(network.ponds.length >= 1, "no ponding candidates");
+  assert.ok(Math.abs(network.cellAreaM2 - 25) < 0.05, `cell area ${network.cellAreaM2}`);
+  for (let i = 1; i < network.channels.length; i++) {
+    assert.ok(network.channels[i - 1].accumulation >= network.channels[i].accumulation, "channels sorted by outlet accumulation");
+  }
+  for (const channel of network.channels) {
+    assert.ok(channel.points.length >= 3, `short channel with ${channel.points.length} points`);
+    assert.ok(channel.accumulation >= network.thresholdCells);
+  }
+  for (const pond of network.ponds) {
+    assert.ok(pond.height > 0.5, "harbour cells excluded");
+    assert.ok(Math.abs(pond.point[0]) < campus.width / 2 && Math.abs(pond.point[1]) < campus.depth / 2, "interior cells only");
+  }
+  const [x, z] = cellToWorld(grid, 0);
+  assert.equal(x, -campus.width / 2);
+  assert.equal(z, -campus.depth / 2);
+});
+
+test("college roof aggregation assigns buildings to the nine colleges", () => {
+  const colleges = collegeRoofs(campus.features);
+  const names = colleges.map(college => college.name);
+  for (const college of ["Chung Chi College", "New Asia College", "United College", "Shaw College"]) {
+    assert.ok(names.includes(college), `${college} missing`);
+  }
+  const chungChi = colleges.find(college => college.name === "Chung Chi College");
+  assert.ok(chungChi.buildings >= 30, `only ${chungChi.buildings} buildings`);
+  assert.equal(chungChi.annualLitres, annualHarvestLitres(chungChi.roofArea));
+});
+
+test("the sponge page and landing link are wired", () => {
+  assert.match(page, /runoffNetwork/);
+  assert.match(page, /roofHarvestRanking/);
+  assert.match(page, /spongeBreakdown/);
+  assert.match(page, /decodeCampusTerrain/);
+  assert.match(page, /海綿城市/);
+  assert.match(page, /HKO_NORMAL_ANNUAL_RAINFALL_MM/);
+  assert.match(page, /aria-pressed=\{layers\.runoff\}/);
+  assert.match(landing, /href="\/sponge"/);
+  assert.match(landing, /hero\.sponge/);
+  assert.ok(en.hero.sponge && en.hero.sponge.length > 0);
+  assert.ok(zh.hero.sponge && zh.hero.sponge.length > 0);
+});
