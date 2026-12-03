@@ -11,6 +11,9 @@ type TurbineSceneProps = {
   bucketRadius: number;
   overlapRatio: number;
   aspectRatio: number;
+  spinning: boolean;
+  label: string;
+  unavailable: string;
 };
 
 type TurbineSceneState = {
@@ -48,10 +51,9 @@ export default function TurbineScene(props: TurbineSceneProps) {
     container.appendChild(renderer.domElement);
     renderer.domElement.tabIndex = 0;
     renderer.domElement.setAttribute("role", "group");
-    renderer.domElement.setAttribute("aria-label", "Orbitable 3D Savonius rotor spinning in the wind");
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0d1119");
+    scene.background = new THREE.Color("#e8edf2");
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 600);
     camera.position.set(15, 11, 18);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -63,7 +65,7 @@ export default function TurbineScene(props: TurbineSceneProps) {
     controls.listenToKeyEvents(renderer.domElement);
     controls.update();
 
-    scene.add(new THREE.HemisphereLight("#cfe3ff", "#20242c", 0.85));
+    scene.add(new THREE.HemisphereLight("#f6faff", "#b1a79a", 1.85));
     const sun = new THREE.DirectionalLight("#ffffff", 1.5);
     sun.position.set(10, 16, 8);
     scene.add(sun);
@@ -73,7 +75,7 @@ export default function TurbineScene(props: TurbineSceneProps) {
 
     const ground = new THREE.Mesh(
       new THREE.CircleGeometry(30, 48),
-      new THREE.MeshStandardMaterial({ color: "#18202b", roughness: 0.95 }),
+      new THREE.MeshStandardMaterial({ color: "#d4dce4", roughness: 0.95 }),
     );
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
@@ -135,12 +137,16 @@ export default function TurbineScene(props: TurbineSceneProps) {
   }, []);
 
   useEffect(() => {
+    host.current?.querySelector("canvas")?.setAttribute("aria-label", props.label);
+  }, [props.label]);
+
+  useEffect(() => {
     const st = state.current;
     if (!st) return;
     const physicalRadius = outerRadius(props.bucketRadius, props.overlapRatio);
-    st.target = (props.tipSpeedRatio * props.windSpeed) / physicalRadius;
+    st.target = props.spinning ? (props.tipSpeedRatio * props.windSpeed) / physicalRadius : 0;
     st.wind = props.windSpeed;
-  }, [props.windSpeed, props.tipSpeedRatio, props.bucketRadius, props.overlapRatio]);
+  }, [props.windSpeed, props.tipSpeedRatio, props.bucketRadius, props.overlapRatio, props.spinning]);
 
   useEffect(() => {
     const st = state.current;
@@ -153,7 +159,7 @@ export default function TurbineScene(props: TurbineSceneProps) {
   }, [props.bucketRadius, props.overlapRatio, props.aspectRatio]);
 
   return <div className="sim-scene" ref={host}>
-    {webglUnavailable && <p className="sim-scene-hint" role="status">WebGL is unavailable. You can still run the flow simulation and the power sweep.</p>}
+    {webglUnavailable && <p className="sim-scene-hint" role="status">{props.unavailable}</p>}
   </div>;
 }
 

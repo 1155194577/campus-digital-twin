@@ -345,7 +345,7 @@ export function annualEnergy(params: {
   return { meanPower, kWhPerYear: meanPower * 8760 / 1000 };
 }
 
-export function describeWind(speed: number): string {
+export function describeWind(speed: number) {
   if (speed < 1.6) return "calm air";
   if (speed < 3.4) return "light breeze";
   if (speed < 5.5) return "gentle breeze";
