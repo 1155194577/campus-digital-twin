@@ -38,13 +38,20 @@ test("the landing page links the metasurface studio with copy in both languages"
 });
 
 test("the studio page wires the solver, design sweep and STL export", () => {
-  for (const needle of ["solver.worker.ts", "buildBarrierSTL", "Run wave simulation", "straight holes"]) {
+  for (const needle of ["solver.worker.ts", "buildBarrierSTL", "straight holes"]) {
     assert.ok(page.includes(needle), `page.tsx must reference ${needle}`);
   }
   for (const needle of ["simulateMetasurface", "designBarrier"]) {
     assert.ok(solver.includes(needle), `solver.worker.ts must reference ${needle}`);
   }
   assert.ok(readme.includes("/acoustic-metasurface"), "README must document the metasurface studio");
+});
+
+test("the sound preview runs on load and on parameter changes, cancelling superseded work", () => {
+  assert.match(page, /useEffect\(\(\) => \{\s*if \(designing \|\| current \|\| failed\) return;[^]*?requestSolver\(\{ kind: "wave", params \}[^]*?window\.clearTimeout\(timer\);\s*stop\?\.\(\);[^]*?\}, \[params, designing, current, failed\]\)/);
+  assert.match(page, /const current = preview\?\.requestedParams === params;/);
+  assert.match(page, /const volume: AcousticVolume \| null = current \? preview\.volume : null;/);
+  assert.doesNotMatch(page, />\s*Run wave simulation\s*</);
 });
 
 test("the default barrier blocks more on average than straight holes of the same open area", () => {

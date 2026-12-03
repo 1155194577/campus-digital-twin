@@ -1,0 +1,31 @@
+.studio :global(.sim-home){grid-column:1/-1}
+.studio .layout{grid-template-columns:minmax(230px,290px) minmax(0,1fr);gap:14px}
+.settings{grid-column:1;grid-row:1}
+.settings button{justify-self:start}
+.settings :global(.sim-readout) p:first-child{margin-top:0}
+.settings :global(.sim-readout) a{color:var(--blue)}
+.results{grid-column:2;grid-row:1;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.studio :global(.sim-view-switch){display:none}
+.model{grid-column:1/-1;min-width:0}
+.status:not(:empty){grid-column:1/-1;padding:7px 10px;border:1px solid var(--edge);border-radius:8px;background:#edf3fb;color:var(--ink);font-size:12px}
+.status:empty{position:absolute}
+.studio .results figure :global(.sim-media){height:auto;aspect-ratio:2/1;background:#f8fafd}
+.results figure canvas{display:block;width:100%;height:100%;object-fit:contain}
+@media (max-width:980px){
+  .results{grid-template-columns:minmax(0,1fr);gap:6px}
+  .studio :global(.sim-view-switch){display:flex;flex-wrap:wrap;gap:6px}
+  .results[data-view="model"] .map,.results[data-view="model"] .chart,
+  .results[data-view="map"] .model,.results[data-view="map"] .chart,
+  .results[data-view="chart"] .model,.results[data-view="chart"] .map{display:none}
+}
+@media (max-width:640px){
+  .studio{padding-top:12px}
+  .studio :global(.sim-header){gap:8px;margin-bottom:12px}
+  .studio :global(.sim-title),.studio :global(.sim-tools){grid-column:1/-1;justify-content:flex-start}
+  .studio .layout{grid-template-columns:minmax(0,1fr);gap:8px}
+  .results{grid-column:1;grid-row:1}
+  .settings{grid-row:2}
+}
+@media (max-width:640px) and (min-height:640px){
+  .results{position:sticky;top:0;z-index:1;padding-block:4px;background:#f4f6fa}
+}
