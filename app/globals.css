@@ -458,62 +458,83 @@ dialog.modal-backdrop::backdrop{background:#1c302b66;backdrop-filter:blur(5px)}
 .sim-scene-hint{margin:0;font-size:11.5px;color:#9aa4b5}
 .sim-scene>.sim-scene-hint{padding:12px}
 
-:is(.light-mask-studio,.acoustic-studio){--ink:#1d293a;--muted:#506078;--edge:#d9e0e9;--blue:#244b83;min-height:100dvh;background:#f4f6fa;color:var(--ink);padding:24px clamp(16px,4vw,56px) 32px}
-[lang="zh-Hant"] .light-mask-studio,.light-mask-studio .sim-language[lang="zh-Hant"]{font-family:"NA Print Chinese",system-ui,sans-serif}
-:is(.light-mask-studio,.acoustic-studio) .sim-language[lang="en"]{font-family:var(--font)}
-:is(.light-mask-studio,.acoustic-studio) .sim-header,:is(.light-mask-studio,.acoustic-studio) .sim-panel{width:min(100%,1320px);margin-inline:auto}
-:is(.light-mask-studio,.acoustic-studio) .sim-header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:end;margin-bottom:20px}
-:is(.light-mask-studio,.acoustic-studio) .sim-home{display:inline-flex;align-items:center;gap:6px;justify-self:start;color:var(--blue);font-size:13px;text-decoration:none;font-weight:700}
-.light-mask-studio .sim-language{justify-self:end}
-:is(.light-mask-studio,.acoustic-studio) .sim-title h1{margin:0;font-size:clamp(25px,3.1vw,42px);line-height:1.12;letter-spacing:-.025em}
-:is(.light-mask-studio,.acoustic-studio) .sim-title p{margin:6px 0 0;color:var(--muted);font-size:14px}
-:is(.light-mask-studio,.acoustic-studio) .sim-tools{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
-.light-mask-studio .sim-styles{padding:6px;background:white;border:1px solid var(--edge);border-radius:12px;margin-bottom:14px;align-items:center}
-:is(.light-mask-studio,.acoustic-studio) .sim-styles button,:is(.light-mask-studio,.acoustic-studio) .sim-view-switch button,:is(.light-mask-studio,.acoustic-studio) .sim-language,:is(.light-mask-studio,.acoustic-studio) .sim-secondary,:is(.light-mask-studio,.acoustic-studio) .sim-bulb{border:1px solid var(--edge);border-radius:8px;background:white;color:var(--ink);padding:6px 12px;min-height:40px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
-:is(.light-mask-studio,.acoustic-studio) .sim-styles button:hover:not(:disabled),:is(.light-mask-studio,.acoustic-studio) .sim-view-switch button:hover,:is(.light-mask-studio,.acoustic-studio) .sim-language:hover,:is(.light-mask-studio,.acoustic-studio) .sim-secondary:hover:not(:disabled),:is(.light-mask-studio,.acoustic-studio) .sim-bulb:hover{background:#edf3fb;border-color:#91acd0}
-:is(.light-mask-studio,.acoustic-studio) .sim-styles button[aria-pressed="true"],:is(.light-mask-studio,.acoustic-studio) .sim-view-switch button[aria-pressed="true"]{background:#dfebfb;color:#153765;border-color:#91acd0}
-:is(.light-mask-studio,.acoustic-studio) .sim-button{min-height:40px}
-:is(.light-mask-studio,.acoustic-studio) button:disabled{opacity:.55;cursor:wait}
-:is(.light-mask-studio,.acoustic-studio) :where(button,a,input,canvas):focus-visible{outline:2px solid #2864be;outline-offset:2px}
-.light-mask-studio .sim-bulb[aria-pressed="true"]{background:#fff4dd;border-color:#e5c684;color:#71450b}
-.light-mask-studio .sim-split{grid-template-columns:minmax(230px,290px) minmax(0,1fr);gap:14px}
-:is(.light-mask-studio,.acoustic-studio) .sim-controls,:is(.light-mask-studio,.acoustic-studio) .sim-results figure{background:white;border:1px solid var(--edge);border-radius:14px;padding:14px}
-:is(.light-mask-studio,.acoustic-studio) h2{margin:0;font-size:15px}
-:is(.light-mask-studio,.acoustic-studio) .sim-controls{gap:7px}
-:is(.light-mask-studio,.acoustic-studio) .sim-slider{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 6px;color:var(--ink);font-size:13px}
-:is(.light-mask-studio,.acoustic-studio) .sim-slider output{color:var(--blue);font-variant-numeric:tabular-nums}
-:is(.light-mask-studio,.acoustic-studio) .sim-slider input{grid-column:1/-1;height:24px;margin:0;accent-color:var(--blue)}
-:is(.light-mask-studio,.acoustic-studio) .sim-readout{color:var(--ink);background:#edf3fb;border-color:var(--edge);overflow-wrap:anywhere}
-:is(.light-mask-studio,.acoustic-studio) .sim-readout p{margin:4px 0 0}
-:is(.light-mask-studio,.acoustic-studio) .sim-note,:is(.light-mask-studio,.acoustic-studio) figcaption,:is(.light-mask-studio,.acoustic-studio) .sim-scene-hint{color:var(--muted);font-size:12px}
-.light-mask-studio .sim-results{position:sticky;top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-:is(.light-mask-studio,.acoustic-studio) .sim-results figure{display:flex;flex-direction:column;position:static;align-items:stretch;margin:0;gap:8px;min-width:0}
-:is(.light-mask-studio,.acoustic-studio) .sim-media{position:relative;display:grid;place-items:center;min-width:0;height:clamp(240px,29vw,400px);overflow:hidden;border:1px solid var(--edge);border-radius:9px;background:#e5e8eb}
-.light-mask-studio .sim-scene{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;background:#e8edf2;cursor:grab}
-.light-mask-studio .sim-scene:active{cursor:grabbing}
-.light-mask-studio .sim-scene canvas:focus-visible{outline-offset:-3px}
-.light-mask-studio .sim-wall{position:absolute;inset:0;display:block;width:100%;height:100%;max-width:none;object-fit:contain}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio){--ink:#1d293a;--muted:#506078;--edge:#d9e0e9;--blue:#244b83;min-height:100dvh;background:#f4f6fa;color:var(--ink);padding:24px clamp(16px,4vw,56px) 32px}
+[lang="zh-Hant"] :is(.light-mask-studio,.wind-turbine-studio),:is(.light-mask-studio,.wind-turbine-studio) .sim-language[lang="zh-Hant"]{font-family:"NA Print Chinese",system-ui,sans-serif}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-language[lang="en"]{font-family:var(--font)}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-header,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-panel{width:min(100%,1320px);margin-inline:auto}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:end;margin-bottom:20px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-home{display:inline-flex;align-items:center;gap:6px;justify-self:start;color:var(--blue);font-size:13px;text-decoration:none;font-weight:700}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-language{justify-self:end}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-title h1{margin:0;font-size:clamp(25px,3.1vw,42px);line-height:1.12;letter-spacing:-.025em}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-title p{margin:6px 0 0;color:var(--muted);font-size:14px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-tools{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-styles{padding:6px;background:white;border:1px solid var(--edge);border-radius:12px;margin-bottom:14px;align-items:center}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-styles button,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-view-switch button,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-language,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-secondary,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-bulb{border:1px solid var(--edge);border-radius:8px;background:white;color:var(--ink);padding:6px 12px;min-height:40px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-styles button:hover:not(:disabled),:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-view-switch button:hover,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-language:hover,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-secondary:hover:not(:disabled),:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-bulb:hover{background:#edf3fb;border-color:#91acd0}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-styles button[aria-pressed="true"],:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-view-switch button[aria-pressed="true"]{background:#dfebfb;color:#153765;border-color:#91acd0}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-button{min-height:40px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) button:disabled{opacity:.55;cursor:wait}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) :where(button,a,input,canvas):focus-visible{outline:2px solid #2864be;outline-offset:2px}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-bulb[aria-pressed="true"]{background:#fff4dd;border-color:#e5c684;color:#71450b}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-split{grid-template-columns:minmax(230px,290px) minmax(0,1fr);gap:14px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-controls,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-results figure{background:white;border:1px solid var(--edge);border-radius:14px;padding:14px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) h2{margin:0;font-size:15px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-controls{gap:7px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-slider{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 6px;color:var(--ink);font-size:13px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-slider output{color:var(--blue);font-variant-numeric:tabular-nums}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-slider input{grid-column:1/-1;height:24px;margin:0;accent-color:var(--blue)}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-readout{color:var(--ink);background:#edf3fb;border-color:var(--edge);overflow-wrap:anywhere}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-readout p{margin:4px 0 0}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-note,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) figcaption,:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-scene-hint{color:var(--muted);font-size:12px}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-results{position:sticky;top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-results figure{display:flex;flex-direction:column;position:static;align-items:stretch;margin:0;gap:8px;min-width:0}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-media{position:relative;display:grid;place-items:center;min-width:0;height:clamp(240px,29vw,400px);overflow:hidden;border:1px solid var(--edge);border-radius:9px;background:#e5e8eb}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-scene{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;background:#e8edf2;cursor:grab}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-scene:active{cursor:grabbing}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-scene canvas:focus-visible{outline-offset:-3px}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-wall{position:absolute;inset:0;display:block;width:100%;height:100%;max-width:none;object-fit:contain}
 .light-mask-studio .sim-wall[data-lit="false"]{visibility:hidden}
-:is(.light-mask-studio,.acoustic-studio) .sim-badge{position:absolute;inset:auto auto 8px 8px;max-width:calc(100% - 16px);margin:0;padding:4px 8px;border:1px solid var(--edge);border-radius:6px;color:var(--ink);background:#fffffff2;font-size:12px;pointer-events:none}
-.light-mask-studio .sim-view-switch{display:none}
+:is(.light-mask-studio,.acoustic-studio,.wind-turbine-studio) .sim-badge{position:absolute;inset:auto auto 8px 8px;max-width:calc(100% - 16px);margin:0;padding:4px 8px;border:1px solid var(--edge);border-radius:6px;color:var(--ink);background:#fffffff2;font-size:12px;pointer-events:none}
+:is(.light-mask-studio,.wind-turbine-studio) .sim-view-switch{display:none}
 @media (max-width:980px){
-  .light-mask-studio .sim-results{grid-template-columns:1fr;gap:6px}
-  .light-mask-studio .sim-view-switch{display:flex;gap:6px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-results{grid-template-columns:1fr;gap:6px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-view-switch{display:flex;gap:6px}
   .light-mask-studio .sim-results[data-view="model"] .sim-wall-figure,.light-mask-studio .sim-results[data-view="wall"] .sim-scene-figure{display:none}
 }
 @media (max-width:640px){
-  .light-mask-studio{padding-top:10px}
-  .light-mask-studio .sim-header{gap:6px;margin-bottom:12px}
-  .light-mask-studio .sim-title{grid-column:1/-1}
-  .light-mask-studio .sim-tools{grid-column:1/-1;justify-content:flex-start}
-  .light-mask-studio .sim-styles{gap:4px;margin-bottom:8px}
-  .light-mask-studio .sim-styles button{flex:1 0 auto;padding-inline:5px}
-  .light-mask-studio .sim-split{grid-template-columns:1fr;gap:8px}
-  .light-mask-studio .sim-results{grid-row:1;top:0;z-index:1;padding-top:4px;background:#f4f6fa;border-radius:10px}
-  .light-mask-studio .sim-results figure{padding:8px}
-  .light-mask-studio .sim-results h2{display:none}
-  .light-mask-studio .sim-media{height:clamp(132px,26dvh,230px)}
-  .light-mask-studio .sim-controls{padding:12px}
+  :is(.light-mask-studio,.wind-turbine-studio){padding-top:10px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-header{gap:6px;margin-bottom:12px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-title{grid-column:1/-1}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-tools{grid-column:1/-1;justify-content:flex-start}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-styles{gap:4px;margin-bottom:8px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-styles button{flex:1 0 auto;padding-inline:5px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-split{grid-template-columns:1fr;gap:8px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-results{grid-row:1;top:0;z-index:1;padding-top:4px;background:#f4f6fa;border-radius:10px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-results figure{padding:8px}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-results h2{display:none}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-media{height:clamp(132px,26dvh,230px)}
+  :is(.light-mask-studio,.wind-turbine-studio) .sim-controls{padding:12px}
+}
+.wind-turbine-studio .sim-curve-figure{grid-column:1/-1}
+.wind-turbine-studio .sim-curve-figure .sim-media{height:clamp(150px,20vw,230px)}
+.wind-turbine-studio .sim-plot{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
+.wind-turbine-studio .sim-slider input{min-width:0}
+.wind-turbine-studio .sim-animation[aria-pressed="true"]{background:#dfebfb;color:#153765;border-color:#91acd0}
+.wind-turbine-studio .sim-readout button{margin-top:8px}
+.wind-turbine-studio .sim-readout dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 8px;margin:6px 0 0}
+.wind-turbine-studio .sim-readout dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.wind-turbine-studio .sim-curve-action{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+@media (max-width:980px){
+  .wind-turbine-studio .sim-results[data-view="model"] figure:not(.sim-scene-figure),
+  .wind-turbine-studio .sim-results[data-view="flow"] figure:not(.sim-flow-figure),
+  .wind-turbine-studio .sim-results[data-view="curve"] figure:not(.sim-curve-figure){display:none}
+}
+@media (max-width:640px){
+  .wind-turbine-studio .sim-view-switch{flex-wrap:wrap}
+  .wind-turbine-studio .sim-curve-figure .sim-media{height:clamp(132px,26dvh,230px)}
+}
+@media (max-height:600px){
+  .wind-turbine-studio .sim-results{position:static}
 }
 .pa-note{font-size:9px;line-height:1.6;color:#9aa89f;margin:10px 0 0}
 

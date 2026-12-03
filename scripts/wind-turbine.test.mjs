@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { scheduleSimulation } from "../app/wind-turbine/schedule-simulation.ts";
+import { selectAirflowFrame } from "../app/wind-turbine/airflow-preview.ts";
 import {
   airDensity,
   annualEnergy,
@@ -102,8 +105,83 @@ test("the turbine page renders solver controls and honest model notes", () => {
   assert.match(page, /bestOperatingPoint/);
   assert.match(page, /defaultCurveRatios/);
   assert.match(page, /annualEnergy/);
-  assert.match(page, /lattice-Boltzmann/i);
-  assert.match(page, /reduced-Reynolds|reduced-Re/i);
+  assert.match(en.windTurbine.note, /lattice-Boltzmann/i);
+  assert.match(en.windTurbine.note, /lower Reynolds number/i);
   assert.match(page, /TurbineScene/);
   assert.match(page, /tipSpeedRatio=\{params\.tipSpeedRatio\}/);
+});
+
+test("live simulations debounce, deliver the result, and stop the finished worker", async () => {
+  const request = { type: "curve", params, ratios: defaultCurveRatios };
+  const { promise: started, resolve: start } = Promise.withResolvers();
+  const messages = [];
+  const worker = {
+    postMessage(value) { start(value); },
+    terminate() { this.terminated = true; },
+  };
+  let created = false;
+  const stop = scheduleSimulation(request, message => messages.push(message), assert.fail, () => {
+    created = true;
+    return worker;
+  });
+  assert.equal(created, false);
+  assert.deepEqual(await started, request);
+  const progress = { type: "curveProgress", count: 1 };
+  const result = { type: "curve", points: [{ tipSpeedRatio: 0.3, powerCoefficient: 0.12 }] };
+  worker.onmessage({ data: progress });
+  worker.onmessage({ data: result });
+  worker.onmessage({ data: progress });
+  assert.deepEqual(messages, [progress, result]);
+  assert.equal(worker.terminated, true);
+  stop();
+});
+
+test("cancelling a pending update does not create a worker or publish a result", async () => {
+  let created = false;
+  const stop = scheduleSimulation({ type: "field", params }, assert.fail, assert.fail, () => {
+    created = true;
+  });
+  stop();
+  await delay(150);
+  assert.equal(created, false);
+});
+
+test("failed workers report an error without publishing a late result", async () => {
+  const { promise: started, resolve: start } = Promise.withResolvers();
+  const worker = {
+    postMessage() { start(); },
+    terminate() { this.terminated = true; },
+  };
+  const messages = [];
+  let failures = 0;
+  scheduleSimulation({ type: "field", params }, message => messages.push(message), () => failures++, () => worker);
+  await started;
+  worker.onerror();
+  worker.onmessage({ data: { type: "field" } });
+  worker.onerror();
+  assert.equal(worker.terminated, true);
+  assert.equal(failures, 1);
+  assert.deepEqual(messages, []);
+});
+
+test("active airflow frames replace a settled preview until the solve completes", () => {
+  const previous = {};
+  const current = {};
+  const done = {};
+  const request = { type: "field", params };
+  const frame = { request, attempt: 0, field: current };
+  assert.equal(selectAirflowFrame(previous, null, request, 0), previous);
+  assert.equal(selectAirflowFrame(previous, frame, request, 0), current);
+  assert.equal(selectAirflowFrame(done, frame, null, 0), done);
+});
+
+test("cancelled and failed airflow frames do not leak into the current preview", () => {
+  const previous = {};
+  const request = { type: "field", params };
+  const nextRequest = { type: "field", params: { ...params, windSpeed: 12 } };
+  const frame = { request, attempt: 0, field: {} };
+  assert.equal(selectAirflowFrame(undefined, frame, nextRequest, 0), undefined);
+  assert.equal(selectAirflowFrame(previous, frame, nextRequest, 0), previous);
+  assert.equal(selectAirflowFrame(previous, frame, request, 1), previous);
+  assert.equal(selectAirflowFrame(previous, frame, null, 0), previous);
 });

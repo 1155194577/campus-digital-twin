@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { ArrowLeft, Gauge, LoaderCircle, Wind } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import en from "../i18n/en.json";
+import zh from "../i18n/zh.json";
+import { applyLandingLanguage, getLandingLanguage, type LandingLanguage } from "@/lib/landing-language";
 import {
   annualEnergy,
   bestOperatingPoint,
@@ -12,10 +15,16 @@ import {
   outerRadius,
   type FlowField,
   type PowerCurvePoint,
+  type SavoniusParams,
+  type TurbineSimulation,
 } from "@/lib/wind-turbine";
-import type { TurbineRequest, TurbineResponse } from "./simulateSavonius.worker";
+import { scheduleSimulation } from "./schedule-simulation";
+import { selectAirflowFrame, type AirflowFrame } from "./airflow-preview";
+import type { TurbineRequest } from "./simulateSavonius.worker";
 
 const TurbineScene = dynamic(() => import("@/components/turbine-scene"), { ssr: false });
+const studioCopy = { en: en.windTurbine, zh: zh.windTurbine };
+const views = ["model", "flow", "curve"] as const;
 
 const defaultParams = {
   windSpeed: 6,
@@ -29,6 +38,8 @@ function drawField(canvas: HTMLCanvasElement, field: FlowField) {
   const context = canvas.getContext("2d");
   if (!context) return;
   const { columns, rows, speed, solid } = field;
+  canvas.width = columns;
+  canvas.height = rows;
   const image = context.createImageData(columns, rows);
   let peak = 0.0001;
   for (let i = 0; i < speed.length; i++) if (speed[i] > peak) peak = speed[i];
@@ -42,34 +53,38 @@ function drawField(canvas: HTMLCanvasElement, field: FlowField) {
       continue;
     }
     const t = Math.min(1, speed[i] / (peak * 0.75));
-    image.data[offset] = Math.round(8 + 90 * t);
-    image.data[offset + 1] = Math.round(16 + 170 * t);
-    image.data[offset + 2] = Math.round(36 + 200 * t);
+    image.data[offset] = Math.round(232 - 196 * t);
+    image.data[offset + 1] = Math.round(240 - 157 * t);
+    image.data[offset + 2] = Math.round(250 - 104 * t);
     image.data[offset + 3] = 255;
   }
   context.putImageData(image, 0, 0);
 }
 
 function drawCurve(canvas: HTMLCanvasElement, points: PowerCurvePoint[]) {
+  const { clientWidth: width, clientHeight: height } = canvas;
+  if (!width || !height) return;
   const context = canvas.getContext("2d");
   if (!context) return;
-  const width = canvas.width, height = canvas.height;
-  context.clearRect(0, 0, width, height);
-  context.fillStyle = "#141a24";
+  const pixelRatio = Math.min(window.devicePixelRatio, 2);
+  canvas.width = width * pixelRatio;
+  canvas.height = height * pixelRatio;
+  context.scale(pixelRatio, pixelRatio);
+  context.fillStyle = "#f4f6fa";
   context.fillRect(0, 0, width, height);
   if (!points.length) return;
   const ratios = points.map(p => p.tipSpeedRatio);
   const minLambda = Math.min(...ratios), maxLambda = Math.max(...ratios);
   const cps = points.map(p => p.powerCoefficient);
   const minCp = Math.min(0, ...cps), maxCp = Math.max(0.1, ...cps);
-  const px = (lam: number) => 34 + ((lam - minLambda) / (maxLambda - minLambda || 1)) * (width - 46);
-  const py = (cp: number) => height - 24 - ((cp - minCp) / (maxCp - minCp || 1)) * (height - 40);
-  context.strokeStyle = "#2a3140";
+  const px = (lam: number) => 44 + ((lam - minLambda) / (maxLambda - minLambda || 1)) * (width - 78);
+  const py = (cp: number) => height - 24 - ((cp - minCp) / (maxCp - minCp || 1)) * (height - 54);
+  context.strokeStyle = "#9aa9bd";
   context.beginPath();
-  context.moveTo(34, py(0));
-  context.lineTo(width - 12, py(0));
+  context.moveTo(44, py(0));
+  context.lineTo(width - 34, py(0));
   context.stroke();
-  context.strokeStyle = "#e8a13a";
+  context.strokeStyle = "#244b83";
   context.lineWidth = 2;
   context.beginPath();
   points.forEach((point, index) => {
@@ -78,180 +93,221 @@ function drawCurve(canvas: HTMLCanvasElement, points: PowerCurvePoint[]) {
   });
   context.stroke();
   context.lineWidth = 1;
-  context.fillStyle = "#e8ebf0";
-  context.font = "11px system-ui";
+  context.fillStyle = "#244b83";
+  context.font = "12px system-ui";
   points.forEach(point => {
     context.beginPath();
     context.arc(px(point.tipSpeedRatio), py(point.powerCoefficient), 3, 0, Math.PI * 2);
     context.fill();
   });
-  context.fillStyle = "#9aa4b5";
-  context.fillText("Cp", 6, 14);
+  context.fillStyle = "#506078";
+  context.fillText("Cp", 6, 12);
+  const ticks = minCp < 0 ? [minCp, 0, maxCp] : [0, maxCp];
+  ticks.forEach(cp => context.fillText(cp.toFixed(2), 6, py(cp) + 4));
   context.fillText("λ", width - 14, height - 8);
+  context.textAlign = "center";
+  points.forEach(point => context.fillText(point.tipSpeedRatio.toFixed(1), px(point.tipSpeedRatio), height - 8));
+  context.textAlign = "start";
+}
+
+type WorkerResult<T> = {
+  request: TurbineRequest;
+  attempt: number;
+  failed: boolean;
+  value: T | null;
+};
+
+function interpolate(template: string, values: Record<string, string | number>) {
+  return template.replace(/\{(\w+)\}/g, (token, key: string) => String(values[key] ?? token));
+}
+
+function Slider({ label, display, value, min, max, step, onChange }: {
+  label: string; display: string; value: number; min: number; max: number; step: number;
+  onChange: (value: number) => void;
+}) {
+  return <label className="sim-slider">
+    <span>{label}</span><output>{display}</output>
+    <input type="range" aria-label={label} min={min} max={max} step={step} value={value}
+      onChange={event => onChange(Number(event.target.value))} />
+  </label>;
+}
+
+function Readout({ copy, params, simulation }: { copy: typeof en.windTurbine; params: SavoniusParams; simulation: TurbineSimulation }) {
+  const height = 2 * params.aspectRatio * params.bucketRadius;
+  const energy = annualEnergy({
+    sweptArea: 2 * outerRadius(params.bucketRadius, params.overlapRatio) * height,
+    powerCoefficient: Math.max(0, simulation.powerCoefficient),
+    averageWindSpeed: params.windSpeed,
+  });
+  return <>
+    <p>{interpolate(copy.at, {
+      wind: params.windSpeed.toFixed(1), breeze: copy.wind[describeWind(params.windSpeed)], ratio: params.tipSpeedRatio.toFixed(2),
+    })}</p>
+    <dl>
+      <dt>{copy.power}</dt><dd>{simulation.power.toFixed(1)} W</dd>
+      <dt>{copy.torque}</dt><dd>{simulation.torquePerMeter.toFixed(2)} N·m/m</dd>
+      <dt>{copy.height}</dt><dd>{height.toFixed(2)} m</dd>
+      <dt>{copy.efficiency}</dt><dd>{simulation.powerCoefficient.toFixed(3)}</dd>
+      <dt>{copy.energy}</dt><dd>{energy.kWhPerYear.toFixed(0)} kWh/yr</dd>
+      <dt>{copy.reynolds}</dt><dd>{interpolate(copy.reynoldsValues, {
+        model: Math.round(simulation.latticeReynolds), physical: Math.round(simulation.Reynolds / 1000),
+      })}</dd>
+    </dl>
+  </>;
 }
 
 export default function WindTurbinePage() {
+  const [language, setLanguage] = useState<LandingLanguage | null>(null);
+  const copy = studioCopy[language ?? "en"];
   const [params, setParams] = useState(defaultParams);
-  const [busy, setBusy] = useState<null | "field" | "curve">(null);
-  const [field, setField] = useState<FlowField | null>(null);
-  const [curve, setCurve] = useState<PowerCurvePoint[]>([]);
-  const [readout, setReadout] = useState<string | null>(null);
-  const [progress, setProgress] = useState("");
+  const [view, setView] = useState<(typeof views)[number]>("model");
+  const [spinning, setSpinning] = useState(true);
+  const [fieldAttempt, retryField] = useState(0);
+  const [curveAttempt, retryCurve] = useState(0);
+  const [frame, setFrame] = useState<AirflowFrame | null>(null);
+  const [field, setField] = useState<WorkerResult<{ params: SavoniusParams; simulation: TurbineSimulation }> | null>(null);
+  const [curve, setCurve] = useState<WorkerResult<PowerCurvePoint[]> | null>(null);
+  const [progress, setProgress] = useState<{ request: TurbineRequest; attempt: number; count: number } | null>(null);
   const fieldCanvas = useRef<HTMLCanvasElement>(null);
   const curveCanvas = useRef<HTMLCanvasElement>(null);
-  const worker = useRef<Worker | null>(null);
+  const { windSpeed, bucketRadius, overlapRatio, aspectRatio } = params;
+  const fieldRequest = useMemo<TurbineRequest>(() => ({ type: "field", params }), [params]);
+  const curveRequest = useMemo<TurbineRequest>(() => ({
+    type: "curve", params: { windSpeed, bucketRadius, overlapRatio, aspectRatio }, ratios: defaultCurveRatios,
+  }), [windSpeed, bucketRadius, overlapRatio, aspectRatio]);
+  const fieldPending = field?.request !== fieldRequest || field.attempt !== fieldAttempt;
+  const curvePending = curve?.request !== curveRequest || curve.attempt !== curveAttempt;
+  const displayedField = selectAirflowFrame(field?.value?.simulation.field, frame, fieldPending ? fieldRequest : null, fieldAttempt);
+  const points = curve?.value;
+  const best = points?.length ? bestOperatingPoint(points) : null;
+  const curveProgress = progress?.request === curveRequest && progress.attempt === curveAttempt ? progress.count : 0;
+
+  useEffect(() => setLanguage(getLandingLanguage(window)), []);
+  useEffect(() => {
+    if (language) return applyLandingLanguage(document.documentElement, window, language);
+  }, [language]);
+
+  useEffect(() => scheduleSimulation(fieldRequest, response => {
+    if (response.type === "frame") setFrame({ request: fieldRequest, attempt: fieldAttempt, field: response.field });
+    else if (response.type === "field") {
+      setField({ request: fieldRequest, attempt: fieldAttempt, failed: false, value: { params, simulation: response.simulation } });
+    }
+  }, () => {
+    setField(previous => ({ request: fieldRequest, attempt: fieldAttempt, failed: true, value: previous?.value ?? null }));
+  }), [fieldRequest, fieldAttempt, params]);
+
+  useEffect(() => scheduleSimulation(curveRequest, response => {
+    if (response.type === "curveProgress") {
+      setProgress({ request: curveRequest, attempt: curveAttempt, count: response.count });
+    } else if (response.type === "curve") {
+      setCurve({ request: curveRequest, attempt: curveAttempt, failed: false, value: response.points });
+    }
+  }, () => {
+    setCurve(previous => ({ request: curveRequest, attempt: curveAttempt, failed: true, value: previous?.value ?? null }));
+  }), [curveRequest, curveAttempt]);
 
   useEffect(() => {
     const canvas = fieldCanvas.current;
     if (!canvas) return;
-    if (field) drawField(canvas, field);
+    if (displayedField) drawField(canvas, displayedField);
     else canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-  }, [field]);
+  }, [displayedField]);
   useEffect(() => {
-    if (curveCanvas.current) drawCurve(curveCanvas.current, curve);
-  }, [curve]);
-  useEffect(() => () => worker.current?.terminate(), []);
+    const canvas = curveCanvas.current;
+    if (!canvas) return;
+    const draw = () => drawCurve(canvas, points ?? []);
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    draw();
+    return () => observer.disconnect();
+  }, [points]);
 
-  const startSimulation = (request: TurbineRequest, handleResponse: (response: TurbineResponse) => void) => {
-    const finish = () => {
-      worker.current?.terminate();
-      worker.current = null;
-      setBusy(null);
-    };
-    const fail = () => {
-      finish();
-      setProgress("The simulation could not run. Please try again.");
-    };
-    try {
-      worker.current = new Worker(new URL("./simulateSavonius.worker.ts", import.meta.url));
-      worker.current.onmessage = ({ data }: MessageEvent<TurbineResponse>) => handleResponse(data);
-      worker.current.onerror = fail;
-      worker.current.postMessage(request);
-    } catch {
-      fail();
-    }
-    return finish;
+  const changeParam = (key: keyof SavoniusParams, value: number) => {
+    setParams(current => current[key] === value ? current : { ...current, [key]: value });
   };
 
-  const runField = () => {
-    if (busy) return;
-    setBusy("field");
-    setReadout(null);
-    setProgress("Tracing the flow field…");
-    const finish = startSimulation({ type: "field", params }, response => {
-      if (response.type === "frame") {
-        setField(response.field);
-        return;
-      }
-      if (response.type !== "field") return;
-      const { simulation } = response;
-      setField(simulation.field ?? null);
-      const energy = annualEnergy({
-        sweptArea: 2 * outerRadius(params.bucketRadius, params.overlapRatio) * (2 * params.aspectRatio * params.bucketRadius),
-        powerCoefficient: Math.max(0, simulation.powerCoefficient),
-        averageWindSpeed: params.windSpeed,
-      });
-      setReadout(
-        `At ${params.windSpeed.toFixed(1)} m/s (${describeWind(params.windSpeed)}) and tip-speed ratio λ = ${params.tipSpeedRatio.toFixed(2)}: ` +
-        `${simulation.torquePerMeter.toFixed(2)} N·m per metre of shaft, ${simulation.power.toFixed(1)} W for a ` +
-        `${(2 * params.aspectRatio * params.bucketRadius).toFixed(2)} m tall rotor, Cp = ${simulation.powerCoefficient.toFixed(3)}, ` +
-        `${energy.kWhPerYear.toFixed(0)} kWh/year at this operating point. ` +
-        `Lattice Reynolds ${Math.round(simulation.latticeReynolds)} (field scale ≈ ${Math.round(simulation.Reynolds / 1000)}k) — the reduced-Re 2D model shifts the best λ below field values.`,
-      );
-      finish();
-      setProgress("");
-    });
-  };
-
-  const runCurve = () => {
-    if (busy) return;
-    setBusy("curve");
-    setCurve([]);
-    setProgress("Sweeping tip-speed ratios…");
-    const points: PowerCurvePoint[] = [];
-    const finish = startSimulation({ type: "curve", params, ratios: defaultCurveRatios }, response => {
-      if (response.type !== "point") return;
-      points.push(response.point);
-      setCurve([...points]);
-      if (points.length === defaultCurveRatios.length) {
-        const best = bestOperatingPoint(points);
-        setProgress(`Best operating point: λ = ${best.tipSpeedRatio.toFixed(1)}, Cp = ${best.powerCoefficient.toFixed(3)}.`);
-        finish();
-      } else {
-        setProgress(`Sweeping tip-speed ratios… (${points.length}/${defaultCurveRatios.length})`);
-      }
-    });
-  };
-
-  const changeParams = (changes: Partial<typeof defaultParams>) => {
-    setParams(current => ({ ...current, ...changes }));
-    setField(null);
-    setCurve([]);
-    setReadout(null);
-    setProgress("");
-  };
-
-  return (
-    <div className="pa-page sim-page">
-      <header className="pa-header">
-        <Link className="pa-home" href="/"><ArrowLeft size={14} aria-hidden="true" /> meshPotato</Link>
-        <div className="pa-title">
-          <h1><Wind size={18} aria-hidden="true" /> Vertical-axis wind turbine studio</h1>
-          <p>Computational fluid dynamics (lattice-Boltzmann) of a Savonius rotor, running entirely in your browser.</p>
-        </div>
-      </header>
-      <div className="pa-panel sim-panel">
-        <section className="sim-controls" aria-label="Turbine parameters">
-          <label>Wind speed <output>{params.windSpeed.toFixed(1)} m/s</output>
-            <input type="range" min={3} max={12} step={0.5} disabled={busy !== null} value={params.windSpeed} onChange={event => changeParams({ windSpeed: Number(event.target.value) })} />
-          </label>
-          <label>Bucket radius <output>{(params.bucketRadius * 100).toFixed(0)} cm</output>
-            <input type="range" min={0.15} max={0.4} step={0.05} disabled={busy !== null} value={params.bucketRadius} onChange={event => changeParams({ bucketRadius: Number(event.target.value) })} />
-          </label>
-          <label>Blade overlap <output>{(params.overlapRatio * 100).toFixed(0)} %</output>
-            <input type="range" min={0.05} max={0.3} step={0.05} disabled={busy !== null} value={params.overlapRatio} onChange={event => changeParams({ overlapRatio: Number(event.target.value) })} />
-          </label>
-          <label>Tip-speed ratio λ <output>{params.tipSpeedRatio.toFixed(2)}</output>
-            <input type="range" min={0.2} max={0.9} step={0.05} disabled={busy !== null} value={params.tipSpeedRatio} onChange={event => changeParams({ tipSpeedRatio: Number(event.target.value) })} />
-          </label>
-          <div className="sim-actions">
-            <button type="button" className="sim-button" onClick={runField} disabled={busy !== null}>
-              {busy === "field" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Gauge size={15} aria-hidden="true" />}
-              Simulate rotor
-            </button>
-            <button type="button" className="sim-button" onClick={runCurve} disabled={busy !== null}>
-              {busy === "curve" ? <LoaderCircle className="pa-spinner" size={15} aria-hidden="true" /> : <Wind size={15} aria-hidden="true" />}
-              Sweep power curve
-            </button>
-          </div>
-        </section>
-        {progress && <p className="sim-progress" role="status">{progress}</p>}
-        <TurbineScene
-          windSpeed={params.windSpeed}
-          tipSpeedRatio={params.tipSpeedRatio}
-          bucketRadius={params.bucketRadius}
-          overlapRatio={params.overlapRatio}
-          aspectRatio={params.aspectRatio}
-        />
-        <p className="sim-scene-hint">3D rotor spins at the physical tip speed λ·U/R of your settings — drag to orbit, raise the wind to spin faster.</p>
-        <div className="sim-canvases">
-          <figure className="sim-figure">
-            <canvas ref={fieldCanvas} width={224} height={154} className="sim-canvas" aria-label="Simulated flow speed around the Savonius rotor" role="img" />
-            <figcaption>Flow speed · orange = solid blades</figcaption>
-          </figure>
-          <figure className="sim-figure">
-            <canvas ref={curveCanvas} width={224} height={154} className="sim-canvas" aria-label="Power coefficient against tip-speed ratio" role="img" />
-            <figcaption>Power curve Cp(λ)</figcaption>
-          </figure>
-        </div>
-        {readout && <p className="sim-readout" role="status">{readout}</p>}
-        <p className="sim-note">
-          The solver is a D2Q9 lattice-Boltzmann flow with moving bounce-back blades and momentum-exchange torque sampling.
-          It is a 2D reduced-Reynolds model: it reproduces the wake, self-starting direction and torque ripple of a Savonius,
-          but absolute Cp is not field-accurate. The 3D rotor above is kinematic — it spins at λ·U/R — while the CFD panel
-          computes the actual torque and power from the flow field.
-        </p>
+  return <main className="wind-turbine-studio">
+    <header className="sim-header">
+      <Link className="sim-home" href="/"><ArrowLeft size={16} aria-hidden="true" /> meshPotato</Link>
+      <button className="sim-language" type="button" lang={language === "zh" ? "en" : "zh-Hant"} onClick={() => setLanguage(language === "zh" ? "en" : "zh")}>
+        {language === "zh" ? zh.langSwitch.to : en.langSwitch.to}
+      </button>
+      <div className="sim-title">
+        <h1>{copy.title}</h1>
+        <p>{copy.intro}</p>
       </div>
+      <div className="sim-tools">
+        <button type="button" className="sim-secondary sim-animation" aria-pressed={spinning} onClick={() => setSpinning(on => !on)}>
+          {copy.spin}
+        </button>
+      </div>
+    </header>
+    <div className="sim-panel sim-split">
+      <section className="sim-controls" aria-label={copy.settings}>
+        <h2>{copy.settings}</h2>
+        <Slider label={copy.windSpeed} display={`${windSpeed.toFixed(1)} m/s`} value={windSpeed} min={3} max={12} step={0.5} onChange={value => changeParam("windSpeed", value)} />
+        <Slider label={copy.bucketRadius} display={`${(bucketRadius * 100).toFixed(0)} cm`} value={bucketRadius} min={0.15} max={0.4} step={0.05} onChange={value => changeParam("bucketRadius", value)} />
+        <Slider label={copy.overlap} display={`${(overlapRatio * 100).toFixed(0)}%`} value={overlapRatio} min={0.05} max={0.3} step={0.05} onChange={value => changeParam("overlapRatio", value)} />
+        <Slider label={copy.ratio} display={params.tipSpeedRatio.toFixed(2)} value={params.tipSpeedRatio} min={0.2} max={0.9} step={0.05} onChange={value => changeParam("tipSpeedRatio", value)} />
+        <div className="sim-readout">
+          <h2>{copy.results}</h2>
+          <div aria-live="polite">
+            {fieldPending && <p>{copy.updating}</p>}
+            {!fieldPending && field?.failed && <p>{copy.failed}</p>}
+            {field?.value && <Readout copy={copy} {...field.value} />}
+          </div>
+          {!fieldPending && field?.failed && <button type="button" className="sim-secondary" onClick={() => retryField(value => value + 1)}>{copy.retry}</button>}
+        </div>
+        <p className="sim-note">{copy.note}</p>
+      </section>
+      <section className="sim-results" data-view={view} aria-label={copy.views}>
+        <div className="sim-view-switch" role="group" aria-label={copy.views}>
+          {views.map(choice => <button key={choice} type="button" aria-pressed={view === choice} onClick={() => setView(choice)}>{copy[choice]}</button>)}
+        </div>
+        <figure className="sim-scene-figure">
+          <h2>{copy.model}</h2>
+          <div className="sim-media">
+            <TurbineScene
+              windSpeed={windSpeed}
+              tipSpeedRatio={params.tipSpeedRatio}
+              bucketRadius={bucketRadius}
+              overlapRatio={overlapRatio}
+              aspectRatio={aspectRatio}
+              spinning={spinning}
+              label={copy.modelLabel}
+              unavailable={copy.noWebGL}
+            />
+          </div>
+          <figcaption>{copy.orbit}</figcaption>
+        </figure>
+        <figure className="sim-flow-figure">
+          <h2>{copy.flow}</h2>
+          <div className="sim-media">
+            <canvas ref={fieldCanvas} className="sim-plot" role="img" aria-label={copy.flowLabel} />
+            {(fieldPending || field?.failed) && <p className="sim-badge">{fieldPending ? copy.updating : copy.failed}</p>}
+          </div>
+          <figcaption>{copy.flowKey}</figcaption>
+        </figure>
+        <figure className="sim-curve-figure">
+          <h2>{copy.curve}</h2>
+          <div className="sim-media">
+            <canvas ref={curveCanvas} width={640} height={208} className="sim-plot" role="img" aria-label={copy.curveLabel} />
+            {curvePending && <p className="sim-badge">{copy.sweeping} {curveProgress}/{defaultCurveRatios.length}</p>}
+          </div>
+          <figcaption>
+            {copy.curveKey}
+            <div className="sim-curve-action">
+              {!curvePending && curve?.failed && <>
+                <span role="status">{copy.failed}</span>
+                <button type="button" className="sim-secondary" onClick={() => retryCurve(value => value + 1)}>{copy.retry}</button>
+              </>}
+              {best && <span>{interpolate(copy.best, { ratio: best.tipSpeedRatio.toFixed(1), cp: best.powerCoefficient.toFixed(3) })}</span>}
+              {best && !curvePending && !curve?.failed &&
+                <button type="button" className="sim-secondary" onClick={() => changeParam("tipSpeedRatio", best.tipSpeedRatio)}>{copy.useBest}</button>}
+            </div>
+          </figcaption>
+        </figure>
+      </section>
     </div>
-  );
+  </main>;
 }
