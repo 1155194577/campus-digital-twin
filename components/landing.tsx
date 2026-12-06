@@ -1,20 +1,60 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, Bot, Box, Eye, FlaskConical, Globe2, Languages, Lightbulb, Phone, Share2, Wind } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Bot, Box, Eye, FlaskConical, Globe2, Languages, Lightbulb, Pause, Phone, Play, Share2, Wind } from "lucide-react";
 import BookDemoButton from "@/components/book-demo";
 import LegacyExplorerLink from "@/components/legacy-explorer-link";
 import enJson from "@/app/i18n/en.json";
 import zhJson from "@/app/i18n/zh.json";
 import styles from "@/app/showcase.module.css";
+import { assetUrl } from "@/lib/asset-url";
 import { applyLandingLanguage, getLandingLanguage, type LandingLanguage } from "@/lib/landing-language";
 
 type Dict = typeof enJson;
 type DescriptionSegment = { text?: string; link?: { label: string; href: string } };
 
 const dictionaries: Record<LandingLanguage, Dict> = { en: enJson, zh: zhJson as unknown as Dict };
+
+function HeroFlyover({ copy }: { copy: Dict["hero"] }) {
+  const player = useRef<HTMLVideoElement>(null);
+  const [motion, setMotion] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      if (preference.matches) setPlaying(false);
+      setMotion(!preference.matches);
+    };
+    update();
+    preference.addEventListener("change", update);
+    return () => preference.removeEventListener("change", update);
+  }, []);
+
+  if (!motion || failed) {
+    return <Image className={styles.campusArt} src="/showcase/campus-hero.webp" alt={copy.artImageAlt} width={900} height={442} unoptimized priority />;
+  }
+  const label = playing ? copy.pauseFlyover : copy.playFlyover;
+  return <>
+    <video ref={player} className={styles.campusArt} autoPlay muted loop playsInline preload="metadata"
+      poster="/showcase/drone-flyover-poster.webp" aria-label={copy.flyoverAlt}
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+      onError={event => { if (event.target === event.currentTarget) setFailed(true); }}>
+      <source src={assetUrl("/showcase/drone-flyover.webm")} type="video/webm" />
+      <source src={assetUrl("/showcase/drone-flyover.mp4")} type="video/mp4" onError={() => setFailed(true)} />
+    </video>
+    <button type="button" className={styles.flyoverControl} aria-label={label} title={label} onClick={() => {
+      const video = player.current;
+      if (!video) return;
+      if (video.paused) void video.play().catch(() => {});
+      else video.pause();
+    }}>
+      {playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}
+    </button>
+  </>;
+}
 
 const capabilityIcons = [Box, FlaskConical, Globe2, Wind, Lightbulb];
 
@@ -134,13 +174,13 @@ export default function LandingPage() {
           <figure className={styles.heroArt}>
             <figcaption className={styles.artCaption}><span><i /> {t.hero.artCaption}</span><span>{t.hero.artFigure}</span></figcaption>
             <div className={styles.artStage}>
-              <Image className={styles.campusArt} src="/showcase/campus-hero.webp" alt={t.hero.artImageAlt} width={900} height={442} unoptimized priority />
+              <HeroFlyover copy={t.hero} />
               <div className={styles.tactileInset}>
                 <Image src="/showcase/hkstp-tactile.webp" alt={t.hero.tactileAlt} width={192} height={121} unoptimized />
                 <span>{t.hero.tactileLabel}</span>
               </div>
             </div>
-            <div className={styles.artFooter}><span>{t.hero.artFooter}</span><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></div>
+            <div className={styles.artFooter}><span>{t.hero.artFooter}</span><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a><a href="https://github.com/1155194577/campus-digital-twin/blob/main/DATA-LICENSE.md">{t.hero.landsdCredit}</a></div>
           </figure>
         </section>
 

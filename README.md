@@ -187,11 +187,15 @@ The Cloudflare Worker (`worker/agent.ts` → `lib/mcp-server.ts`) exposes a read
 
 To regenerate an image, run `python scripts/render_tactile_reference.py map.stl public/data/<campus>-print.webp` with NumPy and Pillow installed. The site serves the reference images, not the printable files.
 
+## Render the landing-page flyover
+
+Run the site with `npm run dev`, then run `node scripts/render-flyover.mjs` with Node.js 22+, FFmpeg (H.264, VP9 and WebP), and a WebGL-enabled Chrome with remote debugging enabled. The script connects to `CHROME_CDP` (default `http://localhost:29229`) and captures `FLYOVER_ORIGIN` (default `http://localhost:3000`). It writes the two video formats and poster to `public/showcase/`. Set `FLYOVER_STILLS` to a directory to capture review images instead of encoding the film.
+
 ## Deploy on Vercel
 
 Import this repository, choose the **Next.js** framework preset, and use the default install/build settings. No environment variables are needed. The initial production deployment may be created from the implementation branch while its PR remains open; merging the PR can then make `main` the ongoing production source.
 
-Vercel deployments exclude GLB models, terrain and LiDAR binaries, LAZ downloads, aerial WebP images, and the two SQL portal files above. Requests for those paths are proxied to `https://johnny-co.tech` so Vercel previews use the deployed data without making cross-origin browser requests. Leave Vercel's default system environment variables enabled: `VERCEL=1` enables the proxy and removes these files from the Git build's public folder. For an asset added or updated on a branch, the preview uses the version currently served by the production Worker until the corresponding R2 object is uploaded.
+Vercel deployments exclude GLB models, terrain and LiDAR binaries, LAZ downloads, aerial WebP images, the landing-page flyover videos, and the two SQL portal files above. Requests for those paths are proxied to `https://johnny-co.tech` so Vercel previews use the deployed data without making cross-origin browser requests. Leave Vercel's default system environment variables enabled: `VERCEL=1` enables the proxy and removes these files from the Git build's public folder. For an asset added or updated on a branch, the preview uses the version currently served by the production Worker until the corresponding R2 object is uploaded.
 
 ## Deploy on Cloudflare Workers
 

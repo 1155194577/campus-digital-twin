@@ -19,6 +19,7 @@ import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
 import type { BuildingModelFormat, BuildingModelRequest } from "@/lib/building-model-download";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
+import { flyoverShots, type FlyoverCampus } from "@/lib/drone-flyover";
 import { featureLabel } from "@/lib/feature-label";
 import { gateOfWisdomPlacement } from "@/lib/gate-of-wisdom";
 import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/combined-campus";
@@ -99,7 +100,55 @@ function TrafficCameraCard({camera,onClose,onFocus}:{camera:TrafficCamera;onClos
   </article>;
 }
 
+function CampusFilm({ id }: { id: FlyoverCampus }) {
+  const [data, setData] = useState<{ campus: Campus; terrain: CampusTerrain; image: HTMLImageElement }>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.src = assetUrl(`/data/${id}-aerial.webp`);
+    Promise.all([
+      loadCampus(id, signal),
+      fetch(assetUrl(`/data/${id}-terrain.bin`), { signal }).then(response => {
+        if (!response.ok) throw new Error("Could not load terrain.");
+        return response.arrayBuffer();
+      }),
+      image.decode(),
+    ]).then(([campus, grid]) => {
+      if (!signal.aborted) setData({ campus, terrain: decodeCampusTerrain(campus.width, campus.depth, grid), image });
+    }).catch(cause => {
+      if (!signal.aborted) setError(cause.message);
+    });
+    return () => controller.abort();
+  }, [id]);
+  return (
+    <div style={{ position: "fixed", inset: 0, pointerEvents: "none" }}>
+      {error ? <p role="alert">{error}</p> : data && (
+        <CampusScene campus={data.campus} terrain={data.terrain} groundImage={data.image} film={id}
+          layers={{ building: true, road: false, park: false, water: false }} selected={null} showTransit={false}
+          showPointCloud={false} showWalkScan={false} colorRegions={false} highlightedRegion={null}
+          view="perspective" action={null} modelFiles={[]} upAxis="y" active={false}
+          onError={setError} onSelect={noop} onModelError={noop} onReady={noop} onModelInfo={noop} onHeadingChange={noop} />
+      )}
+    </div>
+  );
+}
+
+const noop = () => {};
+
 export default function CampusApp() {
+  const [film, setFilm] = useState<FlyoverCampus | false>(false);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const id = query.get("campus") ?? initialCampusId;
+    setFilm(query.get("film") === "1" ? (Object.hasOwn(flyoverShots, id) ? id as FlyoverCampus : initialCampusId) : false);
+  }, []);
+  return film ? <CampusFilm id={film} /> : <CampusExplorer />;
+}
+
+function CampusExplorer() {
   preload(`/data/${initialCampusId}.json`, { as: "fetch", crossOrigin: "anonymous" });
   const [campusId,setCampusId]=useState(initialCampusId);
   const [campus,setCampus]=useState<Campus|null>(null);

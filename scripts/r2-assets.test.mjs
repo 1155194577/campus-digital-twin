@@ -21,6 +21,7 @@ test("asset URLs default to local paths and accept a remote asset origin", t => 
   process.env.NEXT_PUBLIC_ASSET_BASE_URL = "https://johnny-co.tech/";
   assert.equal(assetUrl(path), `https://johnny-co.tech${path}`);
   assert.equal(assetUrl("/sql-wasm.wasm"), "https://johnny-co.tech/sql-wasm.wasm");
+  assert.equal(assetUrl("/showcase/drone-flyover.mp4"), "https://johnny-co.tech/showcase/drone-flyover.mp4");
 });
 
 test("the Worker streams migrated assets from R2 and leaves other files in static assets", async () => {
@@ -101,6 +102,52 @@ test("the CUHK walk scan is served from R2 as a colored point cloud GLB", async 
   assert.ok(renderedPoints > 0);
 });
 
+test("the Worker serves video byte ranges for inline playback", async () => {
+  const key = "showcase/drone-flyover.mp4";
+  const bytes = "0123456789";
+  const metadata = { size: bytes.length, httpEtag: '"film"', writeHttpMetadata() {} };
+  const env = {
+    ASSETS: { fetch: async () => new Response("static") },
+    LARGE_ASSETS: {
+      async head(path) { return path === key ? metadata : null; },
+      async get(path, options) {
+        if (path !== key) return null;
+        const range = options?.range;
+        return { ...metadata, body: new Response(range ? bytes.slice(range.offset, range.offset + range.length) : bytes).body };
+      },
+    },
+  };
+  const fetchFilm = (headers, method) => worker.fetch(new Request(`https://johnny-co.tech/${key}`, { headers, method }), env);
+  const full = await fetchFilm();
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get("Content-Type"), "video/mp4");
+  assert.equal(full.headers.get("Accept-Ranges"), "bytes");
+  assert.equal(await full.text(), bytes);
+  const head = await fetchFilm({}, "HEAD");
+  assert.equal(head.headers.get("Content-Length"), "10");
+  assert.equal(head.body, null);
+
+  for (const [range, expected, data] of [["0-1", "0-1", "01"], ["8-", "8-9", "89"], ["-3", "7-9", "789"], ["8-100", "8-9", "89"]]) {
+    const result = await fetchFilm({ Range: `bytes=${range}` });
+    assert.equal(result.status, 206);
+    assert.equal(result.headers.get("Content-Range"), `bytes ${expected}/10`);
+    assert.equal(result.headers.get("Content-Length"), String(data.length));
+    assert.equal(await result.text(), data);
+  }
+
+  for (const range of ["10-", "2-1", "-0"]) {
+    const result = await fetchFilm({ Range: `bytes=${range}` });
+    assert.equal(result.status, 416);
+    assert.equal(result.headers.get("Content-Range"), "bytes */10");
+  }
+  assert.equal((await fetchFilm({ Range: "bytes=0-1", "If-Range": '"old"' })).status, 200);
+  assert.equal((await fetchFilm({ Range: "bytes=0-1", "If-Range": '"film"' })).status, 206);
+  assert.equal((await fetchFilm({ Range: "bytes=0-1,5-9" })).status, 200);
+  const missing = await worker.fetch(new Request("https://johnny-co.tech/showcase/drone-flyover.webm", { headers: { Range: "bytes=0-1" } }), env);
+  assert.equal(missing.status, 404);
+  assert.equal(await (await worker.fetch(new Request("https://johnny-co.tech/showcase/drone-flyover-poster.webp"), env)).text(), "static");
+});
+
 test("the Worker serves the SQL portal assets with their correct MIME types", async () => {
   const calls = [];
   const env = {
@@ -141,7 +188,13 @@ test("Vercel exclusions and uploader use the deployed R2 asset types and bucket"
     ["data/cuhk-aerial.webp", "image/webp"],
     ["sql-wasm.wasm", "application/wasm"],
     ["data/hkstp-companies.json", "application/json"],
+    ["showcase/drone-flyover.mp4", "video/mp4"],
+    ["showcase/drone-flyover.webm", "video/webm"],
   ]) assert.ok(plan.split("\n").includes(`${config.r2_buckets[0].bucket_name}/${file}\t${mime}`));
   assert.ok(!plan.includes("/data/cuhk.json"));
   assert.ok(!plan.includes("/data/cuhk-print.webp"));
+  const selected = execFileSync(process.execPath, ["scripts/upload-assets-r2.mjs", "--dry-run", "showcase/drone-flyover.mp4"], {
+    cwd: new URL("../", import.meta.url), encoding: "utf8",
+  });
+  assert.equal(selected.trim(), `${config.r2_buckets[0].bucket_name}/showcase/drone-flyover.mp4\tvideo/mp4`);
 });

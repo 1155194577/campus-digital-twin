@@ -129,9 +129,13 @@
     "artCaption": "DIGITAL TWIN / TACTILE MAP",
     "artFigure": "FIG. 01",
     "artImageAlt": "3D render of buildings and open spaces along the Hong Kong Science Park waterfront",
+    "flyoverAlt": "3D flyover of Hong Kong Science Park, CUHK, and Cheung Sha Wan",
+    "playFlyover": "Play flyover",
+    "pauseFlyover": "Pause flyover",
+    "landsdCredit": "© HKSAR Government and relevant organisations (Lands Department data)",
     "tactileAlt": "Raised-relief STL render of Hong Kong Science Park",
     "tactileLabel": "TACTILE STL",
-    "artFooter": "HONG KONG SCIENCE PARK"
+    "artFooter": "HKSTP / CUHK / CHEUNG SHA WAN"
   },
   "capabilities": {
     "kicker": "01 / Capabilities",
