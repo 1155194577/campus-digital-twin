@@ -121,7 +121,7 @@ for i, (nodes, area) in enumerate([("1231", "yes"), ("1231", None), ("1231", "no
     ET.SubElement(way, "tag", k="highway", v="pedestrian")
     if area is not None:
         ET.SubElement(way, "tag", k="area", v=area)
-with patch("scripts.prepare_campuses.ET.parse", return_value=root), contextlib.redirect_stdout(io.StringIO()):
+with patch("scripts.prepare_campuses.ET.parse", return_value=ET.ElementTree(root)), contextlib.redirect_stdout(io.StringIO()):
     campus = convert("fixture.osm", CAMPUSES[1])
 print(json.dumps(campus["features"]))
 `], { cwd: root, encoding: "utf8" }));
