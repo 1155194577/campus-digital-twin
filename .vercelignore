@@ -4,3 +4,5 @@
 /public/data/*-aerial.webp
 /public/sql-wasm.wasm
 /public/data/hkstp-companies.json
+/public/showcase/drone-flyover.mp4
+/public/showcase/drone-flyover.webm

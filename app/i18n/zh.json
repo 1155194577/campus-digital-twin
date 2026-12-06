@@ -129,9 +129,13 @@
     "artCaption": "數碼孿生 / 觸覺地圖",
     "artFigure": "圖 01",
     "artImageAlt": "香港科學園海旁建築與開放空間的 3D 渲染",
+    "flyoverAlt": "香港科學園、香港中文大學與長沙灣的 3D 航拍",
+    "playFlyover": "播放航拍",
+    "pauseFlyover": "暫停航拍",
+    "landsdCredit": "© 香港特別行政區政府及有關機構（地政總署資料）",
     "tactileAlt": "香港科學園浮雕 STL 渲染",
     "tactileLabel": "觸覺 STL",
-    "artFooter": "香港科學園"
+    "artFooter": "香港科學園 / 香港中文大學 / 長沙灣"
   },
   "capabilities": {
     "kicker": "01 / 專業能力",
