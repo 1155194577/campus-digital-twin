@@ -263,7 +263,6 @@ export function runoffNetwork(grid: CampusTerrain, options: { thresholdCells?: n
         if (next < 0 || !wet[next]) break;
         if (claimed[next]) {
           points.push(cellToWorld(grid, next));
-          cursor = next;
           break;
         }
         cursor = next;

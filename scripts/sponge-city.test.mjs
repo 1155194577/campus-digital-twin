@@ -162,7 +162,7 @@ test("college roof aggregation assigns buildings to the nine colleges", () => {
   assert.equal(chungChi.annualLitres, annualHarvestLitres(chungChi.roofArea));
 });
 
-test("runoff tributaries meet at their shared downstream cell", () => {
+test("runoff tributaries meet at the junction without inheriting its flow", () => {
   const heights = new Float32Array(49).fill(9);
   for (const [col, row, height] of [[1, 1, 6], [2, 2, 4], [3, 3, 2], [4, 2, 4], [5, 1, 6], [3, 4, 1], [3, 5, 0]]) {
     heights[row * 7 + col] = height;
@@ -171,7 +171,10 @@ test("runoff tributaries meet at their shared downstream cell", () => {
   const { channels } = runoffNetwork(fork, { thresholdCells: 2 });
   assert.equal(channels.length, 2);
   assert.deepEqual(channels[1].points.at(-1), channels[0].points[2]);
-  assert.equal(channels[1].accumulation, flowField(fork).accumulation[24]);
+  const { accumulation } = flowField(fork);
+  assert.deepEqual(channels[1].points.at(-2), cellToWorld(fork, 18));
+  assert.equal(channels[1].accumulation, accumulation[18]);
+  assert.ok(channels[1].accumulation < accumulation[24]);
 });
 
 test("the sponge page and landing link are wired", () => {
