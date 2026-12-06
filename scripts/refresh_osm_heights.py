@@ -96,7 +96,7 @@ def refresh(campus_id, bounds, cache_dir=None):
     live = tagged_heights(ET.fromstring(xml))
 
     path = DATA / f"{campus_id}.json"
-    campus = json.loads(path.read_text())
+    campus = json.loads(path.read_text(encoding="utf-8"))
     report = {"taggedGained": 0, "levelsGained": 0, "levelsUpdated": 0, "heightsUpdated": 0, "skippedMeasured": 0}
     for feature in campus["features"]:
         if feature["kind"] != "building":
@@ -123,7 +123,7 @@ def refresh(campus_id, bounds, cache_dir=None):
     if not any(count for key, count in report.items() if key != "skippedMeasured"):
         return report
     campus["fetchedAt"] = datetime.now(timezone.utc).isoformat()
-    path.write_text(json.dumps(campus, ensure_ascii=False, separators=(",", ":")))
+    path.write_text(json.dumps(campus, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return report
 
 

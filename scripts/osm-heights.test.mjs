@@ -140,7 +140,7 @@ import refresh_osm_heights as tool
 
 def feature(id, height, estimated, levels=None, kind="building", **metadata):
     return dict(id=f"way/{id}", kind=kind, height=height, heightEstimated=estimated,
-                levels=levels, name=f"Building {id}", points=[[1, 2]], **metadata)
+                levels=levels, name=f"Building {id} " + chr(0x5efa), points=[[1, 2]], **metadata)
 
 with tempfile.TemporaryDirectory() as root:
     tool.DATA = Path(root)
@@ -151,7 +151,7 @@ with tempfile.TemporaryDirectory() as root:
                 feature(5, 40, False, heightSource="landsd"), feature(6, 14, True),
                 feature(7, 14, True, kind="road"), feature(8, 42, False)]
     data = dict(features=features, fetchedAt="original", walkDetails={"1": {"crossing": True}})
-    snapshot.write_text(json.dumps(data))
+    snapshot.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     cache.write_text("""<osm>
       <way id="1"><tag k="building" v="yes"/><tag k="building:levels" v="2"/></way>
       <way id="2"><tag k="building" v="yes"/><tag k="height" v="41.625"/></way>
@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory() as root:
     </osm>""")
     run = lambda: tool.refresh("csw", tool.CAMPUSES["csw"], root)
     assert run() == dict(taggedGained=1, levelsGained=1, levelsUpdated=1, heightsUpdated=1, skippedMeasured=2)
-    actual = json.loads(snapshot.read_text())
+    actual = json.loads(snapshot.read_text(encoding="utf-8"))
     features[0]["levels"] = "2"
     features[1].update(height=41.625, heightEstimated=False)
     del features[1]["heightSource"]
@@ -178,9 +178,12 @@ with tempfile.TemporaryDirectory() as root:
 
     cache.write_text('<osm><way id="1"><tag k="building" v="yes"/><tag k="building:levels" v="3"/></way></osm>')
     assert run() == dict(taggedGained=0, levelsGained=0, levelsUpdated=1, heightsUpdated=0, skippedMeasured=0)
-    assert json.loads(snapshot.read_text())["features"][0] == {**features[0], "levels": "3"}
+    assert json.loads(snapshot.read_text(encoding="utf-8"))["features"][0] == {**features[0], "levels": "3"}
 `;
-  const result = spawnSync("python3", ["-B", "-c", probe], { encoding: "utf8" });
+  const result = spawnSync("python3", ["-B", "-c", probe], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", PYTHONUTF8: "0", PYTHONCOERCECLOCALE: "0" },
+  });
   assert.equal(result.status, 0, result.stderr || result.error);
 });
 
