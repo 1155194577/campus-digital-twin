@@ -81,8 +81,8 @@ def candidate_height(height, levels):
     return None, None
 
 
-def refresh(campus_id, bounds, cache_dir=None):
-    west, south, east, north = bounds
+def load_tagged_heights(campus_id, cache_dir=None):
+    west, south, east, north = CAMPUSES[campus_id]
     cache = Path(cache_dir) / f"{campus_id}.osm" if cache_dir else None
     if cache and cache.exists():
         xml = cache.read_bytes()
@@ -93,10 +93,10 @@ def refresh(campus_id, bounds, cache_dir=None):
         if cache:
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_bytes(xml)
-    live = tagged_heights(ET.fromstring(xml))
+    return tagged_heights(ET.fromstring(xml))
 
-    path = DATA / f"{campus_id}.json"
-    campus = json.loads(path.read_text(encoding="utf-8"))
+
+def refresh(path, campus, live):
     report = {"taggedGained": 0, "levelsGained": 0, "levelsUpdated": 0, "heightsUpdated": 0, "skippedMeasured": 0}
     for feature in campus["features"]:
         if feature["kind"] != "building":
@@ -129,12 +129,24 @@ def refresh(campus_id, bounds, cache_dir=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--campus", nargs="+", choices=sorted(CAMPUSES), default=["csw", "cuhk", "hkstp"])
+    parser.add_argument("--campus", nargs="+", choices=sorted(CAMPUSES), default=list(CAMPUSES),
+                        help="campus extracts to fetch; shared buildings are also updated in other snapshots")
     parser.add_argument("--cache", help="directory to cache the fetched OSM XML")
     args = parser.parse_args()
+    paths = {campus_id: DATA / f"{campus_id}.json" for campus_id in CAMPUSES}
+    campuses = {campus_id: json.loads(path.read_text(encoding="utf-8")) for campus_id, path in paths.items()}
+    live = {}
     for campus_id in args.campus:
-        report = refresh(campus_id, CAMPUSES[campus_id], cache_dir=args.cache)
-        print(campus_id, json.dumps(report))
+        tags = load_tagged_heights(campus_id, cache_dir=args.cache)
+        for feature in campuses[campus_id]["features"]:
+            if feature["kind"] == "building":
+                key = feature_osm_key(feature["id"])
+                if key in tags:
+                    live[key] = tags[key]
+    for campus_id, campus in campuses.items():
+        report = refresh(paths[campus_id], campus, live)
+        if campus_id in args.campus or any(report.values()):
+            print(campus_id, json.dumps(report))
 
 
 if __name__ == "__main__":

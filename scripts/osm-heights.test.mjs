@@ -162,7 +162,8 @@ with tempfile.TemporaryDirectory() as root:
       <way id="7"><tag k="building" v="yes"/><tag k="height" v="88"/></way>
       <way id="8"><tag k="building" v="yes"/><tag k="height" v="42.01"/></way>
     </osm>""")
-    run = lambda: tool.refresh("csw", tool.CAMPUSES["csw"], root)
+    run = lambda: tool.refresh(snapshot, json.loads(snapshot.read_text(encoding="utf-8")),
+                               tool.load_tagged_heights("csw", root))
     assert run() == dict(taggedGained=1, levelsGained=1, levelsUpdated=1, heightsUpdated=1, skippedMeasured=2)
     actual = json.loads(snapshot.read_text(encoding="utf-8"))
     features[0]["levels"] = "2"
@@ -184,6 +185,37 @@ with tempfile.TemporaryDirectory() as root:
     encoding: "utf8",
     env: { ...process.env, LC_ALL: "C", PYTHONUTF8: "0", PYTHONCOERCECLOCALE: "0" },
   });
+  assert.equal(result.status, 0, result.stderr || result.error);
+});
+
+test("Refreshing only CUHK updates the shared building in the HKSTP snapshot", () => {
+  const scripts = fileURLToPath(new URL("../scripts", import.meta.url));
+  const probe = `
+import json, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(scripts)})
+import refresh_osm_heights as tool
+
+with tempfile.TemporaryDirectory() as root:
+    tool.DATA = Path(root)
+    shared = dict(id="relation/2325105/135191899", kind="building", height=14, heightEstimated=True)
+    hkstp_only = dict(shared, id="way/2")
+    for campus, features in [("csw", []), ("cuhk", [shared]), ("hkstp", [shared, hkstp_only])]:
+        (tool.DATA / f"{campus}.json").write_text(json.dumps(dict(features=features)), encoding="utf-8")
+    (tool.DATA / "cuhk.osm").write_text("""<osm>
+      <relation id="2325105"><tag k="building" v="yes"/><tag k="building:levels" v="6"/></relation>
+      <way id="2"><tag k="building" v="yes"/><tag k="building:levels" v="3"/></way>
+    </osm>""")
+    csw = tool.DATA / "csw.json"
+    before = csw.read_bytes()
+    sys.argv = [tool.__file__, "--campus", "cuhk", "--cache", root]
+    tool.main()
+    assert csw.read_bytes() == before
+    for campus, tail in [("cuhk", []), ("hkstp", [hkstp_only])]:
+        features = json.loads((tool.DATA / f"{campus}.json").read_text(encoding="utf-8"))["features"]
+        assert features == [dict(shared, height=21, levels="6"), *tail], features
+`;
+  const result = spawnSync("python3", ["-B", "-c", probe], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.error);
 });
 
