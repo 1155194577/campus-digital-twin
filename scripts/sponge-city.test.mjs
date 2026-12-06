@@ -39,6 +39,10 @@ test("polygon areas use the shoelace formula and holes", () => {
   const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
   assert.equal(polygonArea(square), 100);
   assert.equal(polygonArea(square, [[[2, 2], [4, 2], [4, 4], [2, 4]]]), 96);
+  assert.equal(polygonArea(square, [
+    [[2, 2], [4, 2], [4, 4], [2, 4]],
+    [[6, 6], [8, 6], [8, 8], [6, 8]],
+  ]), 92);
 });
 
 test("roof area prefers the audited field and falls back to geometry", () => {
@@ -89,6 +93,13 @@ test("D8 flow field routes every interior cell downhill or to a sink", () => {
   assert.ok(Number.isFinite(total));
 });
 
+test("paved area clips strips along road centerlines instead of enclosing their bends", () => {
+  const road = { kind: "road", category: "cycleway", area: 99999, points: [[-10, 0], [0, 0], [0, 4]] };
+  const frame = { width: 10, depth: 10 };
+  assert.equal(spongeBreakdown([road], frame).paved, 18);
+  assert.equal(spongeBreakdown([{ ...road, points: [[-10, 0], [10, 0]] }], frame).paved, 20);
+});
+
 test("runoff network extracts channels and interior ponding candidates", () => {
   const network = runoffNetwork(grid);
   assert.ok(network.channels.length >= 20, `only ${network.channels.length} channels`);
@@ -121,6 +132,18 @@ test("college roof aggregation assigns buildings to the nine colleges", () => {
   assert.equal(chungChi.annualLitres, annualHarvestLitres(chungChi.roofArea));
 });
 
+test("runoff tributaries meet at their shared downstream cell", () => {
+  const heights = new Float32Array(49).fill(9);
+  for (const [col, row, height] of [[1, 1, 6], [2, 2, 4], [3, 3, 2], [4, 2, 4], [5, 1, 6], [3, 4, 1], [3, 5, 0]]) {
+    heights[row * 7 + col] = height;
+  }
+  const fork = { columns: 7, rows: 7, width: 30, depth: 30, heights };
+  const { channels } = runoffNetwork(fork, { thresholdCells: 2 });
+  assert.equal(channels.length, 2);
+  assert.deepEqual(channels[1].points.at(-1), channels[0].points[2]);
+  assert.equal(channels[1].accumulation, flowField(fork).accumulation[24]);
+});
+
 test("the sponge page and landing link are wired", () => {
   assert.match(page, /runoffNetwork/);
   assert.match(page, /roofHarvestRanking/);
@@ -129,6 +152,8 @@ test("the sponge page and landing link are wired", () => {
   assert.match(page, /海綿城市/);
   assert.match(page, /HKO_NORMAL_ANNUAL_RAINFALL_MM/);
   assert.match(page, /aria-pressed=\{layers\.runoff\}/);
+  assert.match(page, /drawImage\(hillshade, 0, 0, canvas\.width, canvas\.height\)/);
+  assert.match(page, /<td>\{fmt\(dailyLitres\)\}<\/td>/);
   assert.match(landing, /href="\/sponge"/);
   assert.match(landing, /hero\.sponge/);
   assert.ok(en.hero.sponge && en.hero.sponge.length > 0);

@@ -19,12 +19,7 @@ function ringArea(ring: Point[]): number {
 }
 
 export function polygonArea(ring: Point[], holes: Point[][] = []): number {
-  const area = ringArea(ring);
-  for (const hole of holes) {
-    const inner = ringArea(hole);
-    if (inner < area) return Math.max(0, area - inner);
-  }
-  return area;
+  return Math.max(0, holes.reduce((area, hole) => area - ringArea(hole), ringArea(ring)));
 }
 
 export function roofAreaOf(feature: Feature): number {
@@ -66,27 +61,40 @@ export type SpongeBreakdown = {
   permeableShare: number;
 };
 
+function* roadStrips({ points, category }: Feature): Generator<Point[]> {
+  const halfWidth = /^(motorway|trunk|primary|secondary|tertiary)/.test(category) ? 4
+    : /^(residential|service|unclassified)$/.test(category) ? 2.5 : 1;
+  for (let i = 1; i < points.length; i++) {
+    const [x, z] = points[i - 1];
+    const [u, v] = points[i];
+    const length = Math.hypot(u - x, v - z);
+    if (!length) continue;
+    const dx = (v - z) * halfWidth / length;
+    const dz = (x - u) * halfWidth / length;
+    yield [[x + dx, z + dz], [u + dx, v + dz], [u - dx, v - dz], [x - dx, z - dz]];
+  }
+}
+
 export function spongeBreakdown(features: Feature[], frame?: { width: number; depth: number }): SpongeBreakdown {
   const totals = { permeable: 0, roofed: 0, paved: 0, water: 0 };
   const frameBox: polygonClipping.Polygon | null = frame ? [
     [[-frame.width / 2, -frame.depth / 2], [frame.width / 2, -frame.depth / 2], [frame.width / 2, frame.depth / 2], [-frame.width / 2, frame.depth / 2], [-frame.width / 2, -frame.depth / 2]] as [number, number][],
   ] : null;
-  for (const feature of features) {
-    if (feature.kind !== "park" && feature.kind !== "water" && feature.kind !== "building" && feature.kind !== "road") continue;
-    const rings = (feature.holes?.length ? [feature.points, ...feature.holes] : [feature.points]) as [number, number][][];
+  const clippedArea = (rings: Point[][]) => {
     const clipped = frameBox ? polygonClipping.intersection(rings, frameBox) : [rings];
-    if (!clipped) continue;
-    let area = 0;
-    for (const part of clipped) {
-      const outer = part[0];
-      if (!outer || outer.length < 3) continue;
-      area += polygonArea(outer, part.slice(1));
+    return clipped.reduce((area, [outer, ...holes]) => area + polygonArea(outer, holes), 0);
+  };
+  for (const feature of features) {
+    if (feature.kind === "road") {
+      for (const strip of roadStrips(feature)) totals.paved += clippedArea([strip]);
+      continue;
     }
+    if (feature.points.length < 3) continue;
+    const area = clippedArea([feature.points, ...(feature.holes ?? [])]);
     if (!Number.isFinite(area) || area <= 0) continue;
     if (feature.kind === "park") totals.permeable += area;
     else if (feature.kind === "water") totals.water += area;
     else if (feature.kind === "building") totals.roofed += area;
-    else totals.paved += area;
   }
   const total = totals.permeable + totals.roofed + totals.paved + totals.water;
   return { ...totals, total, permeableShare: total ? totals.permeable / total : 0 };
@@ -217,7 +225,12 @@ export function runoffNetwork(grid: CampusTerrain, options: { thresholdCells?: n
         claimed[cursor] = 1;
         points.push(cellToWorld(grid, cursor));
         const next = receiver[cursor];
-        if (next < 0 || claimed[next] || !wet[next]) break;
+        if (next < 0 || !wet[next]) break;
+        if (claimed[next]) {
+          points.push(cellToWorld(grid, next));
+          cursor = next;
+          break;
+        }
         cursor = next;
       }
       if (points.length >= 3) channels.push({ points, accumulation: accumulation[cursor] });

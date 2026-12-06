@@ -6,6 +6,7 @@ import { CloudRain, Droplets, Info } from "lucide-react";
 import { decodeCampusTerrain } from "@/lib/campus-terrain";
 import type { CampusTerrain } from "@/lib/campus-terrain";
 import {
+  HARVEST_EFFICIENCY,
   HKO_NORMAL_ANNUAL_RAINFALL_MM,
   annualHarvestLitres,
   collegeRoofs,
@@ -17,7 +18,7 @@ import type { Campus } from "@/lib/types";
 
 const fmt = (value: number) => Math.round(value).toLocaleString("en-US");
 
-function drawTerrain(canvas: HTMLCanvasElement, grid: CampusTerrain, layers: { runoff: boolean; ponds: boolean; buildings: boolean }, features: Campus["features"]) {
+function drawTerrain(canvas: HTMLCanvasElement, grid: CampusTerrain, layers: { runoff: boolean; ponds: boolean; buildings: boolean }, features: Campus["features"], network: ReturnType<typeof runoffNetwork>) {
   const scale = 2;
   canvas.width = grid.columns * scale;
   canvas.height = grid.rows * scale;
@@ -41,8 +42,13 @@ function drawTerrain(canvas: HTMLCanvasElement, grid: CampusTerrain, layers: { r
       image.data[offset + 3] = 255;
     }
   }
-  context.putImageData(image, 0, 0);
-  context.imageSmoothingEnabled = true;
+  const hillshade = document.createElement("canvas");
+  hillshade.width = grid.columns;
+  hillshade.height = grid.rows;
+  const hillshadeContext = hillshade.getContext("2d");
+  if (!hillshadeContext) return;
+  hillshadeContext.putImageData(image, 0, 0);
+  context.drawImage(hillshade, 0, 0, canvas.width, canvas.height);
   const project = ([x, z]: [number, number]) => [
     ((x / grid.width) + 0.5) * canvas.width,
     ((z / grid.depth) + 0.5) * canvas.height,
@@ -65,7 +71,6 @@ function drawTerrain(canvas: HTMLCanvasElement, grid: CampusTerrain, layers: { r
     }
   }
 
-  const network = runoffNetwork(grid);
   if (layers.runoff) {
     const maxAccumulation = network.channels[0]?.accumulation ?? 1;
     for (const channel of network.channels) {
@@ -94,8 +99,8 @@ function drawTerrain(canvas: HTMLCanvasElement, grid: CampusTerrain, layers: { r
   }
 }
 
-const litresPerDay = (litres: number) => fmt(litres / 365);
 const m3 = (litres: number) => fmt(litres / 1000);
+const efficiencyPercent = HARVEST_EFFICIENCY * 100;
 
 export default function SpongePage() {
   const [campus, setCampus] = useState<Campus | null>(null);
@@ -103,8 +108,6 @@ export default function SpongePage() {
   const [error, setError] = useState("");
   const [layers, setLayers] = useState({ runoff: true, ponds: true, buildings: true });
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const layersRef = useRef(layers);
-  layersRef.current = layers;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -119,8 +122,9 @@ export default function SpongePage() {
       }),
     ])
       .then(([data, terrain]) => {
+        const decoded = decodeCampusTerrain(data.width, data.depth, terrain);
         setCampus(data);
-        setGrid(decodeCampusTerrain(data.width, data.depth, terrain));
+        setGrid(decoded);
       })
       .catch(cause => {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
@@ -132,12 +136,13 @@ export default function SpongePage() {
   const breakdown = useMemo(() => (campus ? spongeBreakdown(campus.features, { width: campus.width, depth: campus.depth }) : null), [campus]);
   const colleges = useMemo(() => (campus ? collegeRoofs(campus.features) : []), [campus]);
   const campusHarvest = useMemo(() => annualHarvestLitres(breakdown?.roofed ?? 0), [breakdown]);
+  const network = useMemo(() => (grid ? runoffNetwork(grid) : null), [grid]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !grid || !campus) return;
-    drawTerrain(canvas, grid, layersRef.current, campus.features);
-  }, [grid, campus, layers]);
+    if (!canvas || !grid || !campus || !network) return;
+    drawTerrain(canvas, grid, layers, campus.features, network);
+  }, [grid, campus, layers, network]);
 
   return <div className="sp-page">
     <header className="sp-header">
@@ -170,12 +175,12 @@ export default function SpongePage() {
           <article className="sp-card">
             <h2><Droplets size={16} aria-hidden="true" /> Campus rain, in numbers</h2>
             <p className="sp-lede">
-              The campus snapshot maps <strong>{fmt(breakdown.total / 10000)}</strong> ha of surface:
-              {" "}<strong>{(breakdown.permeableShare * 100).toFixed(0)}%</strong> is permeable green or open ground,
-              {" "}<strong>{fmt(breakdown.roofed / 10000)}</strong> ha are roofs and <strong>{fmt(breakdown.paved / 10000)}</strong> ha are paved ways.
+              Of <strong>{fmt(breakdown.total / 10000)}</strong> ha of estimated mapped surface area,
+              {" "}<strong>{(breakdown.permeableShare * 100).toFixed(0)}%</strong> is green or open ground (treated as permeable),
+              {" "}<strong>{fmt(breakdown.roofed / 10000)}</strong> ha are roofs and <strong>{fmt(breakdown.paved / 10000)}</strong> ha are estimated paved ways.
               At the Hong Kong Observatory 1991–2020 normal of {fmt(HKO_NORMAL_ANNUAL_RAINFALL_MM)} mm per year,
-              those roofs intercept roughly <strong>{fmt(campusHarvest / 1000)}</strong> m³ of rain annually —
-              about <strong>{fmt(campusHarvest / 365 / 1000)}</strong> m³ a day at an 85% collection efficiency.
+              those roofs could collect roughly <strong>{m3(campusHarvest)}</strong> m³ annually —
+              about <strong>{m3(campusHarvest / 365)}</strong> m³ a day at {efficiencyPercent}% collection efficiency.
             </p>
             <div className="sp-bar" role="img" aria-label={`Surface mix: ${fmt(breakdown.permeable)} square metres permeable, ${fmt(breakdown.roofed)} roofed, ${fmt(breakdown.paved)} paved, ${fmt(breakdown.water)} water`}>
               <i style={{ background: "#4d8f5d", width: `${(breakdown.permeable / breakdown.total) * 100}%` }} />
@@ -188,7 +193,7 @@ export default function SpongePage() {
 
           <article className="sp-card">
             <h2>Rainwater each big roof could harvest</h2>
-            <p className="sp-note">Roof area × annual rainfall × 85% collection efficiency. Model estimate, not a hydraulic design figure.</p>
+            <p className="sp-note">Roof area × annual rainfall × {efficiencyPercent}% collection efficiency. Model estimate, not a hydraulic design figure.</p>
             <table className="sp-table">
               <thead><tr><th scope="col">Building</th><th scope="col">Roof</th><th scope="col">m³/yr</th><th scope="col">L/day</th></tr></thead>
               <tbody>
@@ -197,7 +202,7 @@ export default function SpongePage() {
                     <td>{feature.name || "Unnamed building"}{feature.localName ? <span lang="zh-Hant" className="sp-local"> {feature.localName}</span> : null}</td>
                     <td>{fmt(roofArea)} m²</td>
                     <td>{m3(annualLitres)}</td>
-                    <td>{litresPerDay(dailyLitres)}</td>
+                    <td>{fmt(dailyLitres)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -205,7 +210,7 @@ export default function SpongePage() {
           </article>
 
           <article className="sp-card">
-            <h2>Rain intercepted by each college&apos;s roofs</h2>
+            <h2>Rain each college&apos;s roofs could harvest</h2>
             <table className="sp-table">
               <thead><tr><th scope="col">College</th><th scope="col">Roofs</th><th scope="col">Area</th><th scope="col">m³/yr</th></tr></thead>
               <tbody>
@@ -227,13 +232,13 @@ export default function SpongePage() {
               <li>Runoff channels and ponding candidates come from a D8 flow model on the Lands Department 5 m LiDAR Digital Terrain Model — a coarse grid, not a stormwater survey.</li>
               <li>Ponding candidates are terrain sinks that collect water from at least 60 cells (≈0.15 ha); sea-level harbour cells are excluded. Real flooding depends on drains this model cannot see.</li>
               <li>Rainfall is the Hong Kong Observatory 1991–2020 climate normal measured at the Observatory Headquarters; Sha Tin receives somewhat less. It is a long-term average, not a storm simulation.</li>
-              <li>Road and green polygons follow OpenStreetMap and run to the snapshot edge; areas are clipped to the campus frame. Roads include the Tolo Highway corridor along the coast.</li>
-              <li>Harvest figures are roof area × rainfall × 85% efficiency (first-flush and losses). No gutter, storage or demand modelling is included. 海綿城市 framing follows the DSD&apos;s blue-green infrastructure practice.</li>
+              <li>Areas are clipped to the snapshot frame. Paved ways are estimated from OpenStreetMap road and path centerlines using assumed widths of 2, 5 or 8 m. The surface mix counts mapped features only and may count overlapping areas twice.</li>
+              <li>Harvest figures are roof area × rainfall × {efficiencyPercent}% efficiency (first-flush and losses). No gutter, storage or demand modelling is included. <span lang="zh-Hant">海綿城市</span> framing follows the DSD&apos;s blue-green infrastructure practice.</li>
             </ul>
             <h3>Sources</h3>
             <ul>
               <li><a href="https://www.hko.gov.hk/en/whats-new/105637/1991-2020-Climatological-Normals-for-Hong-Kong" target="_blank" rel="noreferrer">Hong Kong Observatory — 1991–2020 Climatological Normals</a></li>
-              <li><a href="https://www.dsd.gov.hk/EN/Blue_Green_Infrastructure/index.html" target="_blank" rel="noreferrer">DSD — Blue-Green Infrastructure 藍綠建設</a></li>
+              <li><a href="https://www.dsd.gov.hk/EN/Blue_Green_Infrastructure/index.html" target="_blank" rel="noreferrer">DSD — Blue-Green Infrastructure <span lang="zh-Hant">藍綠建設</span></a></li>
               <li><a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm" target="_blank" rel="noreferrer">Lands Department — 5 m Digital Terrain Model</a></li>
               <li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors (ODbL)</a></li>
             </ul>
