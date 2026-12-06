@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, Bot, Box, Eye, FlaskConical, Globe2, Languages, Lightbulb, Pause, Phone, Play, Share2, Wind } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Bot, Box, CloudRain, Eye, FlaskConical, Globe2, Languages, Lightbulb, Pause, Phone, Play, Share2, Wind } from "lucide-react";
 import BookDemoButton from "@/components/book-demo";
 import LegacyExplorerLink from "@/components/legacy-explorer-link";
 import enJson from "@/app/i18n/en.json";
@@ -168,6 +168,7 @@ export default function LandingPage() {
               <BookDemoButton copy={t.demo} language={language} />
               <Link className={styles.textLink} href="/printing-agent" prefetch={false}>{t.hero.printingAgent} <Bot size={16} aria-hidden="true" /></Link>
               <Link className={styles.textLink} href="/vi-heat" prefetch={false}>{t.hero.viHeat} <Eye size={16} aria-hidden="true" /></Link>
+              <Link className={styles.textLink} href="/sponge" prefetch={false}>{t.hero.sponge} <CloudRain size={16} aria-hidden="true" /></Link>
               <a className={styles.textLink} href="#sustainability">{t.hero.commitment} <ArrowRight size={16} aria-hidden="true" /></a>
             </div>
           </div>

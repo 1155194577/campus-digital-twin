@@ -50,7 +50,13 @@
     "intro": "設計燈罩，即時預覽牆上的光影。",
     "settings": "外形設定",
     "styles": "選擇款式",
-    "style": {"petals": "花瓣", "rings": "圓環", "spiral": "螺旋", "wave": "波浪", "moire": "摩爾紋"},
+    "style": {
+      "petals": "花瓣",
+      "rings": "圓環",
+      "spiral": "螺旋",
+      "wave": "波浪",
+      "moire": "摩爾紋"
+    },
     "holeCount": "孔洞數目",
     "holeSize": "孔洞大小",
     "patternSize": "圖案大小",
@@ -135,7 +141,8 @@
     "landsdCredit": "© 香港特別行政區政府及有關機構（地政總署資料）",
     "tactileAlt": "香港科學園浮雕 STL 渲染",
     "tactileLabel": "觸覺 STL",
-    "artFooter": "香港科學園 / 香港中文大學 / 長沙灣"
+    "artFooter": "香港科學園 / 香港中文大學 / 長沙灣",
+    "sponge": "雨水與海綿校園"
   },
   "capabilities": {
     "kicker": "01 / 專業能力",

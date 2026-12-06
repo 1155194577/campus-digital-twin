@@ -14,6 +14,8 @@ The CUHK and HKSTP pedestrian graph snapshots in `public/data/*-pedestrian-graph
 
 The tactile reference images in `public/data/*-print.webp` also derive from OpenStreetMap, via Touch Mapper. The attribution above applies to both comparison panels and to the Campus Atlas renders in `public/showcase/`.
 
+The sponge campus page (/sponge) derives its runoff channels, ponding candidates and surface-mix figures in the browser from the terrain, building and OpenStreetMap snapshots above; its rainfall figure is the Hong Kong Observatory 1991–2020 climatological normal (2,431.2 mm/year, Observatory Headquarters), published by HKO. Harvest estimates are roof area × rainfall × 85% efficiency — model estimates, not surveyed or designed figures.
+
 ## Terrain elevation
 
 The campus terrain grids (`public/data/*-terrain.bin`) are resampled from the [5 m Digital Terrain Model](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm), separate from the OpenStreetMap snapshots. Source: Lands Department, Government of the Hong Kong Special Administrative Region, via DATA.GOV.HK. © Government of the Hong Kong Special Administrative Region and the relevant organisations. The source and grids are subject to the [DATA.GOV.HK Terms of Use](https://data.gov.hk/en/terms-and-conditions).
