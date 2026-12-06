@@ -110,9 +110,9 @@ xml = """<osm><way id="7"><tag k="building" v="yes"/><tag k="height" v="42 m"/><
 <way id="10"><tag k="highway" v="footway"/><tag k="height" v="3"/></way></osm>"""
 import xml.etree.ElementTree as ET
 live = tagged_heights(ET.fromstring(xml))
-assert live["way/7"] == (42.0, None), live
-assert "way/8" not in live, live
-assert live["way/9"] == (None, 12.0), live
+assert live["way/7"][:2] == (42.0, None), live
+assert live["way/8"][:2] == (None, None), live
+assert live["way/9"][:2] == (None, 12.0), live
 assert "way/10" not in live, live
 assert feature_osm_key("relation/1/2") == "relation/1"
 assert feature_osm_key("way/3") == "way/3"
@@ -219,6 +219,42 @@ with tempfile.TemporaryDirectory() as root:
   assert.equal(result.status, 0, result.stderr || result.error);
 });
 
+test("Shared buildings use the newest OSM version, falling back to timestamps", () => {
+  const scripts = fileURLToPath(new URL("../scripts", import.meta.url));
+  const probe = `
+import json, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(scripts)})
+import refresh_osm_heights as tool
+
+with tempfile.TemporaryDirectory() as root:
+    tool.DATA = Path(root)
+    features = [dict(id=f"way/{id}", kind="building", height=14, heightEstimated=True) for id in range(1, 5)]
+    (tool.DATA / "csw.json").write_text('{"features":[]}', encoding="utf-8")
+    for campus, versions, date, levels in [
+            ("cuhk", [10, None, None, 5], "02", [6, 6, 6, None]),
+            ("hkstp", [9, None, 4, 4], "01", [2, 2, 2, 2])]:
+        elements = []
+        for id, (version, level) in enumerate(zip(versions, levels), 1):
+            revision = f' version="{version}"' if version is not None else ""
+            timestamp = "03" if campus == "hkstp" and id == 1 else date
+            tags = f'<tag k="building:levels" v="{level}"/>' if level is not None else ""
+            elements.append(f'<way id="{id}"{revision} timestamp="2026-01-{timestamp}T00:00:00Z">'
+                            f'<tag k="building" v="yes"/>{tags}</way>')
+        (tool.DATA / f"{campus}.osm").write_text("<osm>" + "".join(elements) + "</osm>")
+    for order in [("cuhk", "hkstp"), ("hkstp", "cuhk")]:
+        for campus in order:
+            (tool.DATA / f"{campus}.json").write_text(json.dumps(dict(features=features)), encoding="utf-8")
+        sys.argv = [tool.__file__, "--campus", *order, "--cache", root]
+        tool.main()
+        for campus in order:
+            actual = json.loads((tool.DATA / f"{campus}.json").read_text(encoding="utf-8"))["features"]
+            assert actual == [*(dict(f, height=21, levels="6") for f in features[:3]), features[3]], actual
+`;
+  const result = spawnSync("python3", ["-B", "-c", probe], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.error);
+});
+
 test("Refresh cache bypasses an existing extract and saves the new XML", () => {
   const scripts = fileURLToPath(new URL("../scripts", import.meta.url));
   const probe = `
@@ -235,9 +271,9 @@ with tempfile.TemporaryDirectory() as root:
     cache.write_bytes(old)
     with patch.object(tool, "urlopen") as urlopen:
         urlopen.return_value.__enter__.return_value.read.return_value = latest
-        assert tool.load_tagged_heights("cuhk", root)["way/1"] == (None, 2)
+        assert tool.load_tagged_heights("cuhk", root)["way/1"][:2] == (None, 2)
         urlopen.assert_not_called()
-        assert tool.load_tagged_heights("cuhk", root, refresh_cache=True)["way/1"] == (None, 6)
+        assert tool.load_tagged_heights("cuhk", root, refresh_cache=True)["way/1"][:2] == (None, 6)
         urlopen.assert_called_once()
         assert cache.read_bytes() == latest
 `;

@@ -23,6 +23,7 @@ import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 from urllib.request import Request, urlopen
 
 DATA = Path(__file__).resolve().parents[1] / "public" / "data"
@@ -49,8 +50,20 @@ def positive_number(value):
     return number if math.isfinite(number) and number > 0 else None
 
 
+class HeightTags(NamedTuple):
+    height: float | None
+    levels: float | None
+    version: int
+    timestamp: str
+
+    def is_newer_than(self, other):
+        if self.version and other.version and self.version != other.version:
+            return self.version > other.version
+        return self.timestamp > other.timestamp
+
+
 def tagged_heights(root):
-    """Map OSM element ids ("way/123", "relation/123") to height tags."""
+    """Map OSM element ids ("way/123", "relation/123") to height tags and revisions."""
     heights = {}
     for kind in ("way", "relation"):
         for element in root.findall(kind):
@@ -59,8 +72,8 @@ def tagged_heights(root):
                 continue
             height = positive_number(tags.get("height", "").replace(" m", ""))
             levels = positive_number(tags.get("building:levels"))
-            if height is not None or levels is not None:
-                heights[f"{kind}/{element.attrib['id']}"] = (height, levels)
+            heights[f"{kind}/{element.attrib['id']}"] = HeightTags(
+                height, levels, int(element.get("version", "0")), element.get("timestamp", ""))
     return heights
 
 
@@ -102,13 +115,13 @@ def refresh(path, campus, live):
         if feature["kind"] != "building":
             continue
         tags = live.get(feature_osm_key(feature["id"]))
-        if tags is None:
+        if tags is None or (tags.height is None and tags.levels is None):
             continue
         if feature.get("heightSource") in MEASURED_SOURCES:
             report["skippedMeasured"] += 1
             continue
-        height, levels = tags
-        new_height, estimated = candidate_height(height, levels)
+        levels = tags.levels
+        new_height, estimated = candidate_height(tags.height, levels)
         was_estimated = feature["heightEstimated"]
         if new_height is not None and (was_estimated or not estimated):
             if was_estimated and not estimated or new_height != feature["height"] or feature.get("heightSource") == "default":
@@ -142,7 +155,7 @@ def main():
         for feature in campuses[campus_id]["features"]:
             if feature["kind"] == "building":
                 key = feature_osm_key(feature["id"])
-                if key in tags:
+                if key in tags and (key not in live or tags[key].is_newer_than(live[key])):
                     live[key] = tags[key]
     for campus_id, campus in campuses.items():
         report = refresh(paths[campus_id], campus, live)
