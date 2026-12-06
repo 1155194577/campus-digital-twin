@@ -4,6 +4,8 @@ import { cuhkBuildingRegion, cuhkRegions } from "./cuhk-regions.ts";
 import type { CuhkRegion } from "./cuhk-regions.ts";
 import type { Feature, Point } from "./types";
 
+type Frame = { width: number; depth: number };
+
 // Hong Kong Observatory 1991-2020 climatological normal, Hong Kong Observatory Headquarters.
 // https://www.hko.gov.hk/en/whats-new/105637/1991-2020-Climatological-Normals-for-Hong-Kong
 export const HKO_NORMAL_ANNUAL_RAINFALL_MM = 2431.2;
@@ -40,10 +42,9 @@ export type RoofHarvest = {
   dailyLitres: number;
 };
 
-export function roofHarvestRanking(features: Feature[], limit = 15): RoofHarvest[] {
+export function roofHarvestRanking(features: Feature[], limit = 15, frame?: Frame): RoofHarvest[] {
   const ranking: RoofHarvest[] = [];
-  for (const feature of features) {
-    const roofArea = roofAreaOf(feature);
+  for (const { feature, roofArea } of uniqueRoofAreas(features, frame)) {
     if (roofArea < 200) continue;
     const annualLitres = annualHarvestLitres(roofArea);
     ranking.push({ feature, roofArea, annualLitres, dailyLitres: annualLitres / 365 });
@@ -75,26 +76,62 @@ function* roadStrips({ points, category }: Feature): Generator<Point[]> {
   }
 }
 
-export function spongeBreakdown(features: Feature[], frame?: { width: number; depth: number }): SpongeBreakdown {
-  const totals = { permeable: 0, roofed: 0, paved: 0, water: 0 };
-  const frameBox: polygonClipping.Polygon | null = frame ? [
-    [[-frame.width / 2, -frame.depth / 2], [frame.width / 2, -frame.depth / 2], [frame.width / 2, frame.depth / 2], [-frame.width / 2, frame.depth / 2], [-frame.width / 2, -frame.depth / 2]] as [number, number][],
-  ] : null;
-  const clippedArea = (rings: Point[][]) => {
-    const clipped = frameBox ? polygonClipping.intersection(rings, frameBox) : [rings];
-    return clipped.reduce((area, [outer, ...holes]) => area + polygonArea(outer, holes), 0);
-  };
+function clipToFrame(rings: Point[][], frame?: Frame): polygonClipping.MultiPolygon {
+  if (!frame) return [rings];
+  const x = frame.width / 2, z = frame.depth / 2;
+  if (rings.every(ring => ring.every(([u, v]) => Math.abs(u) <= x && Math.abs(v) <= z))) return [rings];
+  return polygonClipping.intersection(rings, [[[-x, -z], [x, -z], [x, z], [-x, z]]]);
+}
+
+function multiPolygonArea(polygons: polygonClipping.MultiPolygon) {
+  return polygons.reduce((area, [outer, ...holes]) => area + polygonArea(outer, holes), 0);
+}
+
+function bounds(polygons: polygonClipping.MultiPolygon) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const polygon of polygons) {
+    for (const [x, z] of polygon[0]) {
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+    }
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
+function uniqueRoofAreas(features: Feature[], frame?: Frame) {
+  const roofs = features.flatMap(feature => {
+    if (feature.kind !== "building" || feature.points.length < 3) return [];
+    const footprint = clipToFrame([feature.points, ...(feature.holes ?? [])], frame);
+    const area = multiPolygonArea(footprint);
+    return area > 0 ? [{ feature, footprint, area, ...bounds(footprint) }] : [];
+  }).sort((a, b) => b.area - a.area || roofAreaOf(b.feature) - roofAreaOf(a.feature));
+
+  return roofs.flatMap((roof, index) => {
+    const overlaps: polygonClipping.MultiPolygon[] = [];
+    for (let i = 0; i < index; i++) {
+      const other = roofs[i];
+      if (other.minX < roof.maxX && other.maxX > roof.minX && other.minZ < roof.maxZ && other.maxZ > roof.minZ) {
+        overlaps.push(other.footprint);
+      }
+    }
+    const roofArea = overlaps.length ? multiPolygonArea(polygonClipping.difference(roof.footprint, ...overlaps)) : roof.area;
+    return roofArea > 0.01 ? [{ feature: roof.feature, roofArea }] : [];
+  });
+}
+
+export function spongeBreakdown(features: Feature[], frame?: Frame): SpongeBreakdown {
+  const roofed = uniqueRoofAreas(features, frame).reduce((sum, roof) => sum + roof.roofArea, 0);
+  const totals = { permeable: 0, roofed, paved: 0, water: 0 };
   for (const feature of features) {
     if (feature.kind === "road") {
-      for (const strip of roadStrips(feature)) totals.paved += clippedArea([strip]);
+      for (const strip of roadStrips(feature)) totals.paved += multiPolygonArea(clipToFrame([strip], frame));
       continue;
     }
-    if (feature.points.length < 3) continue;
-    const area = clippedArea([feature.points, ...(feature.holes ?? [])]);
+    if (feature.kind === "building" || feature.points.length < 3) continue;
+    const area = multiPolygonArea(clipToFrame([feature.points, ...(feature.holes ?? [])], frame));
     if (!Number.isFinite(area) || area <= 0) continue;
     if (feature.kind === "park") totals.permeable += area;
     else if (feature.kind === "water") totals.water += area;
-    else if (feature.kind === "building") totals.roofed += area;
   }
   const total = totals.permeable + totals.roofed + totals.paved + totals.water;
   return { ...totals, total, permeableShare: total ? totals.permeable / total : 0 };
@@ -162,12 +199,10 @@ export type CollegeRoofs = {
   annualLitres: number;
 };
 
-export function collegeRoofs(features: Feature[]): CollegeRoofs[] {
+export function collegeRoofs(features: Feature[], frame?: Frame): CollegeRoofs[] {
   const perRegion = new Map<CuhkRegion, CollegeRoofs>();
-  for (const feature of features) {
-    if (feature.kind !== "building") continue;
+  for (const { feature, roofArea } of uniqueRoofAreas(features, frame)) {
     const region = cuhkBuildingRegion(feature);
-    const roofArea = roofAreaOf(feature);
     const entry = perRegion.get(region) ?? {
       region,
       name: cuhkRegions[region].name,

@@ -132,9 +132,9 @@ export default function SpongePage() {
     return () => controller.abort();
   }, []);
 
-  const ranking = useMemo(() => (campus ? roofHarvestRanking(campus.features, 15) : []), [campus]);
-  const breakdown = useMemo(() => (campus ? spongeBreakdown(campus.features, { width: campus.width, depth: campus.depth }) : null), [campus]);
-  const colleges = useMemo(() => (campus ? collegeRoofs(campus.features) : []), [campus]);
+  const ranking = useMemo(() => (campus ? roofHarvestRanking(campus.features, 15, campus) : []), [campus]);
+  const breakdown = useMemo(() => (campus ? spongeBreakdown(campus.features, campus) : null), [campus]);
+  const colleges = useMemo(() => (campus ? collegeRoofs(campus.features, campus) : []), [campus]);
   const campusHarvest = useMemo(() => annualHarvestLitres(breakdown?.roofed ?? 0), [breakdown]);
   const network = useMemo(() => (grid ? runoffNetwork(grid) : null), [grid]);
 
@@ -232,7 +232,7 @@ export default function SpongePage() {
               <li>Runoff channels and ponding candidates come from a D8 flow model on the Lands Department 5 m LiDAR Digital Terrain Model — a coarse grid, not a stormwater survey.</li>
               <li>Ponding candidates are terrain sinks that collect water from at least 60 cells (≈0.15 ha); sea-level harbour cells are excluded. Real flooding depends on drains this model cannot see.</li>
               <li>Rainfall is the Hong Kong Observatory 1991–2020 climate normal measured at the Observatory Headquarters; Sha Tin receives somewhat less. It is a long-term average, not a storm simulation.</li>
-              <li>Areas are clipped to the snapshot frame. Paved ways are estimated from OpenStreetMap road and path centerlines using assumed widths of 2, 5 or 8 m. The surface mix counts mapped features only and may count overlapping areas twice.</li>
+              <li>Areas are clipped to the snapshot frame. Shared roof area is assigned to the larger footprint rather than counted twice. Paved ways are estimated from OpenStreetMap road and path centerlines using widths of 2, 5 or 8 m. Other mapped surfaces can still overlap.</li>
               <li>Harvest figures are roof area × rainfall × {efficiencyPercent}% efficiency (first-flush and losses). No gutter, storage or demand modelling is included. <span lang="zh-Hant">海綿城市</span> framing follows the DSD&apos;s blue-green infrastructure practice.</li>
             </ul>
             <h3>Sources</h3>

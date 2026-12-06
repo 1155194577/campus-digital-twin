@@ -22,6 +22,7 @@ const terrainFile = readFileSync(new URL("public/data/cuhk-terrain.bin", root));
 const terrainBuffer = terrainFile.buffer.slice(terrainFile.byteOffset, terrainFile.byteOffset + terrainFile.byteLength);
 const grid = decodeCampusTerrain(campus.width, campus.depth, terrainBuffer);
 const page = readFileSync(new URL("app/sponge/page.tsx", root), "utf8");
+const layout = readFileSync(new URL("app/sponge/layout.tsx", root), "utf8");
 const landing = readFileSync(new URL("components/landing.tsx", root), "utf8");
 const en = JSON.parse(readFileSync(new URL("app/i18n/en.json", root), "utf8"));
 const zh = JSON.parse(readFileSync(new URL("app/i18n/zh.json", root), "utf8"));
@@ -100,6 +101,35 @@ test("paved area clips strips along road centerlines instead of enclosing their 
   assert.equal(spongeBreakdown([{ ...road, points: [[-10, 0], [10, 0]] }], frame).paved, 20);
 });
 
+test("harvest ranking, college totals and campus mix count shared roofs only once", () => {
+  const building = (name, x, z, size) => ({
+    kind: "building", name, lat: 0, lon: 0,
+    points: [[x, z], [x + size, z], [x + size, z + size], [x, z + size]],
+  });
+  const features = [
+    building("Main", 0, 0, 30),
+    building("Nested", 1, 1, 20),
+    building("Annex", 10, 10, 25),
+  ];
+  const frame = { width: 68, depth: 68 };
+  const roofed = 900 + (24 * 24 - 20 * 20);
+  assert.equal(spongeBreakdown(features, frame).roofed, roofed);
+  const college = collegeRoofs(features, frame)[0];
+  assert.equal(college.buildings, 2);
+  assert.equal(college.roofArea, roofed);
+  assert.deepEqual(roofHarvestRanking(features, 15, frame).map(({ feature, roofArea }) => [feature.name, roofArea]), [["Main", 900]]);
+  assert.deepEqual(roofHarvestRanking(features).map(({ feature, roofArea }) => [feature.name, roofArea]), [["Main", 900], ["Annex", 225]]);
+});
+
+test("overlapping CUHK outlines no longer duplicate named roofs or inflate totals", () => {
+  const { features } = campus;
+  const total = spongeBreakdown(features, campus).roofed;
+  assert.ok(Math.abs(total - 347700) < 100, `expected roughly 34.77 ha of unique roof area, got ${total / 10000} ha`);
+  assert.ok(Math.abs(collegeRoofs(features, campus).reduce((sum, college) => sum + college.roofArea, 0) - total) < 0.01);
+  const top = roofHarvestRanking(features, 15, campus);
+  assert.equal(top.filter(({ feature }) => feature.name === "Lakeside 2").length, 1);
+});
+
 test("runoff network extracts channels and interior ponding candidates", () => {
   const network = runoffNetwork(grid);
   assert.ok(network.channels.length >= 20, `only ${network.channels.length} channels`);
@@ -154,6 +184,7 @@ test("the sponge page and landing link are wired", () => {
   assert.match(page, /aria-pressed=\{layers\.runoff\}/);
   assert.match(page, /drawImage\(hillshade, 0, 0, canvas\.width, canvas\.height\)/);
   assert.match(page, /<td>\{fmt\(dailyLitres\)\}<\/td>/);
+  assert.match(layout, /icon: "\/showcase\/potato\.svg"/);
   assert.match(landing, /href="\/sponge"/);
   assert.match(landing, /hero\.sponge/);
   assert.ok(en.hero.sponge && en.hero.sponge.length > 0);
