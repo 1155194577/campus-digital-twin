@@ -8,10 +8,14 @@ Source: Lands Department iB1000 Building layer, via CSDI (see DATA-LICENSE.md).
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from json import JSONDecodeError
 import json
 import math
 from pathlib import Path
-import subprocess
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from time import sleep
 
 import numpy as np
 from pyproj import Transformer
@@ -55,19 +59,31 @@ def estimated_height(sample, minimum):
     return dict(height=max(STOREY_HEIGHT, minimum), heightEstimated=True, heightSource="default")
 
 
+def fetch(url, parameters, headers, timeout=40, attempts=3):
+    """GET with retries so a rate limit or dropped connection does not abort a long crop."""
+    query = urlencode(parameters)
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            request = Request(f"{url}?{query}", headers=headers)
+            with urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read())
+        except (URLError, TimeoutError, JSONDecodeError) as error:
+            last_error = error
+            sleep(2 ** attempt)
+    raise last_error
+
+
 def download(cache, query, prefix="csw"):
     def page(offset):
         path = cache / f"{prefix}-ib1000-{offset}.json" if cache else None
         if path and path.exists():
             return json.loads(path.read_bytes())
-        payload = subprocess.check_output(["curl", "--fail", "--silent", "--show-error", "--max-time", "40",
-                                           "--get", "-H", f"Accept-Profile: {PROFILE}", URL,
-                                           "--data-urlencode", f"select={FIELDS}", "--data-urlencode", f"shape={query}",
-                                           "--data-urlencode", "order=objectid", "--data-urlencode", "limit=100",
-                                           "--data-urlencode", f"offset={offset}"])
-        records = json.loads(payload)
+        records = fetch(URL, [("select", FIELDS), ("shape", query), ("order", "objectid"),
+                              ("limit", "100"), ("offset", str(offset))],
+                        {"Accept-Profile": PROFILE, "User-Agent": "campus-atlas/1.0"})
         if path:
-            path.write_bytes(payload)
+            path.write_text(json.dumps(records))
         return records
 
     with ThreadPoolExecutor(6) as pool:
