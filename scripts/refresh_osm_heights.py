@@ -2,7 +2,7 @@
 
 Usage: python3 scripts/refresh_osm_heights.py [--campus csw|cuhk|hkstp ...] [--cache DIR]
 
-Prep prep pipelines snapshot OSM once (prepare_campuses.py) and the iB1000/DSM
+The prep pipelines snapshot OSM once (prepare_campuses.py) and the iB1000/DSM
 supplement (prepare_csw_buildings.py) inherits those heights, so buildings
 tagged with `height` or `building:levels` after the snapshot keep a storey-count
 guess or the 14 m default. This script re-fetches the live OSM map for each
@@ -18,6 +18,7 @@ third-party packages.
 """
 import argparse
 import json
+import math
 import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -40,6 +41,14 @@ def osm_tags(element):
     return {tag.attrib["k"]: tag.attrib["v"] for tag in element.findall("tag")}
 
 
+def positive_number(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
 def tagged_heights(root):
     """Map OSM element ids ("way/123", "relation/123") to height tags."""
     heights = {}
@@ -48,15 +57,8 @@ def tagged_heights(root):
             tags = osm_tags(element)
             if tags.get("building") in (None, "no"):
                 continue
-            try:
-                height = float(tags.get("height", "").replace(" m", ""))
-            except ValueError:
-                height = None
-            levels = tags.get("building:levels")
-            try:
-                levels = float(levels) if levels and 0 < float(levels) < 200 else None
-            except ValueError:
-                levels = None
+            height = positive_number(tags.get("height", "").replace(" m", ""))
+            levels = positive_number(tags.get("building:levels"))
             if height is not None or levels is not None:
                 heights[f"{kind}/{element.attrib['id']}"] = (height, levels)
     return heights
@@ -95,7 +97,7 @@ def refresh(campus_id, bounds, cache_dir=None):
 
     path = DATA / f"{campus_id}.json"
     campus = json.loads(path.read_text())
-    report = {"taggedGained": 0, "levelsGained": 0, "heightsUpdated": 0, "skippedMeasured": 0}
+    report = {"taggedGained": 0, "levelsGained": 0, "levelsUpdated": 0, "heightsUpdated": 0, "skippedMeasured": 0}
     for feature in campus["features"]:
         if feature["kind"] != "building":
             continue
@@ -107,26 +109,18 @@ def refresh(campus_id, bounds, cache_dir=None):
             continue
         height, levels = tags
         new_height, estimated = candidate_height(height, levels)
-        if new_height is None:
-            continue
-        old_height = feature["height"]
-        if not feature["heightEstimated"]:
-            if abs(new_height - old_height) > .1:
-                feature["height"] = round(new_height, 2)
-                report["heightsUpdated"] += 1
-        elif not estimated:
-            feature["height"] = round(new_height, 2)
-            feature["heightEstimated"] = False
-            report["taggedGained"] += 1
-        elif abs(new_height - old_height) > .1:
-            feature["height"] = round(new_height, 2)
-            report["heightsUpdated"] += 1
-        new_levels = None if levels is None else str(int(levels)) if levels.is_integer() else str(levels)
-        if new_levels and feature.get("levels") != new_levels:
-            if not feature.get("levels"):
-                report["levelsGained"] += 1
-            feature["levels"] = new_levels
-    if not any(report.values()):
+        was_estimated = feature["heightEstimated"]
+        if new_height is not None and (was_estimated or not estimated):
+            if was_estimated and not estimated or new_height != feature["height"] or feature.get("heightSource") == "default":
+                feature["height"] = new_height
+                feature["heightEstimated"] = estimated
+                feature.pop("heightSource", None)
+                report["taggedGained" if was_estimated and not estimated else "heightsUpdated"] += 1
+        old_levels = positive_number(feature.get("levels"))
+        if levels is not None and old_levels != levels:
+            feature["levels"] = str(int(levels)) if levels.is_integer() else str(levels)
+            report["levelsGained" if old_levels is None else "levelsUpdated"] += 1
+    if not any(count for key, count in report.items() if key != "skippedMeasured"):
         return report
     campus["fetchedAt"] = datetime.now(timezone.utc).isoformat()
     path.write_text(json.dumps(campus, ensure_ascii=False, separators=(",", ":")))

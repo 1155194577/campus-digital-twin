@@ -42,6 +42,21 @@ test("Equal-rank merges keep levels-derived heights but keep the category-aware 
   assert.equal(mergeSupplementHeight(blind, fallback).height, 3.5);
 });
 
+test("Mapped levels beat estimated supplements, not surveyed heights", () => {
+  const levels = base({ height: 17.5, levels: "5" });
+  const dsm = { height: 12, heightEstimated: true, heightSource: "dsm", roofElevation: 30 };
+  const survey = { height: 18, heightEstimated: false, heightSource: "landsd", roofElevation: 34 };
+  assert.equal(mergeSupplementHeight(levels, dsm), levels);
+  assert.equal(mergeSupplementHeight(levels, survey).heightSource, "landsd");
+  assert.equal(mergeSupplementHeight(base({ levels: "0" }), dsm).heightSource, "dsm");
+  assert.equal(mergeSupplementHeight(base({ ...dsm, levels: "5" }), { ...dsm, height: 16 }).height, 16);
+
+  const tagged = mergeSupplementHeight(base(dsm), { height: 17.5, heightEstimated: false });
+  assert.equal(tagged.height, 17.5);
+  assert.ok(!("heightSource" in tagged));
+  assert.ok(!("roofElevation" in tagged));
+});
+
 const loadCampus = ident => JSON.parse(readFileSync(new URL(`../public/data/${ident}.json`, import.meta.url)));
 const loadSupplement = ident => JSON.parse(readFileSync(new URL(`../public/data/${ident}-buildings.json`, import.meta.url)));
 
@@ -113,6 +128,60 @@ print(json.dumps("ok"))
     assert.fail(`python probe failed: ${result.stderr || result.error}`);
   }
   assert.equal(result.stdout.trim().split("\n").at(-1), '"ok"');
+});
+
+test("Refresh persists only real height or level changes and keeps stronger sources", () => {
+  const scripts = fileURLToPath(new URL("../scripts", import.meta.url));
+  const probe = `
+import json, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(scripts)})
+import refresh_osm_heights as tool
+
+def feature(id, height, estimated, levels=None, kind="building", **metadata):
+    return dict(id=f"way/{id}", kind=kind, height=height, heightEstimated=estimated,
+                levels=levels, name=f"Building {id}", points=[[1, 2]], **metadata)
+
+with tempfile.TemporaryDirectory() as root:
+    tool.DATA = Path(root)
+    snapshot = tool.DATA / "csw.json"
+    cache = tool.DATA / "csw.osm"
+    features = [feature(1, 42, False, "1"), feature(2, 14, True, heightSource="default"),
+                feature(3, 7, True, "02"), feature(4, 20, True, heightSource="dsm", roofElevation=30),
+                feature(5, 40, False, heightSource="landsd"), feature(6, 14, True),
+                feature(7, 14, True, kind="road"), feature(8, 42, False)]
+    data = dict(features=features, fetchedAt="original", walkDetails={"1": {"crossing": True}})
+    snapshot.write_text(json.dumps(data))
+    cache.write_text("""<osm>
+      <way id="1"><tag k="building" v="yes"/><tag k="building:levels" v="2"/></way>
+      <way id="2"><tag k="building" v="yes"/><tag k="height" v="41.625"/></way>
+      <way id="3"><tag k="building" v="yes"/><tag k="building:levels" v="2"/></way>
+      <way id="4"><tag k="building" v="yes"/><tag k="height" v="88"/></way>
+      <way id="5"><tag k="building" v="yes"/><tag k="height" v="88"/></way>
+      <way id="6"><tag k="building" v="yes"/><tag k="height" v="NaN"/><tag k="building:levels" v="4"/></way>
+      <way id="7"><tag k="building" v="yes"/><tag k="height" v="88"/></way>
+      <way id="8"><tag k="building" v="yes"/><tag k="height" v="42.01"/></way>
+    </osm>""")
+    run = lambda: tool.refresh("csw", tool.CAMPUSES["csw"], root)
+    assert run() == dict(taggedGained=1, levelsGained=1, levelsUpdated=1, heightsUpdated=1, skippedMeasured=2)
+    actual = json.loads(snapshot.read_text())
+    features[0]["levels"] = "2"
+    features[1].update(height=41.625, heightEstimated=False)
+    del features[1]["heightSource"]
+    features[5]["levels"] = "4"
+    features[7]["height"] = 42.01
+    assert actual.pop("fetchedAt") != data.pop("fetchedAt")
+    assert actual == data, actual
+    before = snapshot.read_bytes()
+    assert run() == dict(taggedGained=0, levelsGained=0, levelsUpdated=0, heightsUpdated=0, skippedMeasured=2)
+    assert snapshot.read_bytes() == before
+
+    cache.write_text('<osm><way id="1"><tag k="building" v="yes"/><tag k="building:levels" v="3"/></way></osm>')
+    assert run() == dict(taggedGained=0, levelsGained=0, levelsUpdated=1, heightsUpdated=0, skippedMeasured=0)
+    assert json.loads(snapshot.read_text())["features"][0] == {**features[0], "levels": "3"}
+`;
+  const result = spawnSync("python3", ["-B", "-c", probe], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.error);
 });
 
 test("prepare_csw_buildings downloads without shelling out to curl", () => {

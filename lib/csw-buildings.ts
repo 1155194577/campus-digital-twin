@@ -18,13 +18,14 @@ export function heightProvenanceRank(feature: Pick<Feature, "heightEstimated" | 
 export function mergeSupplementHeight(base: Feature, height: Height | undefined): Feature {
   if (!height) return base;
   const baseRank = heightProvenanceRank(base), supplementRank = heightProvenanceRank(height);
-  if (supplementRank > baseRank) return { ...base, ...height };
-  // Equal provenance: a base height derived from OSM building:levels is strictly
-  // more informative than the supplement's storey-count default, so keep it;
-  // otherwise the supplement's category-aware default replaces the blind 14 m
-  // fallback (a toilet should not inherit the default tower height).
-  if (supplementRank === baseRank && !base.levels) return { ...base, ...height };
-  return base;
+  const levels = Number(base.levels);
+  const mappedLevels = base.heightSource === undefined && Number.isFinite(levels) && levels > 0;
+  if (supplementRank < baseRank || (supplementRank < 2 && mappedLevels)) return base;
+
+  const merged = { ...base, ...height };
+  if (height.heightSource === undefined) delete merged.heightSource;
+  if (height.roofElevation === undefined) delete merged.roofElevation;
+  return merged;
 }
 
 export function enrichCampusBuildings(campus: Campus, supplement: CswBuildingSupplement): Campus {
@@ -36,9 +37,7 @@ export function enrichCampusBuildings(campus: Campus, supplement: CswBuildingSup
       !feature.name && !feature.localName ? { name: "Tower Block", localName: "晨興書院高座" } : undefined;
     const name: Name | undefined = supplement.names?.[feature.id] ?? towerBlock;
     const merged = mergeSupplementHeight(feature, height);
-    return name && merged === feature ? { ...feature, ...name, nameSource: name.nameSource }
-      : name ? { ...merged, ...name, nameSource: name.nameSource }
-      : merged;
+    return name ? { ...merged, ...name, nameSource: name.nameSource } : merged;
   });
   return { ...campus, features };
 }
