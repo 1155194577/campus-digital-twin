@@ -219,6 +219,32 @@ with tempfile.TemporaryDirectory() as root:
   assert.equal(result.status, 0, result.stderr || result.error);
 });
 
+test("Refresh cache bypasses an existing extract and saves the new XML", () => {
+  const scripts = fileURLToPath(new URL("../scripts", import.meta.url));
+  const probe = `
+import sys, tempfile
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, ${JSON.stringify(scripts)})
+import refresh_osm_heights as tool
+
+with tempfile.TemporaryDirectory() as root:
+    cache = Path(root) / "cuhk.osm"
+    old = b'<osm><way id="1"><tag k="building" v="yes"/><tag k="building:levels" v="2"/></way></osm>'
+    latest = old.replace(b'v="2"', b'v="6"')
+    cache.write_bytes(old)
+    with patch.object(tool, "urlopen") as urlopen:
+        urlopen.return_value.__enter__.return_value.read.return_value = latest
+        assert tool.load_tagged_heights("cuhk", root)["way/1"] == (None, 2)
+        urlopen.assert_not_called()
+        assert tool.load_tagged_heights("cuhk", root, refresh_cache=True)["way/1"] == (None, 6)
+        urlopen.assert_called_once()
+        assert cache.read_bytes() == latest
+`;
+  const result = spawnSync("python3", ["-B", "-c", probe], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.error);
+});
+
 test("prepare_csw_buildings downloads without shelling out to curl", () => {
   const source = readFileSync(new URL("../scripts/prepare_csw_buildings.py", import.meta.url), "utf8");
   assert.ok(!source.includes("subprocess"), "iB1000 crop must not depend on curl");

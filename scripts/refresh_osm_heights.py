@@ -1,6 +1,6 @@
 """Refresh campus building heights from live OpenStreetMap tags.
 
-Usage: python3 scripts/refresh_osm_heights.py [--campus csw|cuhk|hkstp ...] [--cache DIR]
+Usage: python3 scripts/refresh_osm_heights.py [--campus csw|cuhk|hkstp ...] [--cache DIR] [--refresh-cache]
 
 The prep pipelines snapshot OSM once (prepare_campuses.py) and the iB1000/DSM
 supplement (prepare_csw_buildings.py) inherits those heights, so buildings
@@ -81,19 +81,19 @@ def candidate_height(height, levels):
     return None, None
 
 
-def load_tagged_heights(campus_id, cache_dir=None):
+def load_tagged_heights(campus_id, cache_dir=None, refresh_cache=False):
     west, south, east, north = CAMPUSES[campus_id]
     cache = Path(cache_dir) / f"{campus_id}.osm" if cache_dir else None
-    if cache and cache.exists():
-        xml = cache.read_bytes()
-    else:
-        request = Request(API.format(west=west, south=south, east=east, north=north), headers={"User-Agent": USER_AGENT})
-        with urlopen(request, timeout=120) as response:
-            xml = response.read()
-        if cache:
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            cache.write_bytes(xml)
-    return tagged_heights(ET.fromstring(xml))
+    if cache and cache.exists() and not refresh_cache:
+        return tagged_heights(ET.fromstring(cache.read_bytes()))
+    request = Request(API.format(west=west, south=south, east=east, north=north), headers={"User-Agent": USER_AGENT})
+    with urlopen(request, timeout=120) as response:
+        xml = response.read()
+    tags = tagged_heights(ET.fromstring(xml))
+    if cache:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(xml)
+    return tags
 
 
 def refresh(path, campus, live):
@@ -131,13 +131,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--campus", nargs="+", choices=sorted(CAMPUSES), default=list(CAMPUSES),
                         help="campus extracts to fetch; shared buildings are also updated in other snapshots")
-    parser.add_argument("--cache", help="directory to cache the fetched OSM XML")
+    parser.add_argument("--cache", help="reuse existing OSM XML in this directory, or save it if missing")
+    parser.add_argument("--refresh-cache", action="store_true", help="re-fetch OSM XML instead of reusing cached files")
     args = parser.parse_args()
     paths = {campus_id: DATA / f"{campus_id}.json" for campus_id in CAMPUSES}
     campuses = {campus_id: json.loads(path.read_text(encoding="utf-8")) for campus_id, path in paths.items()}
     live = {}
     for campus_id in args.campus:
-        tags = load_tagged_heights(campus_id, cache_dir=args.cache)
+        tags = load_tagged_heights(campus_id, cache_dir=args.cache, refresh_cache=args.refresh_cache)
         for feature in campuses[campus_id]["features"]:
             if feature["kind"] == "building":
                 key = feature_osm_key(feature["id"])
