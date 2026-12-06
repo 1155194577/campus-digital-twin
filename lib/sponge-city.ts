@@ -123,7 +123,7 @@ export function spongeBreakdown(features: Feature[], frame?: Frame): SpongeBreak
   const roofed = uniqueRoofAreas(features, frame).reduce((sum, roof) => sum + roof.roofArea, 0);
   const totals = { permeable: 0, roofed, paved: 0, water: 0 };
   for (const feature of features) {
-    if (feature.kind === "road") {
+    if (feature.kind === "road" && !feature.roadArea) {
       for (const strip of roadStrips(feature)) totals.paved += multiPolygonArea(clipToFrame([strip], frame));
       continue;
     }
@@ -132,6 +132,7 @@ export function spongeBreakdown(features: Feature[], frame?: Frame): SpongeBreak
     if (!Number.isFinite(area) || area <= 0) continue;
     if (feature.kind === "park") totals.permeable += area;
     else if (feature.kind === "water") totals.water += area;
+    else if (feature.kind === "road") totals.paved += area;
   }
   const total = totals.permeable + totals.roofed + totals.paved + totals.water;
   return { ...totals, total, permeableShare: total ? totals.permeable / total : 0 };

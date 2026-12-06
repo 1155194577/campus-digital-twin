@@ -97,6 +97,8 @@ def convert(path, spec):
         area = abs(sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(points,points[1:]))) / 2
         feature = dict(id=ident, kind=kind, name=tags.get("name:en") or tags.get("name") or "", localName=tags.get("name:zh", ""), points=points, height=max(2,min(height,180)), heightEstimated=estimated, levels=tags.get("building:levels"), category=tags.get("amenity") or tags.get("building") or tags.get("highway") or tags.get("leisure") or kind, area=round(area), lat=round(lat,6), lon=round(lon,6))
         if kind == "road":
+            if tags.get("area") == "yes" and len(refs) >= 4 and refs[0] == refs[-1]:
+                feature["roadArea"] = True
             if walkable(tags):
                 feature["walkNodes"] = refs
             if crossing(tags):

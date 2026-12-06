@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { decodeCampusTerrain } from "../lib/campus-terrain.ts";
@@ -99,6 +100,45 @@ test("paved area clips strips along road centerlines instead of enclosing their 
   const frame = { width: 10, depth: 10 };
   assert.equal(spongeBreakdown([road], frame).paved, 18);
   assert.equal(spongeBreakdown([{ ...road, points: [[-10, 0], [10, 0]] }], frame).paved, 20);
+});
+
+test("only expressly tagged, closed OSM road areas become paved polygons", () => {
+  const roads = JSON.parse(execFileSync("python3", ["-B", "-c", `
+import contextlib
+import io
+import json
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+from scripts.prepare_campuses import CAMPUSES, convert
+
+root = ET.fromstring("<osm/>")
+for i, (lon, lat) in enumerate([(114.20, 22.42), (114.21, 22.42), (114.21, 22.421)], 1):
+    ET.SubElement(root, "node", id=str(i), lon=str(lon), lat=str(lat))
+for i, (nodes, area) in enumerate([("1231", "yes"), ("1231", None), ("1231", "no"), ("123", "yes")], 1):
+    way = ET.SubElement(root, "way", id=str(i))
+    for ref in nodes:
+        ET.SubElement(way, "nd", ref=ref)
+    ET.SubElement(way, "tag", k="highway", v="pedestrian")
+    if area is not None:
+        ET.SubElement(way, "tag", k="area", v=area)
+with patch("scripts.prepare_campuses.ET.parse", return_value=root), contextlib.redirect_stdout(io.StringIO()):
+    campus = convert("fixture.osm", CAMPUSES[1])
+print(json.dumps(campus["features"]))
+`], { cwd: root, encoding: "utf8" }));
+  assert.equal(roads.length, 4);
+  assert.deepEqual(roads.map(road => road.roadArea), [true, undefined, undefined, undefined]);
+
+  const boundary = [[-25, -10], [25, -10], [25, 10], [-25, 10], [-25, -10]];
+  const frame = { width: 40, depth: 30 };
+  assert.equal(spongeBreakdown([{ ...roads[0], points: boundary }], frame).paved, 800);
+  assert.equal(spongeBreakdown([{ ...roads[1], points: boundary }], frame).paved, 160);
+});
+
+test("the CUHK snapshot counts Grand Plaza's paved interior", () => {
+  const plaza = campus.features.find(feature => feature.id === "way/733045761");
+  assert.equal(plaza.roadArea, true);
+  const { paved } = spongeBreakdown([plaza], campus);
+  assert.ok(Math.abs(paved - 897.46) < 0.01, `Grand Plaza: ${paved} m²`);
 });
 
 test("harvest ranking, college totals and campus mix count shared roofs only once", () => {

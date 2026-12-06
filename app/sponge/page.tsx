@@ -232,7 +232,7 @@ export default function SpongePage() {
               <li>Runoff channels and ponding candidates come from a D8 flow model on the Lands Department 5 m LiDAR Digital Terrain Model — a coarse grid, not a stormwater survey.</li>
               <li>Ponding candidates are terrain sinks that collect water from at least 60 cells (≈0.15 ha); sea-level harbour cells are excluded. Real flooding depends on drains this model cannot see.</li>
               <li>Rainfall is the Hong Kong Observatory 1991–2020 climate normal measured at the Observatory Headquarters; Sha Tin receives somewhat less. It is a long-term average, not a storm simulation.</li>
-              <li>Areas are clipped to the snapshot frame. Shared roof area is assigned to the larger footprint rather than counted twice. Paved ways are estimated from OpenStreetMap road and path centerlines using widths of 2, 5 or 8 m. Other mapped surfaces can still overlap.</li>
+              <li>Areas are clipped to the snapshot frame. Shared roof area is assigned to the larger footprint rather than counted twice. Paved area includes OpenStreetMap plazas and estimates for road and path centerlines using widths of 2, 5 or 8 m. Other mapped surfaces can still overlap.</li>
               <li>Harvest figures are roof area × rainfall × {efficiencyPercent}% efficiency (first-flush and losses). No gutter, storage or demand modelling is included. <span lang="zh-Hant">海綿城市</span> framing follows the DSD&apos;s blue-green infrastructure practice.</li>
             </ul>
             <h3>Sources</h3>
