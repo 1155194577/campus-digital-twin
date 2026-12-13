@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { preload } from "react-dom";
+import { assetUrl } from "@/lib/asset-url";
 import { Accessibility, ArrowDownToLine, ArrowUpRight, Box, Building2, BusFront, Cctv, Check, ChevronDown, ChevronRight, Crosshair, Database, DoorOpen, Expand, FileBox, Footprints, Info, Layers3, Leaf, LoaderCircle, Map, MapPin, Minus, MousePointer2, Move3D, Plus, RotateCcw, Search, SlidersHorizontal, TrainFront, Upload, UtensilsCrossed, Waves, X } from "lucide-react";
 import { accessibilityKinds, buildingWheelchair, deviceAttribution, deviceBuilding, deviceFacts, deviceLabel, loadAccessibility, wheelchairLabels } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind, AccessibilitySnapshot } from "@/lib/campus-accessibility";
@@ -18,6 +19,7 @@ import type { CampusPlace, TransitPlace } from "@/lib/campus-places";
 import type { BuildingModelFormat, BuildingModelRequest } from "@/lib/building-model-download";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { decodeCampusTerrain, type CampusTerrain } from "@/lib/campus-terrain";
+import { flyoverShots, type FlyoverCampus } from "@/lib/drone-flyover";
 import { featureLabel } from "@/lib/feature-label";
 import { gateOfWisdomPlacement } from "@/lib/gate-of-wisdom";
 import { combineCampuses, combinedCampusId, combinedSourceIds } from "@/lib/combined-campus";
@@ -98,7 +100,55 @@ function TrafficCameraCard({camera,onClose,onFocus}:{camera:TrafficCamera;onClos
   </article>;
 }
 
+function CampusFilm({ id }: { id: FlyoverCampus }) {
+  const [data, setData] = useState<{ campus: Campus; terrain: CampusTerrain; image: HTMLImageElement }>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.src = assetUrl(`/data/${id}-aerial.webp`);
+    Promise.all([
+      loadCampus(id, signal),
+      fetch(assetUrl(`/data/${id}-terrain.bin`), { signal }).then(response => {
+        if (!response.ok) throw new Error("Could not load terrain.");
+        return response.arrayBuffer();
+      }),
+      image.decode(),
+    ]).then(([campus, grid]) => {
+      if (!signal.aborted) setData({ campus, terrain: decodeCampusTerrain(campus.width, campus.depth, grid), image });
+    }).catch(cause => {
+      if (!signal.aborted) setError(cause.message);
+    });
+    return () => controller.abort();
+  }, [id]);
+  return (
+    <div style={{ position: "fixed", inset: 0, pointerEvents: "none" }}>
+      {error ? <p role="alert">{error}</p> : data && (
+        <CampusScene campus={data.campus} terrain={data.terrain} groundImage={data.image} film={id}
+          layers={{ building: true, road: false, park: false, water: false }} selected={null} showTransit={false}
+          showPointCloud={false} showWalkScan={false} colorRegions={false} highlightedRegion={null}
+          view="perspective" action={null} modelFiles={[]} upAxis="y" active={false}
+          onError={setError} onSelect={noop} onModelError={noop} onReady={noop} onModelInfo={noop} onHeadingChange={noop} />
+      )}
+    </div>
+  );
+}
+
+const noop = () => {};
+
 export default function CampusApp() {
+  const [film, setFilm] = useState<FlyoverCampus | false>(false);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const id = query.get("campus") ?? initialCampusId;
+    setFilm(query.get("film") === "1" ? (Object.hasOwn(flyoverShots, id) ? id as FlyoverCampus : initialCampusId) : false);
+  }, []);
+  return film ? <CampusFilm id={film} /> : <CampusExplorer />;
+}
+
+function CampusExplorer() {
   preload(`/data/${initialCampusId}.json`, { as: "fetch", crossOrigin: "anonymous" });
   const [campusId,setCampusId]=useState(initialCampusId);
   const [campus,setCampus]=useState<Campus|null>(null);
@@ -135,6 +185,7 @@ export default function CampusApp() {
   },[]);
   const [aerialData,setAerialData]=useState<{campus:Campus; image:HTMLImageElement}>();
   const [pointCloudEnabled,setPointCloudEnabled]=useState(false);
+  const [walkScanEnabled,setWalkScanEnabled]=useState(false);
   const [comparePrint,setComparePrint]=useState(false);
   useEffect(()=>{ if(!hasPrintReference(campusId)) setComparePrint(false); },[campusId]);
   const [accessibility,setAccessibility]=useState<AccessibilitySnapshot|null>(null);
@@ -232,7 +283,7 @@ export default function CampusApp() {
   useEffect(()=>{
     if (!terrainAvailable || comparePrint || !terrainEnabled || !activeCampus || terrain) return;
     const controller=new AbortController();
-    fetch(`/data/${activeCampus.id}-terrain.bin`,{signal:controller.signal}).then(response=>{
+    fetch(assetUrl(`/data/${activeCampus.id}-terrain.bin`),{signal:controller.signal}).then(response=>{
       if(!response.ok)throw new Error("Could not load terrain");
       return response.arrayBuffer();
     }).then(data=>{
@@ -241,6 +292,7 @@ export default function CampusApp() {
       if(controller.signal.aborted)return;
       setTerrainEnabled(false);
       if(pointCloudCampusIds.has(activeCampus.id))setPointCloudEnabled(false);
+      if(activeCampus.id==="cuhk")setWalkScanEnabled(false);
       setError("Terrain elevation could not be loaded. The flat map is still available.");
     });
     return ()=>controller.abort();
@@ -253,7 +305,8 @@ export default function CampusApp() {
     let cancelled=false,decoded=false;
     const image=new Image();
     image.decoding="async";
-    image.src=`/data/${activeCampus.id}-aerial.webp`;
+    image.crossOrigin="anonymous";
+    image.src=assetUrl(`/data/${activeCampus.id}-aerial.webp`);
     image.decode().then(()=>{
       decoded=true;
       if(!cancelled)setAerialData({campus:activeCampus,image});
@@ -277,6 +330,7 @@ export default function CampusApp() {
   const pendingBuildingDownload=buildingDownload?.campusId===campusId&&!comparePrint?buildingDownload:null;
   const toggleTerrain=()=>{
     if(terrainEnabled&&pointCloudCampusIds.has(campusId))setPointCloudEnabled(false);
+    if(terrainEnabled&&campusId==="cuhk")setWalkScanEnabled(false);
     setTerrainEnabled(!terrainEnabled);
   };
   const showPointCloud=pointCloudCampusIds.has(campusId)&&pointCloudEnabled&&Boolean(terrain&&groundImage);
@@ -285,6 +339,10 @@ export default function CampusApp() {
     setPointCloudEnabled(!pointCloudEnabled);
   };
   const isCuhk=activeCampus?.id==="cuhk";
+  const toggleWalkScan=()=>{
+    if(!walkScanEnabled){setTerrainEnabled(true);setView("perspective");}
+    setWalkScanEnabled(!walkScanEnabled);
+  };
   const transitPlaces=useMemo(()=>transitPlacesFor(campusId),[campusId]);
   const hasTransit=transitPlaces.length>0;
   const showTransit=hasTransit&&!planning;
@@ -564,8 +622,10 @@ export default function CampusApp() {
             </div>
             {aerialEnabled&&!groundImage&&<span role="status">Loading aerial photo…</span>}
             {pointCloudCampusIds.has(campusId)&&<button type="button" className="secondary-button" aria-pressed={pointCloudEnabled} disabled={!activeCampus||loading} onClick={togglePointCloud}>LiDAR surface points</button>}
-            {showPointCloud&&<a href={`/data/${campusId}-point-cloud.laz`} download>Download point cloud (LAZ)</a>}
+            {showPointCloud&&<a href={assetUrl(`/data/${campusId}-point-cloud.laz`)} download>Download point cloud (LAZ)</a>}
             {showPointCloud&&<a href="https://portal.csdi.gov.hk/csdi-webpage/dataset/cedd_rcd_1629267205233_87895" target="_blank" rel="noreferrer">Surface points: CEDD 2020 LiDAR-derived DSM, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
+            {campusId==="cuhk"&&<button type="button" className="secondary-button" aria-pressed={walkScanEnabled} disabled={!activeCampus||loading} onClick={toggleWalkScan}>LingBot walk scan</button>}
+            {isCuhk&&walkScanEnabled&&<span>Reconstructed from walk video. Alignment to campus paths is approximate.</span>}
             {groundDataCampusIds.has(campusId)&&<a href={cswBuildingSource} target="_blank" rel="noreferrer">Building footprints and heights: iB1000, Lands Department, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {campusId==="csw"&&<a href={cswBuildingNameSource} target="_blank" rel="noreferrer">Building names: Lands Department Building dataset, via CSDI Portal. © HKSAR Government and relevant organisations.</a>}
             {terrain&&<a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm" target="_blank" rel="noreferrer">5 m DTM: Lands Department, HKSAR Government, via DATA.GOV.HK. © HKSAR Government and relevant organisations.</a>}
@@ -589,7 +649,7 @@ export default function CampusApp() {
             {showPrint&&<PrintComparison campus={campus} layers={layers} selected={selected&&!isTransitPlace(selected)?selected:null}/>}
             <div className="campus-map-view" hidden={Boolean(showPrint)}>
               <div className="map-surface" ref={mapSurface}>
-                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} showPointCloud={showPointCloud} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} pedestrianGraph={showPedestrianGraph&&tab==="explore"?pedestrianGraph:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}
+                <CampusScene campus={loading?null:activeCampus} terrain={terrain} groundImage={groundImage} showPointCloud={showPointCloud} showWalkScan={isCuhk&&walkScanEnabled&&Boolean(terrain)} layers={sceneLayers} selected={planning?null:selected} scheduledBuildings={showTimetable?scheduledBuildings:undefined} colorRegions={showRegions} highlightedRegion={highlightedRegion} showTransit={showTransit&&tab==="explore"} devices={showRegions&&!planning?visibleDevices:undefined} selectedDevice={selectedDevice} onSelectDevice={selectDevice} onSelect={select} onMapPoint={!showPrint&&planning&&tab==="explore"?onMapPoint:undefined} stops={busStops} selectedStop={selectedStop} onSelectStop={selectStop} food={foodPlaces} selectedFood={selectedFoodPlace} onSelectFood={selectFood} cameras={cameraPlaces} selectedCamera={selectedCamera} onSelectCamera={selectCamera} routeStart={planning&&tab==="explore"?start?.point:undefined} routeDestination={planning&&tab==="explore"?destination?.point:undefined} routePath={planning&&tab==="explore"?route?.points:undefined} pedestrianGraph={showPedestrianGraph&&tab==="explore"?pedestrianGraph:undefined} view={view} action={action} modelFiles={modelFiles} upAxis={upAxis} active={!showPrint} onError={showError} onModelError={clearFailedModel} onReady={ready} onModelInfo={setModelInfo} onHeadingChange={showNorthHeading}
                   buildingDownload={pendingBuildingDownload?{request:pendingBuildingDownload,scenePending:terrainAvailable&&((aerialEnabled&&!groundImage)||(terrainEnabled&&!terrain)),complete:finishBuildingDownload}:undefined}/>
                 {(loading||!sceneReady)&&!error&&<div className="loading-overlay" role="status"><LoaderCircle className="spin" size={28}/><strong>{modelFiles.length?"Opening your model":"Bringing campus into focus"}</strong><span>Preparing your 3D view…</span></div>}
                 {error&&<div className="error-banner" role="alert"><Info size={17}/><span>{error}</span><button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { strFromU8, unzipSync } from "fflate";
 import { PerspectiveCamera, Vector3 } from "three";
+import { buildCampus3MF } from "../lib/campus-3mf.ts";
 import { buildCampusSTL, printerBed } from "../lib/campus-stl.ts";
 import { decodeCampusTerrain } from "../lib/campus-terrain.ts";
 import { printFitDistance, resizePrintCamera } from "../lib/print-viewer-camera.ts";
@@ -398,4 +401,105 @@ test("real CUHK selections generate closed and consistently wound terrain-and-bu
       });
     }
   }
+});
+
+function unpack3MF(data) {
+  const files = unzipSync(data);
+  assert.deepEqual(Object.keys(files).sort(), ["3D/3dmodel.model", "Metadata/model_settings.config", "[Content_Types].xml", "_rels/.rels"]);
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: "",
+    isArray: name => ["object", "part", "component", "vertex", "triangle", "m:color", "metadata"].includes(name),
+  });
+  const parse = path => {
+    const xml = strFromU8(files[path]);
+    assert.equal(XMLValidator.validate(xml), true, path);
+    return parser.parse(xml);
+  };
+  assert.equal(parse("_rels/.rels").Relationships.Relationship.Target, "/3D/3dmodel.model");
+  assert.ok(parse("[Content_Types].xml").Types.Default.some(type => type.Extension === "model"));
+  return { model: parse("3D/3dmodel.model").model, settings: parse("Metadata/model_settings.config").config };
+}
+
+function check3MFPart({ mesh, name }) {
+  const points = mesh.vertices.vertex.map(({ x, y, z }) => new Vector3(Number(x), Number(y), Number(z)));
+  const edges = new Map();
+  let volume = 0;
+  for (const { v1, v2, v3 } of mesh.triangles.triangle) {
+    const vertices = [v1, v2, v3].map(id => points[Number(id)]);
+    assert.ok(vertices.every(Boolean), name);
+    const [a, b, c] = vertices;
+    assert.ok(b.clone().sub(a).cross(c.clone().sub(a)).lengthSq() > 1e-20, `${name}: zero- or near-zero-area triangle`);
+    volume += a.dot(b.clone().cross(c)) / 6;
+    for (let i = 0; i < 3; i++) {
+      const start = vertices[i].toArray().join(","), end = vertices[(i + 1) % 3].toArray().join(",");
+      const key = [start, end].sort().join(";");
+      const prior = edges.get(key);
+      if (prior === undefined) edges.set(key, end);
+      else {
+        assert.equal(prior, start, `${name}: non-manifold or inconsistently wound edge`);
+        edges.set(key, null);
+      }
+    }
+  }
+  assert.ok([...edges.values()].every(edge => edge === null), `${name}: open edges`);
+  assert.ok(volume > 0, `${name}: must enclose positive volume`);
+  return { points, volume };
+}
+
+test("4-color 3MF groups watertight colored parts in the same print frame", async () => {
+  const campus = { ...synthetic, features: [
+    ...synthetic.features,
+    { kind: "park", points: [[-55, -25], [35, -25], [35, 15], [-55, 15]] },
+    { kind: "water", points: [[5, -15], [75, -15], [75, 12], [5, 12]] },
+  ] };
+  const bounds = { minX: -60, minZ: -60, maxX: 70, maxZ: 60 };
+  const options = { targetSize: 130 };
+  const stl = await buildCampusSTL(campus, bounds, options);
+  const result = await buildCampus3MF(campus, bounds, options);
+  assert.equal(result.filename, "test-print.3mf");
+  const { model, settings } = unpack3MF(result.data);
+  assert.equal(model.unit, "millimeter");
+  const colors = model.resources["m:colorgroup"];
+  assert.equal(new Set(colors["m:color"].map(color => color.color)).size, 4);
+  const assembly = model.resources.object.find(object => object.id === model.build.item.objectid);
+  const objects = model.resources.object.filter(object => object.mesh);
+  assert.deepEqual(assembly.components.component.map(component => component.objectid), objects.map(object => object.id));
+  assert.equal(settings.object[0].id, assembly.id);
+  assert.deepEqual(settings.object[0].part.map(part => part.id), objects.map(object => object.id));
+  assert.deepEqual(settings.object[0].part.map(part => part.metadata.find(entry => entry.key === "extruder").value), ["1", "2", "3", "4"]);
+  assert.ok(objects.every(object => object.pid === colors.id));
+  assert.deepEqual(objects.map(object => object.pindex), ["0", "1", "2", "3"]);
+  const [ground, towers, water, green] = objects.map(check3MFPart);
+  const points = [ground, towers, water, green].flatMap(part => part.points);
+  const min = (axis) => Math.min(...points.map(point => point[axis]));
+  const max = (axis) => Math.max(...points.map(point => point[axis]));
+  assert.deepEqual([min("x"), min("y"), min("z")], [0, 0, 0]);
+  assert.deepEqual([max("x"), max("y"), max("z")], [stl.stats.width, stl.stats.depth, stl.stats.height]);
+  assert.deepEqual(new Set(towers.points.filter(point => point.z === stl.stats.height).map(point => `${point.x},${point.y}`)),
+    new Set(["10,70", "50,70", "10,110", "50,110"]));
+  assert.ok(ground.points.some(point => point.z > 4), "roads must be visible in relief");
+  assert.ok(water.points.concat(green.points).every(point => point.z >= 3.39 && point.z <= 4), "surface colors must be shallow inlays");
+  assert.ok(towers.points.every(point => point.z >= 4), "buildings must not overlap the base");
+});
+
+test("3MF handles real sloped CUHK terrain and omits absent categories without renumbering filaments", async () => {
+  const bytes = readFileSync(new URL("public/data/cuhk-terrain.bin", root));
+  const terrain = { ...decodeCampusTerrain(cuhk.width, cuhk.depth, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), cellSize: 5 };
+  const { bounds } = resolveRequest("New Asia College", cuhk);
+  const campus = { ...cuhk, features: cuhk.features.filter(feature => feature.kind !== "water") };
+  const { model, settings } = unpack3MF((await buildCampus3MF(campus, bounds, { targetSize: 120, terrain })).data);
+  const parts = model.resources.object.filter(object => object.mesh);
+  assert.deepEqual(parts.map(part => part.pindex), ["0", "1", "3"]);
+  assert.deepEqual(settings.object[0].part.map(part => part.metadata.find(entry => entry.key === "extruder").value), ["1", "2", "4"]);
+  parts.forEach(check3MFPart);
+});
+
+test("the Li Dak Sum Building 3MF is closed without collinear faces", async () => {
+  const bytes = readFileSync(new URL("public/data/cuhk-terrain.bin", root));
+  const terrain = { ...decodeCampusTerrain(cuhk.width, cuhk.depth, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), cellSize: 5 };
+  const { bounds, label } = resolveRequest("Li Dak Sum Building", cuhk);
+  assert.equal(label, "Li Dak Sum Building");
+  const { model } = unpack3MF((await buildCampus3MF(cuhk, bounds, { targetSize: 120, terrain })).data);
+  model.resources.object.filter(object => object.mesh).forEach(check3MFPart);
 });

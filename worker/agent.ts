@@ -1,16 +1,23 @@
 import { createMcpHandler } from "../lib/mcp-server.ts";
+import { fetchR2Asset, type AssetBucket } from "./r2-assets.ts";
+import { readBodyBytes } from "./request-body.ts";
+import { handleSqlRequest, type CampusDatabase } from "./sql.ts";
 
 interface Assets {
   fetch(request: Request): Promise<Response>;
 }
 
-const mcpHandlers = new WeakMap<Assets, (request: Request) => Promise<Response>>();
+const mcpHandlers = new WeakMap<Env, (request: Request) => Promise<Response>>();
 
-function getMcpHandler(assets: Assets, origin: string) {
-  let handler = mcpHandlers.get(assets);
+async function fetchAsset(request: Request, env: Env) {
+  return await fetchR2Asset(request, env.LARGE_ASSETS) ?? env.ASSETS.fetch(request);
+}
+
+function getMcpHandler(env: Env, origin: string) {
+  let handler = mcpHandlers.get(env);
   if (!handler) {
-    handler = createMcpHandler(path => assets.fetch(new Request(new URL(path, origin))));
-    mcpHandlers.set(assets, handler);
+    handler = createMcpHandler(path => fetchAsset(new Request(new URL(path, origin)), env));
+    mcpHandlers.set(env, handler);
   }
   return handler;
 }
@@ -20,6 +27,8 @@ interface Env {
   ASR_ENDPOINT?: string;
   ASR_API_KEY?: string;
   ASSETS: Assets;
+  LARGE_ASSETS?: AssetBucket;
+  CAMPUS_SQL?: CampusDatabase;
 }
 
 const UPSTREAM = "https://api.mistral.ai/v1/chat/completions";
@@ -54,31 +63,6 @@ async function readBody(request: Request) {
   } finally {
     await reader.cancel().catch(() => {});
   }
-}
-
-async function readBodyBytes(request: Request, limit: number) {
-  const reader = request.body?.getReader();
-  if (!reader) return new Uint8Array(0);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) return null;
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
 }
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
@@ -127,11 +111,12 @@ async function handleVoiceAsr(request: Request, env: Env): Promise<Response> {
 
 async function handleAgentRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/api/sql") return handleSqlRequest(request, env.CAMPUS_SQL);
   if (url.pathname === "/api/voice/asr") return handleVoiceAsr(request, env);
   if (url.pathname === "/api/mcp" || url.pathname === "/mcp") {
-    return getMcpHandler(env.ASSETS, url.origin)(request);
+    return getMcpHandler(env, url.origin)(request);
   }
-  if (url.pathname !== "/api/agent") return env.ASSETS.fetch(request);
+  if (url.pathname !== "/api/agent") return fetchAsset(request, env);
   if (request.method !== "POST") {
     const response = errorResponse("Use POST to talk to the agent.", 405);
     response.headers.set("Allow", "POST");

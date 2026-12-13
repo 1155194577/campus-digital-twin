@@ -329,7 +329,7 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   {
     name: "list_datasets",
     description:
-      "List all 58 datasets and downloadable binary/3D assets in the Campus Digital Twin (campuses, buildings, food, transit, accessibility, HKSTP companies, CUHK hostels, timetable, indoor maps, pedestrian graphs, CCTV, visual impairment, Braille/Jyutping, DTM terrain, LiDAR point clouds, 3D GLB models, aerial orthophotos) with live download URLs and licenses.",
+      `List all ${MCP_DATASETS.length} datasets and downloadable binary/3D assets in the Campus Digital Twin (campuses, buildings, food, transit, accessibility, HKSTP companies, CUHK hostels, timetable, indoor maps, pedestrian graphs, CCTV, visual impairment, Braille/Jyutping, DTM terrain, point clouds, 3D GLB models, aerial orthophotos) with live download URLs and licenses.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -1607,7 +1607,7 @@ async function handleRpc(
             },
             serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
             instructions:
-              "Campus Digital Twin MCP server exposing all 58 datasets across CUHK, HKSTP, Cheung Sha Wan, and Hong Kong (3D buildings, food, bus & shuttle stops, accessibility & Access5yee ramps, HKSTP companies, CUHK hostels & course timetable, CUHK & MTR indoor maps, walkable pedestrian graphs & routing, 5m terrain elevation, live TD traffic cameras, visual impairment heat map, Braille/Jyutping, plus download URLs for LiDAR point clouds, 3D GLB models, and aerial orthophotos). Start with list_campuses or list_datasets.",
+              `Campus Digital Twin MCP server exposing all ${MCP_DATASETS.length} datasets across CUHK, HKSTP, Cheung Sha Wan, and Hong Kong (3D buildings, food, bus & shuttle stops, accessibility & Access5yee ramps, HKSTP companies, CUHK hostels & course timetable, CUHK & MTR indoor maps, walkable pedestrian graphs & routing, 5m terrain elevation, live TD traffic cameras, visual impairment heat map, Braille/Jyutping, plus download URLs for point clouds, 3D GLB models, and aerial orthophotos). Start with list_campuses or list_datasets.`,
           },
         };
       }
@@ -1656,7 +1656,7 @@ async function handleRpc(
               {
                 uri: "campus-twin://datasets",
                 name: "Dataset catalog",
-                description: "Complete catalog of all 58 datasets and binary/3D assets with live download URLs.",
+                description: `Complete catalog of all ${MCP_DATASETS.length} datasets and binary/3D assets with live download URLs.`,
                 mimeType: "application/json",
               },
               ...FEATURED_RESOURCES.map(filename => {

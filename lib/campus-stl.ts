@@ -1,9 +1,9 @@
-import initManifold, { type Manifold } from "manifold-3d";
+import initManifold, { type CrossSection, type Manifold } from "manifold-3d";
 import polygonClipping, { type Polygon } from "polygon-clipping";
 import { BufferGeometry, Float32BufferAttribute, Mesh } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { terrainHeight, type CampusTerrain } from "./campus-terrain.ts";
-import type { Campus, Point } from "./types";
+import type { Campus, Feature, Point } from "./types";
 
 export const printerBed = { width: 220, depth: 220, height: 250 };
 const baseThickness = 4;
@@ -262,7 +262,7 @@ function inspectSTL(data: Uint8Array) {
   return { width, depth, height, triangles, bytes: data.byteLength };
 }
 
-export async function buildCampusSTL(campus: Campus, bounds: PrintBounds, options: PrintOptions = {}): Promise<PrintModel> {
+function prepareCampusPrint(campus: Campus, bounds: PrintBounds, options: PrintOptions) {
   const targetSize = Math.min(options.targetSize ?? 120, printerBed.width);
   const spanX = bounds.maxX - bounds.minX, spanZ = bounds.maxZ - bounds.minZ;
   if (!Number.isFinite(spanX) || !Number.isFinite(spanZ) || spanX <= 0 || spanZ <= 0) throw new Error("The selected area is empty.");
@@ -310,6 +310,13 @@ export async function buildCampusSTL(campus: Campus, bounds: PrintBounds, option
   const notes: string[] = [];
   if (skipped) notes.push(`${skipped} structure${skipped === 1 ? " was" : "s were"} below the 1.5 mm printable-detail floor and left out.`);
   if (terrain) notes.push("Heights follow the Lands Department 5 m terrain model; survey-grade accuracy is not implied.");
+  return { width, depth, scale, terrain, buildings, skipped, notes };
+}
+
+export async function buildCampusSTL(campus: Campus, bounds: PrintBounds, options: PrintOptions = {}): Promise<PrintModel> {
+  const print = prepareCampusPrint(campus, bounds, options);
+  const { width, depth, terrain, buildings, notes } = print;
+  let { skipped } = print;
   let included = buildings.length;
   let data = await exactSTL(terrain, buildings, width, depth).catch(() => null);
   let stats = data && inspectSTL(data);
@@ -333,4 +340,117 @@ export async function buildCampusSTL(campus: Campus, bounds: PrintBounds, option
     stats: { ...stats, buildings: included, skipped },
     notes,
   };
+}
+
+function roadPolygons(points: Point[], halfWidth: number): Polygon[] {
+  const polygons: Polygon[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = points[i - 1], [u, v] = points[i];
+    const length = Math.hypot(u - x, v - y);
+    if (length === 0) continue;
+    const dx = (u - x) * halfWidth / length, dy = (v - y) * halfWidth / length;
+    polygons.push([[
+      [x - dx + dy, y - dy - dx], [u + dx + dy, v + dy - dx],
+      [u + dx - dy, v + dy + dx], [x - dx - dy, y - dy + dx],
+    ]]);
+  }
+  return polygons;
+}
+
+function roadWidth(category: string) {
+  if (/^(motorway|secondary|tertiary)/.test(category)) return 8;
+  if (/^(residential|service|unclassified)$/.test(category)) return 5;
+  return 2;
+}
+
+function hasDegenerateFace({ vertProperties: points, triVerts: faces }: SolidMesh) {
+  for (let i = 0; i < faces.length; i += 3) {
+    const a = 3 * faces[i], b = 3 * faces[i + 1], c = 3 * faces[i + 2];
+    const x = points[b] - points[a], y = points[b + 1] - points[a + 1], z = points[b + 2] - points[a + 2];
+    const u = points[c] - points[a], v = points[c + 1] - points[a + 1], w = points[c + 2] - points[a + 2];
+    if ((y * w - z * v) ** 2 + (z * u - x * w) ** 2 + (x * v - y * u) ** 2 <= 1e-20) return true;
+  }
+  return false;
+}
+
+export async function buildCampusColorMeshes(campus: Campus, bounds: PrintBounds, options: PrintOptions) {
+  const { width, depth, scale, terrain, buildings } = prepareCampusPrint(campus, bounds, options);
+  const { CrossSection, Manifold, Mesh } = await loadSolidKernel();
+  const resources: (CrossSection | Manifold)[] = [];
+  const own = <T extends CrossSection | Manifold>(value: T): T => {
+    resources.push(value);
+    return value;
+  };
+  const relief = 0.6;
+  const ceiling = printerBed.height + relief;
+  const surfaceZ = terrain?.heights.reduce((highest, value) => Math.max(highest, value), baseThickness) ?? baseThickness;
+  const rect: Polygon = [[[0, 0], [width, 0], [width, depth], [0, depth]]];
+  const project = (ring: Point[]): Point[] => ring.map(([x, z]) => [(x - bounds.minX) * scale, (z - bounds.minZ) * scale]);
+
+  try {
+    const plate = own(new CrossSection(rect, "EvenOdd"));
+    const footprint = (kind: Exclude<Feature["kind"], "building">) => {
+      const sections: CrossSection[] = [];
+      for (const feature of campus.features) {
+        if (feature.kind !== kind || !feature.points.length) continue;
+        const points = project(feature.points);
+        const pad = kind === "road" ? Math.max(0.45, roadWidth(feature.category) * scale / 2) : 0;
+        if (points.every(([x]) => x < -pad) || points.every(([x]) => x > width + pad) ||
+            points.every(([, y]) => y < -pad) || points.every(([, y]) => y > depth + pad)) continue;
+        const polygons = kind === "road" ? roadPolygons(points, pad) : [[points, ...(feature.holes ?? []).map(project)]];
+        for (const rings of polygons) {
+          if (rings[0].length >= 3) sections.push(own(new CrossSection(rings, "EvenOdd")));
+        }
+      }
+      if (!sections.length) return own(plate.subtract(plate));
+      return own(own(own(CrossSection.union(sections)).intersect(plate)).simplify(0.02));
+    };
+    const solidTolerance = 0.0001;
+    const ground = own(own(terrain ? new Manifold(new Mesh({ numProp: 3, ...closedHeightfield(terrain, width, depth) }))
+      : Manifold.cube([width, depth, baseThickness])).setTolerance(solidTolerance));
+    const extrude = (area: CrossSection, height: number) => own(own(area.extrude(height)).setTolerance(solidTolerance));
+    const towers = own(Manifold.union(buildings.map(({ rings, roof }) => extrude(own(new CrossSection(rings, "EvenOdd")), roof))));
+    const buildingsAboveGround = own(towers.subtract(ground));
+    const roadArea = footprint("road");
+    const waterArea = own(footprint("water").subtract(roadArea));
+    const greenArea = own(footprint("park").subtract(own(roadArea.add(waterArea))));
+    const separatePointContacts = (area: CrossSection) => area.isEmpty() ? area : own(area.offset(-0.02, "Square"));
+    const roads = separatePointContacts(roadArea), water = separatePointContacts(waterArea), green = separatePointContacts(greenArea);
+    const belowSurface = own(ground.translate([0, 0, -relief]));
+    const cutInlay = (solid: Manifold, area: CrossSection) => {
+      if (area.isEmpty()) return [null, solid] as const;
+      const cutter = own(Manifold.difference([extrude(area, ceiling), belowSurface, towers]));
+      const [inlay, rest] = solid.split(cutter);
+      return [own(inlay), own(rest)] as const;
+    };
+    const [waterSolid, groundWithoutWater] = cutInlay(ground, water);
+    const [greenSolid, groundWithoutInlays] = cutInlay(groundWithoutWater, green);
+    const roadRelief = Math.min(relief, printerBed.height - surfaceZ);
+    const groundWithRoads = roads.isEmpty() || roadRelief <= 0 ? groundWithoutInlays : (() => {
+      const raised = own(ground.translate([0, 0, roadRelief]));
+      const roadSolid = own(own(raised.intersect(extrude(roads, ceiling))).subtract(towers));
+      return own(groundWithoutInlays.add(roadSolid));
+    })();
+    const invalidSolid = "Could not separate this area into solid color parts. Try a different area or model size.";
+    const meshes = [groundWithRoads, buildingsAboveGround, waterSolid, greenSolid].map(solid => {
+      if (solid && solid.status() !== "NoError") throw new Error(invalidSolid);
+      if (!solid || solid.isEmpty()) return null;
+      // Revalidate the float32 mesh so subprecision edges collapse before export.
+      let closed = own(Manifold.ofMesh(solid.getMesh()));
+      let mesh = closed.getMesh();
+      if (closed.status() !== "NoError" || closed.isEmpty()) throw new Error(invalidSolid);
+      if (hasDegenerateFace(mesh)) {
+        const { vertProperties, triVerts, mergeFromVert, mergeToVert } = mesh;
+        const geometry = new Mesh({ numProp: 3, vertProperties, triVerts, mergeFromVert, mergeToVert });
+        closed = own(own(Manifold.ofMesh(geometry)).simplify(solidTolerance));
+        mesh = closed.getMesh();
+        if (closed.status() !== "NoError" || closed.isEmpty() || hasDegenerateFace(mesh)) throw new Error(invalidSolid);
+      }
+      return mesh;
+    });
+    if (!meshes[0] || !meshes[1]) throw new Error(invalidSolid);
+    return { depth, meshes };
+  } finally {
+    for (const resource of resources.reverse()) resource.delete();
+  }
 }

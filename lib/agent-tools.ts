@@ -1,10 +1,12 @@
 import { buildCampusSTL } from "./campus-stl.ts";
-import type { PrintStats, PrintTerrain } from "./campus-stl.ts";
+import type { PrintBounds, PrintModel, PrintTerrain } from "./campus-stl.ts";
 import { helpReply, printerLine, resolveRequest, suggestions } from "./printing-agent.ts";
 import type { Campus } from "./types";
 
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
-export type ToolAttachment = { filename: string; data: Uint8Array; stats: PrintStats; notes: string[] };
+export type ToolAttachment = PrintModel & {
+  colorExport: { bounds: PrintBounds; targetSize: number; terrain: PrintTerrain | null };
+};
 export type ToolOutcome = { content: string; model?: ToolAttachment };
 
 export type ToolContext = {
@@ -85,7 +87,7 @@ export async function executeTool(name: string, args: Record<string, unknown>, c
     const model = await buildCampusSTL(context.campus, request.bounds, { targetSize, terrain, filename: stlFilename(request.label, targetSize) });
     return {
       content: JSON.stringify({ found: true, label: request.label, filename: model.filename, stats: model.stats, notes: model.notes }),
-      model: { filename: model.filename, data: model.data, stats: model.stats, notes: model.notes },
+      model: { ...model, colorExport: { bounds: request.bounds, targetSize, terrain } },
     };
   }
   return { content: JSON.stringify({ error: `Unknown tool ${name}` }) };

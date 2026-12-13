@@ -13,6 +13,9 @@ function createAssetsBinding() {
   return {
     async fetch(request) {
       const url = new URL(request.url);
+      if (url.pathname.endsWith("-terrain.bin") || url.pathname === "/data/hkstp-companies.json") {
+        return new Response("Not found", { status: 404 });
+      }
       const filePath = path.join(publicDir, url.pathname.replace(/^\/+/, ""));
       try {
         const bytes = readFileSync(filePath);
@@ -29,7 +32,20 @@ function createAssetsBinding() {
   };
 }
 
-const env = { ASSETS: createAssetsBinding() };
+const env = {
+  ASSETS: createAssetsBinding(),
+  LARGE_ASSETS: {
+    async get(key) {
+      const bytes = readFileSync(path.join(publicDir, key));
+      return {
+        size: bytes.length,
+        httpEtag: '"test-etag"',
+        writeHttpMetadata() {},
+        body: new Response(bytes).body,
+      };
+    },
+  },
+};
 
 async function rpc(method, params = {}, { id = 1, pathname = "/api/mcp" } = {}) {
   const payload = id === undefined ? { jsonrpc: "2.0", method, params } : { jsonrpc: "2.0", id, method, params };
@@ -138,7 +154,8 @@ test("MCP resources list, templates, and read inline vs large/binary metadata", 
 
 test("campus, building, food, bus, accessibility, company, and hostel tools return live data", async () => {
   const datasets = await callTool("list_datasets", { category: "point_clouds" });
-  assert.equal(datasets.total, 8);
+  assert.equal(datasets.total, 9);
+  assert.ok(datasets.datasets.some(d => d.filename === "cuhk-lingbot-walk.glb" && d.campus === "cuhk"));
   assert.ok(datasets.datasets.every(d => d.download_url.startsWith("https://twin.example/data/")));
 
   const campuses = await callTool("list_campuses");

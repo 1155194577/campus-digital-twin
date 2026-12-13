@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { assetUrl } from "@/lib/asset-url";
 import { BusFront, Cctv, ChevronsUp, Coffee, DoorOpen, Footprints, IceCreamCone, MoveHorizontal, MoveVertical, Toilet, TrainFront, TrendingUp, Utensils, UtensilsCrossed, Wine } from "lucide-react";
 import { accessibilityKinds, deviceLabel, projectDevice } from "@/lib/campus-accessibility";
 import type { AccessibilityDevice, AccessibilityKind } from "@/lib/campus-accessibility";
@@ -22,6 +23,7 @@ import { pathOnPlatforms } from "@/lib/path-polygon";
 import { pickCampusSurface, terrainCameraHeight, terrainFootprintRange, terrainHeight, terrainSegment, terrainTopLevels, terrainTopStep, type CampusTerrain, type TerrainRoof } from "@/lib/campus-terrain";
 import { createDoubleTapDetector, createMapClickGesture } from "@/lib/map-click-gesture";
 import { fitDistance, interpolatePose, viewDirection, type CameraPose } from "@/lib/camera-flight";
+import { flyoverPose, flyoverShotDuration, type FlyoverCampus } from "@/lib/drone-flyover";
 import { cuhkBuildingRegion, cuhkRegions, type CuhkRegion } from "@/lib/cuhk-regions";
 import { buildingRoofElevation, buildingShape, combinedLandsdFootprintResolver, createLandsdPlinth, createRealFacadeTexture, facadeDimensions, facadeStyleFor, flattenLandsdBuilding, landsdBuildingBounds, landsdBuildingCoverage, landsdBuildingFiles, landsdCoveredFootprints, landsdModelClearsTerrain, landsdModelHasTextures, landsdPartialAboveFallback, liftLandsdGrayAtlasShadows, minimumBuildingCoverage, pickableBuildingParts, pickedBuildingFeature, projectFacadeUVs, projectRoofUVs, sampleFacadeRoof, type FacadeStyle } from "@/lib/campus-building-appearance";
 import { landsdBuildingFrame } from "@/lib/combined-campus";
@@ -31,6 +33,12 @@ import type { BuildingModelRequest } from "@/lib/building-model-download";
 import { pedestrianPathColor, pedestrianStairColor, type PedestrianGraphSnapshot } from "@/lib/pedestrian-graph";
 
 type Flight = { from: CameraPose; to: CameraPose; start: number; duration: number };
+
+declare global {
+  interface Window {
+    __film?: { ready: boolean; duration: number; renderAt: (seconds: number) => void };
+  }
+}
 type BuildingMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[]>;
 
 type SceneState = {
@@ -271,7 +279,7 @@ const foodIcons: Record<FoodKind, typeof Utensils> = {
 };
 function disposeObject(object: THREE.Object3D) {
   object.traverse(child => {
-    if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.Sprite) {
+    if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.Sprite || child instanceof THREE.Points) {
       if (!(child instanceof THREE.Sprite)) child.geometry?.dispose();
       const materials = Array.isArray(child.material) ? child.material : [child.material];
       materials.forEach((m: THREE.Material) => {
@@ -338,7 +346,7 @@ const deviceIcons: Record<AccessibilityKind, typeof MoveVertical> = {
   lift: MoveVertical, escalator: ChevronsUp, walkway: MoveHorizontal, ramp: TrendingUp, toilet: Toilet, entrance: DoorOpen, tactile: Footprints,
 };
 
-export default function CampusScene({ campus, terrain, groundImage, showPointCloud, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, pedestrianGraph, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange, buildingDownload }: {
+export default function CampusScene({ campus, terrain, groundImage, showPointCloud, showWalkScan, layers, selected, scheduledBuildings, colorRegions, highlightedRegion, showTransit, devices, selectedDevice, onSelectDevice, stops, selectedStop, onSelectStop, food, selectedFood, onSelectFood, cameras, selectedCamera, onSelectCamera, onSelect, onMapPoint, routeStart, routeDestination, routePath, pedestrianGraph, view, action, modelFiles, upAxis, active, onError, onModelError, onReady, onModelInfo, onHeadingChange, buildingDownload, film }: {
   campus: Campus; layers: Layers; selected: CampusPlace | null; showTransit: boolean; onSelect: (f: CampusPlace | null) => void;
   devices?: AccessibilityDevice[]; selectedDevice?: AccessibilityDevice | null; onSelectDevice?: (device: AccessibilityDevice | null) => void;
   stops?: BusStop[]; selectedStop?: BusStop | null; onSelectStop?: (stop: BusStop) => void;
@@ -346,7 +354,9 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
   cameras?: TrafficCamera[]; selectedCamera?: TrafficCamera | null; onSelectCamera?: (camera: TrafficCamera) => void;
   terrain?: CampusTerrain;
   groundImage?: HTMLImageElement;
+  film?: FlyoverCampus;
   showPointCloud: boolean;
+  showWalkScan: boolean;
   scheduledBuildings?: ReadonlySet<string>;
   colorRegions: boolean; highlightedRegion: CuhkRegion | null;
   onMapPoint?: (point: Point) => void; routeStart?: Point; routeDestination?: Point; routePath?: Point[];
@@ -373,7 +383,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     if (!container.current) return;
     const host = container.current;
     let renderer: THREE.WebGLRenderer;
-    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: Boolean(terrain) }); }
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: Boolean(terrain), preserveDrawingBuffer: Boolean(film) }); }
     catch { callbacks.current.onError("3D rendering is unavailable. Enable WebGL or try another browser; the building directory is still available."); return; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor("#e9f0f0");
@@ -382,10 +392,12 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     renderer.toneMappingExposure = 1.3;
     renderer.localClippingEnabled = true;
     host.appendChild(renderer.domElement);
-    renderer.domElement.tabIndex = 0;
-    renderer.domElement.setAttribute("role", "group");
-    renderer.domElement.setAttribute("aria-label", "Interactive 3D view");
-    renderer.domElement.setAttribute("aria-describedby", "scene-keyboard-help");
+    if (!film) {
+      renderer.domElement.tabIndex = 0;
+      renderer.domElement.setAttribute("role", "group");
+      renderer.domElement.setAttribute("aria-label", "Interactive 3D view");
+      renderer.domElement.setAttribute("aria-describedby", "scene-keyboard-help");
+    }
     const scene = new THREE.Scene();
     const span = Math.max(campus.width, campus.depth);
     const heightAt = terrain ? (x: number, z: number) => terrainHeight(terrain, x, z) : () => 0;
@@ -394,7 +406,8 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     camera.position.copy(initial);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.y = heightAt(0, 0);
-    controls.listenToKeyEvents(renderer.domElement);
+    if (film) controls.enabled = false;
+    else controls.listenToKeyEvents(renderer.domElement);
     controls.keyRotateSpeed = 12;
     const projectedTarget = new THREE.Vector3();
     const projectedNorth = new THREE.Vector3();
@@ -594,7 +607,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     let terrainOutlineClipped = false;
     let framesToSettle = 0;
     const dampingFrames = Math.ceil(Math.log(.001) / Math.log(1 - controls.dampingFactor));
-    const schedule = () => { if (visible) frame ??= requestAnimationFrame(render); };
+    const schedule = () => { if (visible && !film) frame ??= requestAnimationFrame(render); };
     const invalidate = () => { dirty = true; schedule(); };
     const setActive = (active: boolean) => {
       visible = active;
@@ -622,7 +635,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       const loadGate = async () => {
         const [{ GLTFLoader }, response] = await Promise.all([
           import("three/addons/loaders/GLTFLoader.js"),
-          fetch(gateOfWisdomAsset, { signal }),
+          fetch(assetUrl(gateOfWisdomAsset), { signal }),
         ]);
         if (!response.ok) throw new Error("Gate model request failed");
         const { scene: asset } = await new GLTFLoader().parseAsync(await response.arrayBuffer(), "");
@@ -774,7 +787,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       renderer.domElement.removeEventListener("webglcontextlost",lost);
       disposeObject(scene); roofMaterial.dispose(); renderer.dispose(); renderer.forceContextLoss(); host.removeChild(renderer.domElement); state.current=null;
     };
-  }, [campus, terrain]);
+  }, [campus, terrain, film]);
 
   useEffect(() => { state.current?.setActive(active); }, [active, campus, terrain]);
   useEffect(() => {
@@ -783,7 +796,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     const controller = new AbortController();
     let cloud: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | undefined;
     const load = async () => {
-      const response = await fetch(`/data/${campus.id}-point-cloud.bin`, { signal: controller.signal });
+      const response = await fetch(assetUrl(`/data/${campus.id}-point-cloud.bin`), { signal: controller.signal });
       if (!response.ok) throw new Error("Point cloud request failed");
       const buffer = await response.arrayBuffer();
       if (controller.signal.aborted) return;
@@ -807,6 +820,45 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       s.invalidate();
     };
   }, [campus, showPointCloud, terrain]);
+  useEffect(() => {
+    const s = state.current;
+    if (!s || !showWalkScan) return;
+    const controller = new AbortController();
+    let cloud: THREE.Group | undefined;
+    const load = async () => {
+      const [{ GLTFLoader }, response] = await Promise.all([
+        import("three/addons/loaders/GLTFLoader.js"),
+        fetch(assetUrl("/data/cuhk-lingbot-walk.glb"), { signal: controller.signal }),
+      ]);
+      if (!response.ok) throw new Error("Walk scan request failed");
+      const { scene: asset } = await new GLTFLoader().parseAsync(await response.arrayBuffer(), "");
+      if (controller.signal.aborted) {
+        disposeObject(asset);
+        return;
+      }
+      cloud = asset;
+      cloud.traverse(object => {
+        if (!(object instanceof THREE.Points) || !(object.material instanceof THREE.PointsMaterial)) return;
+        object.material.size = .18;
+        object.material.sizeAttenuation = true;
+        object.material.toneMapped = false;
+      });
+      s.scene.add(cloud);
+      const bounds = new THREE.Box3().setFromObject(cloud).getBoundingSphere(new THREE.Sphere());
+      frame(s, bounds.center, bounds.radius, "fit");
+      s.invalidate();
+    };
+    load().catch(() => {
+      if (!controller.signal.aborted) callbacks.current.onError("The LingBot walk scan could not load. The campus map is still available.");
+    });
+    return () => {
+      controller.abort();
+      if (!cloud) return;
+      cloud.removeFromParent();
+      disposeObject(cloud);
+      s.invalidate();
+    };
+  }, [campus, showWalkScan, terrain]);
   useEffect(() => {
     const s = state.current;
     if (!s || !campus || !groundImage) return;
@@ -841,7 +893,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       ]);
       const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
       const tiles = await Promise.allSettled(landsdBuildingFiles(campus.id).map(async url => {
-        const response = await fetch(url, { signal: controller.signal });
+        const response = await fetch(assetUrl(url), { signal: controller.signal });
         if (!response.ok) throw new Error("LandsD model request failed");
         return loader.parseAsync(await response.arrayBuffer(), "");
       }));
@@ -965,6 +1017,29 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       s.invalidate();
     };
   }, [groundImage, campus, terrain]);
+  useEffect(() => {
+    const s = state.current;
+    if (!film || !s) return;
+    const pose = { position: new THREE.Vector3(), target: new THREE.Vector3() };
+    const capture = {
+      ready: false,
+      duration: flyoverShotDuration,
+      renderAt(seconds: number) {
+        flyoverPose(film, seconds, pose);
+        s.camera.position.copy(pose.position);
+        s.camera.lookAt(pose.target);
+        s.camera.rotateZ(.025 * Math.sin(Math.PI * seconds / flyoverShotDuration));
+        s.renderer.render(s.scene, s.camera);
+      },
+    };
+    window.__film = capture;
+    Promise.all([s.realisticReady, s.gateReady]).then(() => {
+      if (window.__film !== capture) return;
+      capture.renderAt(0);
+      capture.ready = true;
+    }).catch(() => callbacks.current.onError("The flyover could not be rendered."));
+    return () => { delete window.__film; };
+  }, [campus, film, groundImage, terrain]);
   const downloadRequest = buildingDownload?.request;
   const downloadScenePending = buildingDownload?.scenePending;
   const downloadComplete = buildingDownload?.complete;
@@ -1187,7 +1262,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
     if (place) frame(s, place.center, place.radius, "closer");
   }, [selected,campus,terrain]);
   useEffect(() => {
-    const s=state.current; if(!s)return;
+    const s=state.current; if(!s || film)return;
     const distance=s.camera.position.distanceTo(s.controls.target);
     s.view = view;
     if (view === "top") {
@@ -1206,7 +1281,7 @@ export default function CampusScene({ campus, terrain, groundImage, showPointClo
       s.topSelectionTarget = undefined;
       s.perspectivePose = undefined;
     } else if (!s.flight) flyTo(s, { target: s.controls.target.clone(), position: s.controls.target.clone().add(new THREE.Vector3(.5,.72,.65).normalize().multiplyScalar(distance)) });
-  },[view,campus,terrain]);
+  },[view,campus,terrain,film]);
   useEffect(() => {
     const s = state.current; if (!s) return;
     // Campus maps pan like a map; uploaded models keep orbit-first inspection.

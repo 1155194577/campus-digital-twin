@@ -10,6 +10,7 @@ export type Feature = {
   lat: number; lon: number;
   syntheticFootprint?: true;
   locationNote?: string;
+  roadArea?: true;
   walkNodes?: string[];
   crossing?: boolean;
   tactilePaving?: string;

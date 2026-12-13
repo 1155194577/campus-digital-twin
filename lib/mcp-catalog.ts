@@ -361,7 +361,17 @@ export const MCP_DATASETS: readonly DatasetEntry[] = [
     readableAsResource: false,
   },
 
-  // LiDAR surface point clouds (CSP1 binary & LAS 1.4 LAZ)
+  // Video reconstruction and LiDAR surface point clouds
+  {
+    filename: "cuhk-lingbot-walk.glb",
+    category: "point_clouds",
+    campus: "cuhk",
+    format: "glb",
+    description: "Colored CUHK walk reconstruction from LingBot-Map, approximately aligned to mapped paths and campus terrain.",
+    license: "No reuse license specified (requester-provided video)",
+    recommendedTool: "list_datasets",
+    readableAsResource: false,
+  },
   {
     filename: "cuhk-point-cloud.bin",
     category: "point_clouds",

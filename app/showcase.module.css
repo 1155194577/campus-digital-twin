@@ -50,6 +50,8 @@
 .heroArt { overflow: hidden; margin: 0; background: var(--dark); color: #f7f5ed; border: 1px solid var(--dark); border-radius: 14px; box-shadow: 0 18px 45px -30px #21332491; }
 .artStage { position: relative; }
 .campusArt { display: block; width: 100%; height: auto; aspect-ratio: 1.5; object-fit: cover; }
+.flyoverControl { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; color: #fff; background: #172522e6; border: 1px solid #ffffff80; border-radius: 6px; }
+.flyoverControl:hover { background: #172522; }
 .tactileInset { position: absolute; right: 3%; bottom: 5%; width: 30%; overflow: hidden; border: 1px solid #3d5749; border-radius: 7px; background: var(--dark); box-shadow: 0 8px 20px #1a2e2540; }
 .tactileInset img { display: block; width: 100%; height: auto; aspect-ratio: 1.9; object-fit: cover; }
 .tactileInset span { display: block; padding: 4px 6px; font: 700 9px/1.4 var(--mono); letter-spacing: .07em; }

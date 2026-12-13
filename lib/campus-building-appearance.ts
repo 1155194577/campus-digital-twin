@@ -17,7 +17,7 @@ const landsdTiling: Record<string, readonly string[]> = {
 };
 
 export function landsdBuildingFiles(campusId: string) {
-  return (landsdTiling[campusId] ?? []).map(tile => `/data/landsd-buildings-${tile}.glb`);
+  return (landsdTiling[campusId] ?? []).map(tile => `/data/landsd-buildings-${tile}.glb` as const);
 }
 
 export function combinedLandsdFootprintResolver(footprints: readonly Feature[]) {
