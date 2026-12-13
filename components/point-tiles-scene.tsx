@@ -32,6 +32,9 @@ export default function PointTilesScene({ onStatus }: { onStatus: (status: Point
     let cleanup: (() => void) | null = null;
 
     (async () => {
+      const { TilesRenderer } = await import("3d-tiles-renderer");
+      if (disposed) return;
+
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0d1016);
       const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 20000);
@@ -57,8 +60,6 @@ export default function PointTilesScene({ onStatus }: { onStatus: (status: Point
       // origin: world = T(pos) · Q · (Rroot · p + t) with Q = Rx(-90°)·Rroot⁻¹
       // puts the centre at pos + Q·centre, so pos = -Q·centre, and the local
       // up axis lands on scene +y for a natural orbit.
-      const { TilesRenderer } = await import("3d-tiles-renderer");
-      if (disposed) return;
       const tiles = new TilesRenderer(TILESET_URL);
       scene.add(tiles.group);
 
@@ -92,8 +93,7 @@ export default function PointTilesScene({ onStatus }: { onStatus: (status: Point
 
       // The tile glbs carry no material entry; give the point clouds a steady
       // screen-space size so the cloud reads at every zoom level.
-      tiles.addEventListener("load-model", (event: { tile?: { scene?: THREE.Object3D } }) => {
-        const model = event.tile?.scene;
+      tiles.addEventListener("load-model", ({ scene: model }) => {
         if (!model) return;
         model.traverse(object => {
           if ((object as THREE.Points).isPoints) {
@@ -103,6 +103,12 @@ export default function PointTilesScene({ onStatus }: { onStatus: (status: Point
             material.needsUpdate = true;
           }
         });
+      });
+
+      tiles.addEventListener("load-error", ({ tile }) => {
+        if (!disposed && tile == null) {
+          statusRef.current({ state: "error", message: "The campus tileset could not be loaded." });
+        }
       });
 
       const resize = () => {
@@ -140,11 +146,6 @@ export default function PointTilesScene({ onStatus }: { onStatus: (status: Point
         }
         raf = requestAnimationFrame(tick);
       };
-      tick();
-
-      // First update() triggers the tileset fetch in 3d-tiles-renderer 0.5.
-      statusRef.current({ state: "loading", message: "Fetching the tileset." });
-
       cleanup = () => {
         cancelAnimationFrame(raf);
         observer.disconnect();
@@ -153,6 +154,9 @@ export default function PointTilesScene({ onStatus }: { onStatus: (status: Point
         renderer.domElement.remove();
         tiles.dispose();
       };
+
+      statusRef.current({ state: "loading", message: "Fetching the tileset." });
+      tick();
     })().catch(() => {
       if (!disposed) {
         setUnavailable(true);

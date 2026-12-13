@@ -14,10 +14,11 @@ LAZ="${LAZ:-$ROOT/public/data/cuhk-point-cloud.laz}"
 OUT="${OUT:-$ROOT/public/tiles/cuhk-3dtiles}"
 WORK="${WORK:-$(mktemp -d)}"
 
-# Longitude/latitude of the snapshot centre; height 0 keeps the cloud's own
-# elevation values (metres above sea level) as-is.
+# Longitude/latitude of the snapshot centre. At the CUHK source origin,
+# LandsD's HKGEOID2016_SMO transform gives 128.196 m WGS84 for 131 m HKPD.
 LON="${LON:-114.2066}"
 LAT="${LAT:-22.4192}"
+HKPD_TO_WGS84_OFFSET="${HKPD_TO_WGS84_OFFSET:--2.804}"
 DECIMATE="${DECIMATE:-2}"   # keep every Nth point; 2 -> ~1.73M points
 
 if ! command -v micromamba >/dev/null 2>&1; then
@@ -49,6 +50,24 @@ cd "$WORK/pointcloud2Tiles"
 rm -rf "$OUT"
 python3 main.py -i "$LAZ" -o "$WORK/tiles" \
   --longitude "$LON" --latitude "$LAT" --height 0 --no-gzip
+
+# The GLBs are relative to the origin emitted by entwine2tiles. Place that
+# origin at its ellipsoidal height by translating along the ENU up column.
+python3 - "$HKPD_TO_WGS84_OFFSET" "$WORK"/tiles/*/tileset.json <<'PY'
+import json
+import sys
+from pathlib import Path
+
+for filename in sys.argv[2:]:
+    path = Path(filename)
+    tileset = json.loads(path.read_text())
+    height = tileset["asset"]["extras"]["entwine2tiles"]["origin"][2] + float(sys.argv[1])
+    transform = tileset["root"]["transform"]
+    for axis in range(3):
+        transform[12 + axis] += height * transform[8 + axis]
+    path.write_text(json.dumps(tileset, indent=2))
+PY
+
 mkdir -p "$OUT"
 cp -r "$WORK/tiles"/*/*.json "$WORK/tiles"/*/*.glb "$OUT"/
 echo "Tileset written to $OUT"
